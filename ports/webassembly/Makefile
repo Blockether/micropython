@@ -30,6 +30,7 @@ QSTR_DEFS = qstrdefsport.h
 
 # Include py core make definitions.
 include $(TOP)/py/py.mk
+SRC_EXTMOD_C += extmod/inspect.c
 include $(TOP)/extmod/extmod.mk
 
 ################################################################################

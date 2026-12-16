@@ -105,6 +105,8 @@ export async function loadMicroPython(options) {
         [pystack, heapsize],
     );
     Module.ccall("proxy_c_init", "null", [], []);
+    Module._startPythonWorker = (request) =>
+        startPythonWorker({ pystack, heapsize, url }, request);
     return {
         _module: Module,
         PyProxy: PyProxy,
@@ -187,6 +189,77 @@ export async function loadMicroPython(options) {
             );
         },
     };
+}
+
+// Each call gets a fresh interpreter, not a shared Python heap. Reuse this
+// module as the worker entry point so deployments still need just mjs + wasm.
+function startPythonWorker(options, request) {
+    let worker;
+    let finish;
+    const result = new Promise((resolve, reject) => {
+        finish = resolve;
+        const entry = new URL(import.meta.url);
+        entry.searchParams.set("micropython-worker", "1");
+        if (nodeWorkers) {
+            worker = new nodeWorkers.Worker(entry, {
+                workerData: { micropython: true },
+                // An eval or stdin parent can use --input-type; a file cannot.
+                execArgv: process.execArgv.filter(
+                    (arg, i, args) =>
+                        !arg.startsWith("--input-type=") &&
+                        arg !== "--input-type" && args[i - 1] !== "--input-type",
+                ),
+            });
+            worker.once("message", resolve);
+            worker.once("error", reject);
+            worker.once("exit", (code) =>
+                reject(new Error(`Worker exited: ${code}`)),
+            );
+        } else {
+            worker = new Worker(entry, { type: "module" });
+            worker.onmessage = (event) => resolve(event.data);
+            worker.onerror = (event) => reject(new Error(event.message));
+        }
+        worker.postMessage({ options, request });
+    });
+    return {
+        result,
+        close() {
+            worker?.terminate();
+            finish();
+        },
+    };
+}
+
+async function runPythonWorker({ options, request }) {
+    const mp = await loadMicroPython(options);
+    mp.runPython("from asyncio.core import _worker_call");
+    return mp.globals.get("_worker_call")(request);
+}
+
+const nodeWorkers = typeof process === "object" && process.versions?.node
+    ? await import("node:worker_threads")
+    : null;
+const isPythonWorker = nodeWorkers
+    ? !nodeWorkers.isMainThread && nodeWorkers.workerData?.micropython === true
+    : new URL(import.meta.url).searchParams.get("micropython-worker") === "1";
+if (isPythonWorker) {
+    const reply = async (data) => {
+        const port = nodeWorkers ? nodeWorkers.parentPort : self;
+        try {
+            port.postMessage(await runPythonWorker(data));
+        } catch (error) {
+            port.postMessage(JSON.stringify(["RuntimeError", String(error)]));
+        }
+    };
+    if (nodeWorkers) {
+        nodeWorkers.parentPort.once("message", reply);
+    } else if (
+        typeof DedicatedWorkerGlobalScope !== "undefined" &&
+        self instanceof DedicatedWorkerGlobalScope
+    ) {
+        self.onmessage = (event) => reply(event.data);
+    }
 }
 
 globalThis.loadMicroPython = loadMicroPython;
@@ -281,7 +354,7 @@ if (
     // - `resolve()` is used to handle symlinks
     // - `includes()` is used to handle cases where the file extension was omitted when passed to node
 
-    if (process.argv.length > 1) {
+    if (!isPythonWorker && process.argv.length > 1) {
         const path = await import("path");
         const url = await import("url");
 

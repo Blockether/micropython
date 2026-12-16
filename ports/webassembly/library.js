@@ -31,7 +31,8 @@ mergeInto(LibraryManager.library, {
     mp_js_ticks_ms: () => Date.now() - MP_JS_EPOCH,
 
     mp_js_hook: () => {
-        if (ENVIRONMENT_IS_NODE) {
+        // Node worker threads have no stdin file descriptor.
+        if (ENVIRONMENT_IS_NODE && process.stdin.fd !== undefined) {
             const mp_interrupt_char = Module.ccall(
                 "mp_hal_get_interrupt_char",
                 "number",

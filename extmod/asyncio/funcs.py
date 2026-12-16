@@ -8,6 +8,8 @@ async def to_thread(func, *args, **kwargs):
     try:
         import _thread
     except ImportError:
+        if hasattr(core, "_to_thread"):
+            return await core._to_thread(func, args, kwargs)
         raise NotImplementedError("asyncio.to_thread requires _thread")
     from .event import ThreadSafeFlag
 

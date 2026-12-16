@@ -1,0 +1,130 @@
+"""Exercise the Unix pipes from CPython with a Vis-enabled MicroPython binary."""
+
+import copy
+import json
+from pathlib import Path
+import select
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ENGINE = EXAMPLE = None
+WORKER = Path(__file__).with_name("native.py").resolve()
+HELLO = dict(op="hello", protocol_version=1, role="extension", limits={"frame_bytes": 8192})
+CALL = dict(op="call", call="one", kind="tool", target="greet", arguments={"name": "Ada"}, context={})
+SOURCE = """from blockether.vis import Extension
+import asyncio, sys
+print('diagnostic')
+assert sys.stdin.read(1) == ''
+ext = Extension()
+@ext.tool
+async def greet(name):
+    if name == 'slow':
+        await asyncio.sleep(10)
+    if name == 'huge':
+        return '👋' * 2500
+    if name == 'wrong':
+        return 42
+    return name
+"""
+
+
+class Protocol(unittest.TestCase):
+    def setUp(self):
+        if ENGINE is None:
+            self.skipTest("Run with a Vis-enabled MicroPython and the greeter path.")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name).resolve()
+        self.manifest = json.loads((Path(EXAMPLE) / "vis-extension.json").read_bytes())
+        self.bind = dict(op="bind", declaration=self.manifest, implementation="extension.py",
+                         prepared={}, package_dir=str(self.path))
+        self.seq = 0
+
+    def start(self, source=SOURCE):
+        (self.path / "extension.py").write_text(source)
+        (self.path / "vis-extension.json").write_text(json.dumps(self.manifest))
+        self.proc = subprocess.Popen(
+            [ENGINE, "-X", "heapsize=64m", WORKER, "--gateway"], cwd=self.path,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
+        )
+        self.addCleanup(self.proc.communicate)
+        self.addCleanup(self.proc.kill)
+        self.assertEqual(self.request(HELLO)["value"]["capabilities"], [])
+
+    def send(self, frame):
+        self.seq += 1
+        self.proc.stdin.write(json.dumps(dict(frame, id=self.seq)).encode() + b"\n")
+        return self.seq
+
+    def receive(self):
+        self.assertTrue(select.select([self.proc.stdout], [], [], 3)[0], "worker timeout")
+        return json.loads(self.proc.stdout.readline())
+
+    def request(self, frame):
+        ident = self.send(frame)
+        response = self.receive()
+        self.assertEqual(response.pop("id"), ident)
+        return response
+
+    def test_control_and_cancel(self):
+        self.start()
+        self.assertEqual(self.request(self.bind), {"value": {"bound": ["greet"]}})
+        slow = self.send(dict(CALL, arguments={"name": "slow"}))
+        self.assertEqual(self.request(CALL)["error"]["code"], "busy")
+        self.assertEqual(self.request(dict(CALL, call="two")), {"value": "Ada"})
+        cancel = self.send(dict(op="cancel", call="one"))
+        replies = [self.receive(), self.receive()]
+        results = {r["id"]: r for r in replies}
+        self.assertIsNone(results[cancel]["value"])
+        self.assertEqual(results[slow]["error"]["code"], "cancelled")
+        self.assertEqual(self.request(CALL), {"value": "Ada"})
+        self.assertEqual(self.request({"op": "stop"}), {"value": None})
+        self.assertEqual(self.proc.wait(3), 0)
+        self.assertIn(b"diagnostic", self.proc.stderr.read())
+
+    def test_limits_and_types(self):
+        self.start()
+        self.request(self.bind)
+        for arg, code in [("huge", "frame-limit"), ("wrong", "extension-error")]:
+            reply = self.request(dict(CALL, arguments={"name": arg}))
+            self.assertEqual(reply["error"]["code"], code)
+        self.assertEqual(self.request(dict(CALL, arguments={"name": "x" * 5000}))["value"], "x" * 5000)
+        self.send(dict(CALL, arguments={"name": "x" * 8200}))
+        self.assertNotEqual(self.proc.wait(3), 0)
+        self.assertEqual(self.proc.stdout.read(), b"")
+
+    def test_no_execution_before_review(self):
+        self.start()
+        altered = copy.deepcopy(self.manifest)
+        altered["tools"][0]["parameters"][0]["required"] = 1
+        result = self.request(dict(self.bind, declaration=altered))
+        self.assertEqual(result["error"]["code"], "invalid-declaration")
+        for path in ("relative", str(self.path) + "/../other", str(self.path) + "\0"):
+            reply = self.request(dict(self.bind, package_dir=path))
+            self.assertEqual(reply["error"]["code"], "invalid-entry")
+        self.request({"op": "stop"})
+        self.assertEqual(self.proc.wait(3), 0)
+        self.assertNotIn(b"diagnostic", self.proc.stderr.read())
+
+    def test_duplicate_parameter(self):
+        parameters = self.manifest["tools"][0]["parameters"]
+        parameters.append(parameters[0])
+        self.start()
+        self.assertEqual(self.request(self.bind)["error"]["code"], "unsupported")
+
+    def test_extra_handler(self):
+        self.start(SOURCE + "\n@ext.tool\nasync def extra(): return 'oops'\n")
+        self.assertEqual(self.request(self.bind)["error"]["code"], "missing-tool")
+
+    def test_invalid_id(self):
+        self.start()
+        self.proc.stdin.write(b'{"id":true,"op":"stop"}\n')
+        self.assertNotEqual(self.proc.wait(3), 0)
+        self.assertEqual(self.proc.stdout.read(), b"")
+
+
+if __name__ == "__main__":
+    ENGINE, EXAMPLE = map(Path.resolve, map(Path, sys.argv[1:]))
+    unittest.main(argv=[sys.argv[0]])

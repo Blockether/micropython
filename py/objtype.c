@@ -31,6 +31,7 @@
 #include <assert.h>
 
 #include "py/objtype.h"
+#include "py/cstack.h"
 #include "py/runtime.h"
 
 #if MICROPY_DEBUG_VERBOSE // print debugging info
@@ -1495,17 +1496,44 @@ static mp_obj_t mp_obj_is_subclass(mp_obj_t object, mp_obj_t classinfo) {
     return mp_const_false;
 }
 
+// Objects with class-check hooks can represent structural collection types.
+static mp_obj_t check_classinfo(mp_obj_t obj, mp_obj_t classinfo, bool instance) {
+    mp_obj_t cls = instance ? MP_OBJ_FROM_PTR(mp_obj_get_type(obj)) : obj;
+    if (mp_obj_is_type(classinfo, &mp_type_type)) {
+        return mp_obj_is_subclass(cls, classinfo);
+    }
+    if (mp_obj_is_type(classinfo, &mp_type_tuple)) {
+        mp_cstack_check();
+        size_t len;
+        mp_obj_t *items;
+        mp_obj_tuple_get(classinfo, &len, &items);
+        for (size_t i = 0; i < len; ++i) {
+            if (check_classinfo(obj, items[i], instance) == mp_const_true) {
+                return mp_const_true;
+            }
+        }
+        return mp_const_false;
+    }
+    mp_obj_t method[3];
+    mp_load_method_maybe(classinfo, instance ? MP_QSTR___instancecheck__ : MP_QSTR___subclasscheck__, method);
+    if (method[0] == MP_OBJ_NULL) {
+        mp_raise_TypeError(MP_ERROR_TEXT("expected a class or tuple of classes"));
+    }
+    method[2] = obj;
+    return mp_obj_new_bool(mp_obj_is_true(mp_call_method_n_kw(1, 0, method)));
+}
+
 static mp_obj_t mp_builtin_issubclass(mp_obj_t object, mp_obj_t classinfo) {
     if (!mp_obj_is_type(object, &mp_type_type)) {
         mp_raise_TypeError(MP_ERROR_TEXT("issubclass() arg 1 must be a class"));
     }
-    return mp_obj_is_subclass(object, classinfo);
+    return check_classinfo(object, classinfo, false);
 }
 
 MP_DEFINE_CONST_FUN_OBJ_2(mp_builtin_issubclass_obj, mp_builtin_issubclass);
 
 static mp_obj_t mp_builtin_isinstance(mp_obj_t object, mp_obj_t classinfo) {
-    return mp_obj_is_subclass(MP_OBJ_FROM_PTR(mp_obj_get_type(object)), classinfo);
+    return check_classinfo(object, classinfo, true);
 }
 
 MP_DEFINE_CONST_FUN_OBJ_2(mp_builtin_isinstance_obj, mp_builtin_isinstance);

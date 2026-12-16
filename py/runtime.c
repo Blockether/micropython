@@ -1551,9 +1551,10 @@ mp_obj_t mp_import_name(qstr name, mp_obj_t fromlist, mp_obj_t level) {
 mp_obj_t mp_import_from(mp_obj_t module, qstr name) {
     DEBUG_printf("import from %p %s\n", module, qstr_str(name));
 
-    mp_obj_t dest[2];
+    mp_obj_t dest[2] = {MP_OBJ_NULL, MP_OBJ_NULL};
 
-    mp_load_method_maybe(module, name, dest);
+    // A package __getattr__ may decline a name that exists as a submodule.
+    mp_load_method_protected(module, name, dest, false);
     if (dest[1] != MP_OBJ_NULL) {
         // Importing a bound method from a class instance.
         return mp_obj_new_bound_meth(dest[0], dest[1]);

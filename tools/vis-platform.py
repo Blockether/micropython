@@ -52,6 +52,10 @@ def main(exe):
     # The peer's native control channel requires POSIX file descriptors.
     if sys.platform != "win32":
         check_peer(exe)
+        for case in ("ast_vis", "collections_abc_vis", "contextvars_vis", "dataclasses_runtime",
+                     "threading_vis", "typing_records", "weakref_vis"):
+            path = f"tests/extmod/{case}.py"
+            check(exe, run(sys.executable, "-X", "utf8", path), path)
 
 
 if __name__ == "__main__":

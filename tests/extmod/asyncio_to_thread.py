@@ -23,6 +23,12 @@ async def main():
     if _thread is None:
         try:
             await asyncio.to_thread(print, "must not run")
+        except TypeError:
+            # WebAssembly can transfer Python bytecode but not builtins.
+            import sys
+
+            assert sys.platform == "webassembly"
+            print("OK")
         except NotImplementedError:
             print("OK")
         return

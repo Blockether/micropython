@@ -164,6 +164,22 @@ context, created and returned by `loadMicroPython()`.
 - `replProcessCharWithAsyncify(chr)`: process an incoming character at the REPL,
   for use when ASYNCIFY is enabled.
 
+Background work
+---------------
+
+`await asyncio.to_thread(func, *args, **kwargs)` runs a plain Python function
+in a new browser module Worker or Node worker thread. Serve the `.mjs` from
+an origin allowed to start module workers. Each call starts a separate WASM
+interpreter. Cancellation terminates that worker. It is not a security sandbox.
+
+Use a synchronous function compiled at runtime without defaults or captured
+variables. Import any modules inside the function. The caller's globals,
+filesystem changes, JS bindings and output handlers are not copied. Pass
+`None`, booleans, integers, floats, strings, bytes or acyclic lists, tuples and
+dicts of those values. Results follow the same rules. Values are copied, not
+shared. Built-in exceptions with transferable arguments are raised in the
+caller; custom errors become `RuntimeError`.
+
 Type conversions
 ----------------
 

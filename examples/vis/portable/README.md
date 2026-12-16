@@ -1,29 +1,60 @@
-# Portable extension experiment
+# Portable Vis extension worker
 
-Use a fresh VM with **trusted source only**. This standalone example provides
-its own `blockether.vis` decorator, not the Vis SDK. Do not put this directory
-on the SDK import path. The worker advertises no capabilities and supplies no
-host services. It is not a sandbox: native imports, files and JS may be
-available through the VM. The host must isolate the VM and verify both source
-and declaration before use.
+Run one reviewed, immutable package in a fresh, isolated VM. This worker
+speaks the Vis extension wire protocol, not the session protocol. It supplies
+its own `blockether.vis` decorator, **not the full SDK**. Keep it off the SDK
+import path. Neither the VM nor the decorator is a security boundary.
 
-From the fork root, point the test at the actual Vis example directory:
+## Unix
+
+Build from the fork root with the native `_vis` module. Test against the
+unchanged example from Vis:
 
 ```sh
+make -C mpy-cross
+make -C ports/unix BUILD=build-portable USER_C_MODULES="$PWD/examples/vis/peer"
+mp="$PWD/ports/unix/build-portable/micropython"
 greeter=/path/to/vis/apps/vis-docs/examples/vis-greeter
-node examples/vis/portable/test.mjs ports/unix/build-standard/micropython "$greeter"
+node examples/vis/portable/test.mjs "$mp" "$greeter"
+python3 examples/vis/portable/test_native.py "$mp" "$greeter"
+```
+
+Run `"$mp" -X heapsize=64m examples/vis/portable/native.py "$greeter"` to
+pin the absolute directory at launch. This reads the entry and declaration
+once, before the first frame. Use `--gateway` instead of the directory only
+on **trusted gateway pipes**. In that mode the gateway selects an absolute
+snapshot directory at bind. The launcher must check the package and schema,
+exclude symlinks, grant read-only access to the snapshot and worker, and
+isolate the process. Do not expose this mode to arbitrary clients.
+
+Stdin and stdout carry newline-delimited JSON. The worker duplicates them
+before loading the package. Extension stdin reads EOF; stdout goes to stderr.
+The worker reads only `vis-extension.json` (128 KiB) and `extension.py`
+(1 MiB) from the snapshot. It compares the full declaration before executing
+code. Prepared data must be empty. Invalid frame IDs or oversized input close
+the connection. The frame limit is at most 20 MiB, subject to available heap.
+
+## WebAssembly
+
+```sh
 node examples/vis/portable/test.mjs ports/webassembly/build-vis-pyscript/micropython.mjs "$greeter"
 ```
 
-`native.py /path/to/extension.py` reads JSON lines on stdin and writes replies
-on stdout. Reserve stdout for the protocol. In a browser, `web.mjs` exports
-`install(mp, read, source)`. Supply a fresh MicroPython instance, a synchronous
-reader for the adapter files relative to this directory, and the extension
-source string. Await each request with a JSON string before sending the next.
+Call `install(mp, read, source, declaration, packageDir)` from `web.mjs` with
+a fresh VM, a synchronous reader for worker files, the approved source string,
+the reviewed manifest object and the exact directory label. The installer
+pins a copy of the manifest. Await each JSON line request before the next.
+Use an isolated Web Worker and terminate it to interrupt a running call.
 
-The host selects one `extension.py`, never a path from a request. Send `hello`
-with the extension role, `bind` with the manifest and implementation, then
-`call` frames and `stop` as in `test.mjs`. Only flat async tools registered on
-`ext = Extension()` with required string parameters and a string result are
-supported. No discovery, dependencies, callbacks, cancellation or gateway
-control pipes.
+## Scope
+
+Send `hello`, `bind`, `call` and `stop` as in `test.mjs`. The worker advertises
+no optional capabilities. It supports flat `ext = Extension()` async tools
+with required string parameters and string results. Calls use keyword
+arguments. Registration must match the declared tool names exactly. There
+is no discovery, sharing, dependency installation, host service or callback.
+
+Unix accepts up to 64 concurrent calls and `cancel` for cooperative async
+handlers. CPU loops and blocking native calls require the gateway to retire
+the worker. Guest tasks, threads, imports and file descriptors are not
+isolated within the VM. Do not use this as a transparent CPython fallback.

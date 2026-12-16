@@ -210,6 +210,9 @@ def create_task(coro):
     if not hasattr(coro, "send"):
         raise TypeError("coroutine expected")
     t = Task(coro, globals())
+    contexts = sys.modules.get("contextvars")
+    if contexts is not None and hasattr(contexts, "_inherit"):
+        contexts._inherit(t)
     _task_queue.push(t)
     return t
 
@@ -261,6 +264,75 @@ def new_event_loop():
     global _task_queue
     _task_queue = TaskQueue(_schedule_run_iter)  # TaskQueue of Task instances.
     return Loop
+
+
+# Workers receive values, not proxies. Tag containers so tuples, bytes and
+# non-string dictionary keys survive the JSON round trip in both directions.
+def _pack(value):
+    import binascii
+
+    t = type(value)
+    if value is None or t in (bool, int, str):
+        return value
+    if t is float:
+        return ["float", repr(value)]
+    if t is bytes:
+        return ["bytes", binascii.hexlify(value).decode()]
+    if t in (tuple, list):
+        return [t.__name__, [_pack(x) for x in value]]
+    if t is dict:
+        return ["dict", [[_pack(k), _pack(v)] for k, v in value.items()]]
+    raise TypeError("cannot transfer " + t.__name__ + " to or from a worker")
+
+
+def _unpack(value):
+    import binascii
+
+    if type(value) is not list:
+        return value
+    tag, data = value
+    if tag == "float":
+        return float(data)
+    if tag == "bytes":
+        return binascii.unhexlify(data)
+    if tag == "dict":
+        return {_unpack(k): _unpack(v) for k, v in data}
+    items = [_unpack(x) for x in data]
+    return tuple(items) if tag == "tuple" else items
+
+
+def _worker_call(request):
+    import json, marshal
+
+    try:
+        code, name, args, kwargs = _unpack(json.loads(request))
+        namespace = {"__name__": "__main__"}
+        func = type(_worker_call)(marshal.loads(code), namespace)
+        namespace[name] = func
+        return json.dumps([None, _pack(func(*args, **kwargs))])
+    except BaseException as exc:
+        try:
+            return json.dumps([type(exc).__name__, _pack(exc.args)])
+        except TypeError:
+            return json.dumps(["RuntimeError", str(exc)])
+
+
+async def _to_thread(func, args, kwargs):
+    import builtins, json, marshal
+
+    code = marshal.dumps(jsffi._worker_code(func))
+    job = js.Module._startPythonWorker(json.dumps(_pack((code, func.__name__, args, kwargs))))
+    try:
+        error, data = json.loads(await job.result)
+    finally:
+        job.close()
+    value = _unpack(data)
+    if error is None:
+        return value
+    cls = getattr(builtins, error, None)
+    if isinstance(cls, type) and issubclass(cls, Exception) and type(value) is tuple:
+        raise cls(*value)
+    raise RuntimeError(error + ": " + str(value))
 
 
 # Initialise default event loop.

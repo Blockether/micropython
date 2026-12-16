@@ -25,7 +25,9 @@
  */
 
 #include "emscripten.h"
+#include "py/bc.h"
 #include "py/gc.h"
+#include "py/objfun.h"
 #include "py/objmodule.h"
 #include "py/runtime.h"
 #include "proxy_c.h"
@@ -100,7 +102,23 @@ static mp_obj_t mp_jsffi_mem_info(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mp_jsffi_mem_info_obj, mp_jsffi_mem_info);
 
+// marshal saves only heap bytecode. Defaults live on the function, not in its code.
+static mp_obj_t mp_jsffi_worker_code(mp_obj_t arg) {
+    if (!mp_obj_is_type(arg, &mp_type_fun_bc)) {
+        mp_raise_TypeError(MP_ERROR_TEXT("worker requires a plain Python function"));
+    }
+    const mp_obj_fun_bc_t *fun = MP_OBJ_TO_PTR(arg);
+    const byte *ip = fun->bytecode;
+    MP_BC_PRELUDE_SIG_DECODE(ip);
+    if (gc_nbytes(fun->bytecode) == 0 || n_def_pos_args || (scope_flags & MP_SCOPE_FLAG_DEFKWARGS)) {
+        mp_raise_TypeError(MP_ERROR_TEXT("worker requires heap bytecode without defaults"));
+    }
+    return mp_load_attr(arg, MP_QSTR___code__);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mp_jsffi_worker_code_obj, mp_jsffi_worker_code);
+
 static const mp_rom_map_elem_t mp_module_jsffi_globals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR__worker_code), MP_ROM_PTR(&mp_jsffi_worker_code_obj) },
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_jsffi) },
 
     { MP_ROM_QSTR(MP_QSTR_JsProxy), MP_ROM_PTR(&mp_type_jsproxy) },

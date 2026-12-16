@@ -144,6 +144,9 @@ def create_task(coro):
     if not hasattr(coro, "send"):
         raise TypeError("coroutine expected")
     t = Task(coro, globals())
+    contexts = sys.modules.get("contextvars")
+    if contexts is not None and hasattr(contexts, "_inherit"):
+        contexts._inherit(t)
     _task_queue.push(t)
     return t
 

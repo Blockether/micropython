@@ -1,7 +1,14 @@
 include("$(PORT_DIR)/variants/manifest.py")
 
-module("importlib.py", base_path="$(MPY_DIR)/extmod")
+module("ast.py", base_path="$(MPY_DIR)/extmod")
+module("dataclasses.py", base_path="$(MPY_DIR)/extmod")
+module("collections/abc.py", base_path="$(MPY_DIR)/extmod")
+package("importlib", base_path="$(MPY_DIR)/extmod")
 module("typing.py", base_path="$(MPY_DIR)/extmod")
+module("contextvars.py", base_path="$(MPY_DIR)/extmod")
+module("weakref.py", base_path="$(MPY_DIR)/extmod")
+module("threading.py", base_path="$(MPY_DIR)/extmod")
+module("os/__init__.py", base_path="$(MPY_DIR)/extmod")
 
 include("$(MPY_DIR)/extmod/asyncio")
 
@@ -11,6 +18,6 @@ require("contextlib")
 require("functools")
 require("inspect")
 require("pathlib")
-require("threading")
 require("traceback")
 require("types")
+require("uuid")

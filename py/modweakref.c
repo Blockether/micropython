@@ -309,6 +309,6 @@ const mp_obj_module_t mp_module_weakref = {
 };
 
 MP_REGISTER_ROOT_POINTER(mp_map_t mp_weakref_map);
-MP_REGISTER_MODULE(MP_QSTR_weakref, mp_module_weakref);
+MP_REGISTER_EXTENSIBLE_MODULE(MP_QSTR_weakref, mp_module_weakref);
 
 #endif // MICROPY_PY_WEAKREF

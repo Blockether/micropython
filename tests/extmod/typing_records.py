@@ -16,6 +16,14 @@ class Message(TypedDict):
     body: str
 
 
+class Options(TypedDict, total=False):
+    value: int
+
+
+assert Options.__total__ is False and Message.__total__ is True
+assert Options() == {}
+
+
 class Bound(NamedTuple):
     key: str
     limit: int = 3

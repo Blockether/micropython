@@ -1025,6 +1025,28 @@ static mp_obj_t str_endswith(size_t n_args, const mp_obj_t *args) {
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(str_endswith_obj, 2, 4, str_endswith);
 
+static mp_obj_t str_remove_affix(mp_obj_t self, mp_obj_t part, bool suffix) {
+    check_is_str_or_bytes(self);
+    const mp_obj_type_t *type = mp_obj_get_type(self);
+    str_check_arg_type(type, part);
+    GET_STR_DATA_LEN(self, data, len);
+    GET_STR_DATA_LEN(part, affix, size);
+    if (!size || size > len || memcmp(data + (suffix ? len - size : 0), affix, size)) {
+        return self;
+    }
+    return mp_obj_new_str_of_type(type, data + (suffix ? 0 : size), len - size);
+}
+
+static mp_obj_t str_removeprefix(mp_obj_t self, mp_obj_t prefix) {
+    return str_remove_affix(self, prefix, false);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(str_removeprefix_obj, str_removeprefix);
+
+static mp_obj_t str_removesuffix(mp_obj_t self, mp_obj_t suffix) {
+    return str_remove_affix(self, suffix, true);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(str_removesuffix_obj, str_removesuffix);
+
 enum { LSTRIP, RSTRIP, STRIP };
 
 static mp_obj_t str_uni_strip(int type, size_t n_args, const mp_obj_t *args) {
@@ -2135,6 +2157,31 @@ static mp_obj_t str_isspace(mp_obj_t self_in) {
 }
 MP_DEFINE_CONST_FUN_OBJ_1(str_isspace_obj, str_isspace);
 
+static mp_obj_t str_as_str(mp_obj_t self) {
+    mp_obj_t base = mp_obj_cast_to_native_base(self, MP_OBJ_FROM_PTR(&mp_type_str));
+    if (base == MP_OBJ_NULL || !mp_obj_is_str(base)) {
+        mp_raise_TypeError(NULL);
+    }
+    return base;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(str_as_str_obj, str_as_str);
+
+// Match the port's lexer, including its treatment of non-ASCII bytes.
+static mp_obj_t str_isidentifier(mp_obj_t self) {
+    if (!mp_obj_is_str(self)) {
+        mp_raise_TypeError(NULL);
+    }
+    GET_STR_DATA_LEN(self, data, len);
+    for (size_t i = 0; i < len; ++i) {
+        byte c = data[i];
+        if (c < 0x80 && c != '_' && !unichar_isalpha(c) && !(i && unichar_isdigit(c))) {
+            return mp_const_false;
+        }
+    }
+    return mp_obj_new_bool(len != 0);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(str_isidentifier_obj, str_isidentifier);
+
 static mp_obj_t str_isalpha(mp_obj_t self_in) {
     return str_uni_istype(unichar_isalpha, self_in);
 }
@@ -2301,6 +2348,8 @@ static const mp_rom_map_elem_t array_bytearray_str_bytes_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_splitlines), MP_ROM_PTR(&str_splitlines_obj) },
     #endif
     { MP_ROM_QSTR(MP_QSTR_rsplit), MP_ROM_PTR(&str_rsplit_obj) },
+    { MP_ROM_QSTR(MP_QSTR_removeprefix), MP_ROM_PTR(&str_removeprefix_obj) },
+    { MP_ROM_QSTR(MP_QSTR_removesuffix), MP_ROM_PTR(&str_removesuffix_obj) },
     { MP_ROM_QSTR(MP_QSTR_startswith), MP_ROM_PTR(&str_startswith_obj) },
     { MP_ROM_QSTR(MP_QSTR_endswith), MP_ROM_PTR(&str_endswith_obj) },
     { MP_ROM_QSTR(MP_QSTR_strip), MP_ROM_PTR(&str_strip_obj) },
@@ -2328,7 +2377,10 @@ static const mp_rom_map_elem_t array_bytearray_str_bytes_locals_table[] = {
     #if MICROPY_CPYTHON_COMPAT
     { MP_ROM_QSTR(MP_QSTR_encode), MP_ROM_PTR(&str_encode_obj) },
     #endif
+    { MP_ROM_QSTR(MP_QSTR_isidentifier), MP_ROM_PTR(&str_isidentifier_obj) },
+    { MP_ROM_QSTR(MP_QSTR___str__), MP_ROM_PTR(&str_as_str_obj) },
 };
+#define TABLE_ENTRIES_STR_ONLY (TABLE_ENTRIES_COMPAT + 2)
 
 #if MICROPY_CPYTHON_COMPAT
 #define TABLE_ENTRIES_COMPAT 1
@@ -2352,18 +2404,14 @@ MP_DEFINE_CONST_DICT_WITH_SIZE(mp_obj_str_locals_dict,
     array_bytearray_str_bytes_locals_table + TABLE_ENTRIES_ARRAY + TABLE_ENTRIES_HEX + TABLE_ENTRIES_COMPAT,
     MP_ARRAY_SIZE(array_bytearray_str_bytes_locals_table) - (TABLE_ENTRIES_ARRAY + TABLE_ENTRIES_HEX + TABLE_ENTRIES_COMPAT));
 
-#if TABLE_ENTRIES_COMPAT == 0
-#define mp_obj_bytes_locals_dict mp_obj_str_locals_dict
-#else
 MP_DEFINE_CONST_DICT_WITH_SIZE(mp_obj_bytes_locals_dict,
     array_bytearray_str_bytes_locals_table + TABLE_ENTRIES_ARRAY,
-    MP_ARRAY_SIZE(array_bytearray_str_bytes_locals_table) - (TABLE_ENTRIES_ARRAY + TABLE_ENTRIES_COMPAT));
-#endif
+    MP_ARRAY_SIZE(array_bytearray_str_bytes_locals_table) - (TABLE_ENTRIES_ARRAY + TABLE_ENTRIES_STR_ONLY));
 
 #if MICROPY_PY_BUILTINS_BYTEARRAY
 MP_DEFINE_CONST_DICT_WITH_SIZE(mp_obj_bytearray_locals_dict,
     array_bytearray_str_bytes_locals_table,
-    MP_ARRAY_SIZE(array_bytearray_str_bytes_locals_table) - TABLE_ENTRIES_COMPAT);
+    MP_ARRAY_SIZE(array_bytearray_str_bytes_locals_table) - TABLE_ENTRIES_STR_ONLY);
 #endif
 
 #if MICROPY_PY_ARRAY

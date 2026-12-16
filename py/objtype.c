@@ -74,7 +74,23 @@ static int instance_count_native_bases(const mp_obj_type_t *type, const mp_obj_t
             for (; item < top; ++item) {
                 assert(mp_obj_is_type(*item, &mp_type_type));
                 const mp_obj_type_t *bt = (const mp_obj_type_t *)MP_OBJ_TO_PTR(*item);
-                count += instance_count_native_bases(bt, last_native_base);
+                const mp_obj_type_t *base = NULL;
+                int added = instance_count_native_bases(bt, &base);
+                if (added == 0) {
+                    continue;
+                }
+                // Built-in exceptions share the same native exception payload.
+                // Keep one slot, preferring a more specific implementation.
+                if (count == 1 && added == 1
+                    && MP_OBJ_TYPE_GET_SLOT_OR_NULL(*last_native_base, make_new) == mp_obj_exception_make_new
+                    && MP_OBJ_TYPE_GET_SLOT_OR_NULL(base, make_new) == mp_obj_exception_make_new) {
+                    if (mp_obj_is_subclass_fast(MP_OBJ_FROM_PTR(base), MP_OBJ_FROM_PTR(*last_native_base))) {
+                        *last_native_base = base;
+                    }
+                    continue;
+                }
+                *last_native_base = base;
+                count += added;
             }
             return count;
         #endif
@@ -1157,6 +1173,37 @@ static void type_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
     }
 }
 
+#if MICROPY_PY_TYPE_ALIASES
+// Reuse the frozen typing module for flattening and alias introspection.
+static mp_obj_t type_alias(qstr name, mp_obj_t left, mp_obj_t right) {
+    mp_obj_t typing = mp_import_name(MP_QSTR_typing, mp_const_none, MP_OBJ_NEW_SMALL_INT(0));
+    return mp_call_function_2(mp_load_attr(typing, name), left, right);
+}
+
+static mp_obj_t type_binary_op(mp_binary_op_t op, mp_obj_t lhs, mp_obj_t rhs) {
+    if (op == MP_BINARY_OP_OR || op == MP_BINARY_OP_INPLACE_OR) {
+        return type_alias(MP_QSTR__union, lhs, rhs);
+    }
+    if (op == MP_BINARY_OP_REVERSE_OR && rhs == mp_const_none) {
+        return type_alias(MP_QSTR__union, rhs, lhs);
+    }
+    return MP_OBJ_NULL;
+}
+
+static mp_obj_t type_subscr(mp_obj_t self, mp_obj_t index, mp_obj_t value) {
+    if (value == MP_OBJ_SENTINEL && (self == MP_OBJ_FROM_PTR(&mp_type_list)
+        || self == MP_OBJ_FROM_PTR(&mp_type_tuple) || self == MP_OBJ_FROM_PTR(&mp_type_dict)
+        || self == MP_OBJ_FROM_PTR(&mp_type_type) || self == MP_OBJ_FROM_PTR(&mp_type_set)
+        || self == MP_OBJ_FROM_PTR(&mp_type_frozenset))) {
+        return type_alias(MP_QSTR__generic, self, index);
+    }
+    return MP_OBJ_NULL;
+}
+#define TYPE_ALIAS_SLOTS binary_op, type_binary_op, subscr, type_subscr,
+#else
+#define TYPE_ALIAS_SLOTS
+#endif
+
 MP_DEFINE_CONST_OBJ_TYPE(
     mp_type_type,
     MP_QSTR_type,
@@ -1164,6 +1211,7 @@ MP_DEFINE_CONST_OBJ_TYPE(
     make_new, type_make_new,
     print, type_print,
     call, type_call,
+    TYPE_ALIAS_SLOTS
     attr, type_attr
     );
 

@@ -9,7 +9,7 @@ _empty = object()
 _missing = object()
 
 
-class _Kind:
+class _ParameterKind:
     def __init__(self, value, name):
         self.value = value
         self.name = name
@@ -17,18 +17,18 @@ class _Kind:
 
 class Parameter:
     empty = _empty
-    POSITIONAL_ONLY = _Kind(0, "POSITIONAL_ONLY")
-    POSITIONAL_OR_KEYWORD = _Kind(1, "POSITIONAL_OR_KEYWORD")
-    VAR_POSITIONAL = _Kind(2, "VAR_POSITIONAL")
-    KEYWORD_ONLY = _Kind(3, "KEYWORD_ONLY")
-    VAR_KEYWORD = _Kind(4, "VAR_KEYWORD")
+    POSITIONAL_ONLY = _ParameterKind(0, "POSITIONAL_ONLY")
+    POSITIONAL_OR_KEYWORD = _ParameterKind(1, "POSITIONAL_OR_KEYWORD")
+    VAR_POSITIONAL = _ParameterKind(2, "VAR_POSITIONAL")
+    KEYWORD_ONLY = _ParameterKind(3, "KEYWORD_ONLY")
+    VAR_KEYWORD = _ParameterKind(4, "VAR_KEYWORD")
 
     def __init__(self, name, kind, *, default=_empty, annotation=_empty):
         if not isinstance(name, str):
             raise TypeError("expected a parameter name")
         if not name or name[0].isdigit() or any(not (c == "_" or c.isalpha() or c.isdigit() or ord(c) >= 128) for c in name):
             raise ValueError("invalid parameter name")
-        if not isinstance(kind, _Kind):
+        if not isinstance(kind, _ParameterKind):
             raise ValueError("invalid parameter kind")
         if default is not _empty and kind in (self.VAR_POSITIONAL, self.VAR_KEYWORD):
             raise ValueError("variadic parameter cannot have a default")
@@ -60,7 +60,7 @@ class Parameter:
 
 for _kind in (Parameter.POSITIONAL_ONLY, Parameter.POSITIONAL_OR_KEYWORD,
               Parameter.VAR_POSITIONAL, Parameter.KEYWORD_ONLY, Parameter.VAR_KEYWORD):
-    setattr(_Kind, _kind.name, _kind)
+    setattr(_ParameterKind, _kind.name, _kind)
 
 
 class BoundArguments:

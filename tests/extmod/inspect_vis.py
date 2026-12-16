@@ -1,6 +1,7 @@
 import inspect
 
 P = inspect.Parameter
+assert isinstance(P.KEYWORD_ONLY, inspect._ParameterKind)
 sig = inspect.Signature([
     P("a", P.POSITIONAL_ONLY),
     P("b", P.POSITIONAL_OR_KEYWORD, default=2),

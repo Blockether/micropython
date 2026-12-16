@@ -18,6 +18,13 @@ CASES = (
     "extmod/json_ensure_ascii",
     "extmod/re_named_groups",
     "extmod/typing_runtime",
+    "extmod/type_alias_vis",
+    "extmod/functools_vis",
+    "extmod/aclosing_vis",
+    "extmod/inspect_vis",
+    "basics/exception_shared_base",
+    "basics/str_remove_affix",
+    "basics/zip_strict_vis",
     "import/importlib_module",
 )
 

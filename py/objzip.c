@@ -33,14 +33,24 @@
 typedef struct _mp_obj_zip_t {
     mp_obj_base_t base;
     size_t n_iters;
+    bool strict;
     mp_obj_t iters[];
 } mp_obj_zip_t;
 
 static mp_obj_t zip_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
-    mp_arg_check_num(n_args, n_kw, 0, MP_OBJ_FUN_ARGS_MAX, false);
+    bool strict = false;
+    if (n_kw) {
+        static const mp_arg_t allowed[] = {
+            { MP_QSTR_strict, MP_ARG_KW_ONLY | MP_ARG_BOOL, {.u_bool = false} },
+        };
+        mp_arg_val_t value;
+        mp_arg_parse_all_kw_array(0, n_kw, args + n_args, 1, allowed, &value);
+        strict = value.u_bool;
+    }
 
     mp_obj_zip_t *o = mp_obj_malloc_var(mp_obj_zip_t, iters, mp_obj_t, n_args, type);
     o->n_iters = n_args;
+    o->strict = strict;
     for (size_t i = 0; i < n_args; i++) {
         o->iters[i] = mp_getiter(args[i], NULL);
     }
@@ -54,6 +64,16 @@ static mp_obj_t zip_iternext(mp_obj_t self_in) {
     for (size_t i = 0; i < self->n_iters; i++) {
         mp_obj_t next = mp_iternext(self->iters[i]);
         if (next == MP_OBJ_STOP_ITERATION) {
+            if (self->strict) {
+                if (i != 0) {
+                    mp_raise_ValueError(MP_ERROR_TEXT("zip argument is shorter"));
+                }
+                for (size_t j = 1; j < self->n_iters; ++j) {
+                    if (mp_iternext(self->iters[j]) != MP_OBJ_STOP_ITERATION) {
+                        mp_raise_ValueError(MP_ERROR_TEXT("zip argument is longer"));
+                    }
+                }
+            }
             return MP_OBJ_STOP_ITERATION;
         }
         if (tuple == NULL) {

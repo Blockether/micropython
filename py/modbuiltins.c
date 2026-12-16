@@ -47,7 +47,7 @@ extern struct _mp_dummy_t mp_sys_stdout_obj; // type is irrelevant, just need po
 // args[0] is function from class body
 // args[1] is class name
 // args[2:] are base objects
-static mp_obj_t mp_builtin___build_class__(size_t n_args, const mp_obj_t *args) {
+static mp_obj_t mp_builtin___build_class__(size_t n_args, const mp_obj_t *args, mp_map_t *kw) {
     assert(2 <= n_args);
 
     // set the new classes __locals__ object
@@ -80,6 +80,32 @@ static mp_obj_t mp_builtin___build_class__(size_t n_args, const mp_obj_t *args) 
     meta_args[2] = class_locals; // dict of members
     mp_obj_t new_class = mp_call_function_n_kw(meta, 3, 0, meta_args);
 
+    #if MICROPY_PY_TYPE_ALIASES
+    if (kw->used) {
+        mp_obj_t init[2];
+        if (n_args == 2) {
+            mp_raise_TypeError(MP_ERROR_TEXT("unexpected class keyword"));
+        }
+        mp_load_method_maybe(args[2], MP_QSTR___init_subclass__, init);
+        if (init[0] == MP_OBJ_NULL || init[1] != MP_OBJ_NULL) {
+            mp_raise_TypeError(MP_ERROR_TEXT("unexpected class keyword"));
+        }
+        mp_obj_t *params = m_new(mp_obj_t, 1 + 2 * kw->used);
+        params[0] = new_class;
+        size_t used = 1;
+        for (size_t i = 0; i < kw->alloc; ++i) {
+            if (mp_map_slot_is_filled(kw, i)) {
+                params[used++] = kw->table[i].key;
+                params[used++] = kw->table[i].value;
+            }
+        }
+        mp_call_function_n_kw(init[0], 1, kw->used, params);
+        m_del(mp_obj_t, params, used);
+    }
+    #else
+    mp_arg_check_num(n_args, kw->used, 2, MP_OBJ_FUN_ARGS_MAX, false);
+    #endif
+
     // store into cell if needed
     if (cell != mp_const_none) {
         mp_obj_cell_set(cell, new_class);
@@ -87,7 +113,7 @@ static mp_obj_t mp_builtin___build_class__(size_t n_args, const mp_obj_t *args) 
 
     return new_class;
 }
-MP_DEFINE_CONST_FUN_OBJ_VAR(mp_builtin___build_class___obj, 2, mp_builtin___build_class__);
+MP_DEFINE_CONST_FUN_OBJ_KW(mp_builtin___build_class___obj, 2, mp_builtin___build_class__);
 
 static mp_obj_t mp_builtin_abs(mp_obj_t o_in) {
     return mp_unary_op(MP_UNARY_OP_ABS, o_in);
@@ -892,6 +918,8 @@ static const mp_rom_map_elem_t mp_module_builtins_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_NotImplementedError), MP_ROM_PTR(&mp_type_NotImplementedError) },
     { MP_ROM_QSTR(MP_QSTR_OSError), MP_ROM_PTR(&mp_type_OSError) },
     { MP_ROM_QSTR(MP_QSTR_OverflowError), MP_ROM_PTR(&mp_type_OverflowError) },
+    { MP_ROM_QSTR(MP_QSTR_PermissionError), MP_ROM_PTR(&mp_type_PermissionError) },
+    { MP_ROM_QSTR(MP_QSTR_TimeoutError), MP_ROM_PTR(&mp_type_TimeoutError) },
     { MP_ROM_QSTR(MP_QSTR_RuntimeError), MP_ROM_PTR(&mp_type_RuntimeError) },
     #if MICROPY_PY_ASYNC_AWAIT
     { MP_ROM_QSTR(MP_QSTR_StopAsyncIteration), MP_ROM_PTR(&mp_type_StopAsyncIteration) },

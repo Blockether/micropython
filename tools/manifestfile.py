@@ -496,9 +496,9 @@ class ManifestFile:
         # Include "base_path/package_path/**/*.py" --> "package_path/**/*.py"
         self._search(base_path, package_path, files, exts=(".py",), kind=KIND_AUTO, opt=opt)
 
-    def module(self, module_path, base_path=".", opt=None):
+    def module(self, module_path, base_path=".", opt=None, *, target=None):
         """
-        Include a single Python file as a module.
+        Include a single Python file as a module. Use target to rename the frozen file.
 
         If the file is in the current directory:
             module("foo.py")
@@ -517,7 +517,7 @@ class ManifestFile:
         if ext.lower() != ".py":
             raise ManifestFileError("module must be .py file")
         # TODO: version None
-        self._add_file(os.path.join(base_path, module_path), module_path, opt=opt)
+        self._add_file(os.path.join(base_path, module_path), target or module_path, opt=opt)
 
     def c_module(self, module_path):
         """

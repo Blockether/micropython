@@ -537,10 +537,17 @@ static mp_obj_t dict_view_binary_op(mp_binary_op_t op, mp_obj_t lhs_in, mp_obj_t
     if (o->kind != MP_DICT_VIEW_KEYS) {
         return MP_OBJ_NULL; // op not supported
     }
-    if (op != MP_BINARY_OP_CONTAINS) {
-        return MP_OBJ_NULL; // op not supported
+    if (op == MP_BINARY_OP_CONTAINS) {
+        return dict_binary_op(op, o->dict, rhs_in);
     }
-    return dict_binary_op(op, o->dict, rhs_in);
+    #if MICROPY_PY_BUILTINS_SET
+    if (op == MP_BINARY_OP_SUBTRACT || op == MP_BINARY_OP_AND || op == MP_BINARY_OP_OR || op == MP_BINARY_OP_XOR) {
+        mp_obj_t left = mp_call_function_1(MP_OBJ_FROM_PTR(&mp_type_set), lhs_in);
+        mp_obj_t right = mp_call_function_1(MP_OBJ_FROM_PTR(&mp_type_set), rhs_in);
+        return mp_binary_op(op, left, right);
+    }
+    #endif
+    return MP_OBJ_NULL;
 }
 
 static MP_DEFINE_CONST_OBJ_TYPE(

@@ -34,6 +34,20 @@ class _Alias:
         return Union[self, other]
 
 
+class _UnionAlias(_Alias):
+    pass
+
+
+def _generic(origin, args):
+    return _Alias(origin, args if isinstance(args, tuple) else (args,))
+
+
+def _union(left, right):
+    if right is not None and not isinstance(right, (type, _Alias, _Form, TypeVar)):
+        raise TypeError("expected a type")
+    return Union[left, right]
+
+
 class _Form:
     def __init__(self, name):
         self.__name__ = name
@@ -56,7 +70,7 @@ class _Form:
                         items.append(item)
             if len(items) == 1:
                 return items[0]
-            args = tuple(items)
+            return _UnionAlias(self, tuple(items))
         return _Alias(self, args)
 
     def __or__(self, other):
@@ -160,6 +174,11 @@ class SupportsIndex(Protocol):
 
 
 class TypedDict(dict):
+    __total__ = True
+
+    def __init_subclass__(cls, *, total=True):
+        cls.__total__ = total
+
     def __new__(cls, *args, **kwargs):
         return dict(*args, **kwargs)
 

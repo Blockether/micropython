@@ -13,15 +13,15 @@ node tools/vis-check.mjs ports/unix/build-standard/micropython ports/webassembly
 
 Against `vis-python-runtime` commit `b4f2ea313c35c9224547609d5ff3f7909ed9df8b`, both ports compiled
 all 131 sources in `resources/vis-python`, `package/session` and `sdk/src`. Both import `blockether.vis`.
-The native SDK probe reaches `_contracts.py` but lacks `Path.with_name`. The `ast` module parses
+The native SDK probe registers and calls the unchanged `vis-greeter` tool. The `ast` module parses
 annotations, not arbitrary modules. The [extension worker](portable/README.md) runs the original
 `vis-greeter` through a separate decorator, not the SDK.
 
 The [Unix session package](README.md) passes all three Vis gateway jailed tests on macOS.
 Interrupts work on guest bytecode even after an await. A blocking native call costs the worker.
 The peer drains tracked tasks and captures bound `print` calls, not arbitrary writes. Threads and
-file descriptors are not isolated. Checkpoints transfer JSON data, not helpers or CPython state.
-The Windows tests cover the engine, not the package. WebAssembly `asyncio.to_thread` uses a
+file descriptors are not isolated. The two engines exchange a data-only checkpoint subset, not helpers or imports.
+Windows x64 CI builds the session package and checks its pipes. WebAssembly `asyncio.to_thread` uses a
 separate interpreter per worker, without shared globals or closures. Regex capture names are ASCII.
 Patterns do not cover complex literals or every user-defined sequence or mapping. Ordinary
 dictionary entries retain MicroPython's value-before-key evaluation order.
@@ -37,8 +37,9 @@ bin/stage-runtime-packages --repository vis-python-runtime \
   --repository micropython "$trial/home"
 ```
 
-Use that home for the gateway. Set `runtime_settings.python.fallback` to `micropython` in the
-machine config. Start a session with the default `python` runtime and `extensions: []`.
+Use that home for the gateway. Start a session with the default `python` runtime. Leave the
+extension directories empty or request `extensions: []`. Set `runtime_settings.python.fallback`
+to `false` in the machine config to disable automatic fallback.
 Omit `runtime_id` and `client_extensions`. A suitable system CPython wins. Only an unavailable
 system interpreter without a configured override selects the staged package. Check the stored
 runtime ID. A launch failure does not retry, and existing sessions never switch engines.

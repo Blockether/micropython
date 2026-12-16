@@ -59,8 +59,18 @@ cover context changes, concurrent calls, cancellation, JSON state transfer,
 CPU deadlines and retirement on a blocking native call. Guest bytecode polls for interrupts even
 after an await. A loop inside an imported module can still lose the worker.
 The peer drains tracked asyncio tasks before reuse. Only the bound `print`
-sends output events. Threads and file descriptors are not isolated. Keep the
-launcher jail enabled and use trusted blocks only. The checkpoint format is
-not interchangeable with CPython. Do not select this package automatically.
+sends output events. A worker with live guest threads cannot be reused.
+Threads and file descriptors are not isolated. Keep the launcher jail enabled
+and use trusted blocks only. Only data-only checkpoints can cross engines.
+
+For Windows x64, install MSYS2 make and MinGW GCC as in `vis-platform.yml`,
+then run `python build-package.py windows-x64 NEW_DIRECTORY`.
+
+To test the actual SDK, pass its source directory and the Vis greeter example:
+
+```sh
+"$work/package/micropython" -X heapsize=32m examples/vis/test_sdk.py \
+  /path/to/vis-python-runtime/sdk/src /path/to/vis/apps/vis-docs/examples/vis-greeter
+```
 
 See [portable](portable/README.md) for a separate, limited extension example.

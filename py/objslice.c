@@ -47,9 +47,24 @@ static void slice_print(const mp_print_t *print, mp_obj_t o_in, mp_print_kind_t 
 }
 
 static mp_obj_t slice_unary_op(mp_unary_op_t op, mp_obj_t o_in) {
-    // Needed to explicitly opt out of default __hash__.
-    // REVISIT: CPython implements comparison operators for slice.
-    return MP_OBJ_NULL;
+    if (op != MP_UNARY_OP_HASH) {
+        return MP_OBJ_NULL;
+    }
+    mp_obj_slice_t *s = MP_OBJ_TO_PTR(o_in);
+    mp_uint_t hash = MP_OBJ_SMALL_INT_VALUE(mp_unary_op(MP_UNARY_OP_HASH, s->start));
+    hash = 31 * hash + MP_OBJ_SMALL_INT_VALUE(mp_unary_op(MP_UNARY_OP_HASH, s->stop));
+    hash = 31 * hash + MP_OBJ_SMALL_INT_VALUE(mp_unary_op(MP_UNARY_OP_HASH, s->step));
+    return MP_OBJ_NEW_SMALL_INT(hash);
+}
+
+static mp_obj_t slice_binary_op(mp_binary_op_t op, mp_obj_t lhs, mp_obj_t rhs) {
+    if (op != MP_BINARY_OP_EQUAL || !mp_obj_is_type(rhs, &mp_type_slice)) {
+        return MP_OBJ_NULL;
+    }
+    mp_obj_slice_t *a = MP_OBJ_TO_PTR(lhs);
+    mp_obj_slice_t *b = MP_OBJ_TO_PTR(rhs);
+    return mp_obj_new_bool(mp_obj_equal(a->start, b->start)
+        && mp_obj_equal(a->stop, b->stop) && mp_obj_equal(a->step, b->step));
 }
 
 #if MICROPY_PY_BUILTINS_SLICE_INDICES
@@ -106,11 +121,19 @@ static MP_DEFINE_CONST_DICT(slice_locals_dict, slice_locals_dict_table);
 #define SLICE_TYPE_ATTR_OR_LOCALS_DICT
 #endif
 
+static mp_obj_t slice_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
+    mp_arg_check_num(n_args, n_kw, 1, 3, false);
+    return mp_obj_new_slice(n_args == 1 ? mp_const_none : args[0], args[n_args == 1 ? 0 : 1],
+        n_args == 3 ? args[2] : mp_const_none);
+}
+
 MP_DEFINE_CONST_OBJ_TYPE(
     mp_type_slice,
     MP_QSTR_slice,
     MP_TYPE_FLAG_NONE,
+    make_new, slice_make_new,
     unary_op, slice_unary_op,
+    binary_op, slice_binary_op,
     SLICE_TYPE_ATTR_OR_LOCALS_DICT
     print, slice_print
     );

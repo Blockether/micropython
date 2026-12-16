@@ -40,13 +40,21 @@ def same(a, b):
 def check_declaration(declaration):
     if (
         not isinstance(declaration, dict)
-        or not same(declaration.get("contract_version"), 2)
         or declaration.get("implementations") not in (
             {"python": "extension.py"},
             {"micropython": "extension.py"},
             {"python": "extension.py", "micropython": "extension.py"},
         )
+    ):
+        raise Fault("unsupported", "Expected a Python tools package.")
+    return check_tools(declaration)
+
+
+def check_tools(declaration):
+    if (
+        not same(declaration.get("contract_version"), 2)
         or not name(declaration.get("name"))
+        or not isinstance(declaration.get("prompt", ""), str)
         or not isinstance(declaration.get("tools"), list)
         or not isinstance(declaration.get("groups", []), list)
         or any(k not in ("contract_version", "name", "version", "description", "category",
@@ -212,7 +220,12 @@ def bind(source, declaration, bindings, source_dir):
         return tools, package.invoke_tool
 
     exec(source, scope)
-    ext = scope.get("ext")
+    return register(scope.get("ext"), declaration, tools)
+
+
+def register(ext, declaration, tools):
+    from blockether.vis import Extension
+
     groups = declaration.get("groups", [])
     if not isinstance(ext, Extension) or set(ext.groups) != {g["namespace"] for g in groups}:
         raise Fault("missing-tool", "Expose exactly the declared groups on ext.")

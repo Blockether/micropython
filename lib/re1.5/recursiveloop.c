@@ -19,6 +19,11 @@ recursiveloop(char *pc, const char *sp, Subject *input, const char **subp, int n
 				return 0;
 		}
 		switch(*pc++) {
+		case AnyExceptLF:
+			if(*sp == '\n')
+				return 0;
+			sp++;
+			continue;
 		case Char:
 			if(*sp != *pc++)
 				return 0;
@@ -72,7 +77,7 @@ recursiveloop(char *pc, const char *sp, Subject *input, const char **subp, int n
 				return 0;
 			continue;
 		case Eol:
-			if(sp != input->end)
+			if(sp != input->end && (sp + 1 != input->end || *sp != '\n'))
 				return 0;
 			continue;
 		}

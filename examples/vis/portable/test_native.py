@@ -54,7 +54,7 @@ class Protocol(unittest.TestCase):
         )
         self.addCleanup(self.proc.communicate)
         self.addCleanup(self.proc.kill)
-        self.assertEqual(self.request(HELLO)["value"]["capabilities"], [])
+        self.assertEqual(self.request(HELLO)["value"]["capabilities"], [] if sdk else ["discover"])
 
     def send(self, frame):
         self.seq += 1
@@ -187,8 +187,84 @@ async def check(count, enabled):
         self.assertEqual(self.request(self.bind)["error"]["code"], "unsupported")
         self.assertEqual(self.request(CALL)["error"]["code"], "unsupported")
 
-    def test_discovery_not_advertised(self):
+    def test_nested_sources(self):
+        (self.path / "pyproject.toml").write_text('[tool.vis]\nsource_paths = ["src"]\n')
+        pkg = self.path / "src" / "greetings"
+        pkg.mkdir(parents=True)
+        (pkg / "__init__.py").write_text("from .formatting import greet_name")
+        (pkg / "formatting.py").write_text("def greet_name(name): return 'Hello ' + name")
+        source = "from greetings import greet_name\n" + SOURCE.replace("return name", "return greet_name(name)")
+        self.start(source)
+        self.assertEqual(self.request(self.bind), {"value": {"bound": ["greet"]}})
+        self.assertEqual(self.request(CALL), {"value": "Hello Ada"})
+        (pkg / "bad.mpy").write_bytes(b"")
+        self.start(source)
+        self.assertEqual(self.request(self.bind)["error"]["code"], "unsupported")
+        (pkg / "bad.mpy").unlink()
+        (pkg / "linked.py").symlink_to(self.path / "extension.py")
+        self.start(source)
+        self.assertEqual(self.request(self.bind)["error"]["code"], "unsupported")
+
+    def loose(self):
+        entry = "hello.py"
         self.start()
+        (self.path / "vis-extension.json").unlink()
+        declaration = dict(self.manifest, implementations={"micropython": entry}, runtime="micropython")
+        metadata = dict(self.manifest)
+        del metadata["implementations"]
+        (self.path / entry).write_text(SOURCE.replace("Extension()", "Extension(declaration=%r)" % metadata))
+        source = self.path / "original"
+        source.mkdir(exist_ok=True)
+        (source / entry).write_text("raise AssertionError()")
+        discover = dict(op="discover", package_dir=str(self.path), entry=entry, source_dir=str(source))
+        bind = dict(self.bind, origin="discovered", implementation=entry, declaration=declaration,
+                    source_dir=str(source), access_requests=True)
+        return discover, bind
+
+    def test_discover(self):
+        discover, bind = self.loose()
+        self.assertIn("error", self.request(dict(discover, entry="../hello.py")))
+        self.assertEqual(self.request(discover), {"value": {"declaration": bind["declaration"]}})
+        self.assertIn("error", self.request(CALL))
+        self.assertIn("error", self.request(discover))
+        self.assertIn("error", self.request(self.bind))
+        self.assertEqual(self.request(bind), {"value": {"bound": ["greet"]}})
+        self.assertEqual(self.request(CALL), {"value": "Ada"})
+
+    def test_fresh_discovered_bind(self):
+        _, bind = self.loose()
+        self.assertEqual(self.request(bind), {"value": {"bound": ["greet"]}})
+        self.assertEqual(self.request(CALL), {"value": "Ada"})
+
+    def test_changed_discovery(self):
+        _, bind = self.loose()
+        bind["declaration"]["name"] = "other"
+        self.assertEqual(self.request(bind)["error"]["code"], "discovery-changed")
+        self.assertIn("error", self.request(CALL))
+
+    def test_discovery_rejects_dependencies(self):
+        discover, bind = self.loose()
+        (Path(bind["source_dir"]) / "requirements.lock").touch()
+        self.assertEqual(self.request(discover)["error"]["code"], "unsupported")
+
+    def test_discovery_rejects_packaged_source(self):
+        discover, bind = self.loose()
+        (Path(bind["source_dir"]) / "vis-extension.json").write_text("{}")
+        self.assertIn("error", self.request(discover))
+
+    def test_discovery_rejects_wrong_contract(self):
+        self.manifest["contract_version"] = True
+        discover, _ = self.loose()
+        self.assertEqual(self.request(discover)["error"]["code"], "unsupported")
+
+    def test_discovery_rejects_permissions(self):
+        self.manifest["permissions"] = {"env": ["TOKEN"]}
+        discover, _ = self.loose()
+        self.assertEqual(self.request(discover)["error"]["code"], "unsupported")
+
+    def test_discovery_requires_explicit_declaration(self):
+        self.start()
+        (self.path / "vis-extension.json").unlink()
         discover = dict(op="discover", package_dir=str(self.path), entry="extension.py")
         self.assertEqual(self.request(discover)["error"]["code"], "unsupported")
 

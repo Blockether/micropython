@@ -97,8 +97,17 @@ typedef struct {
     uint32_t hash;
 } dict_index_t;
 
+// Small namespaces need no index: interned keys compare by identity and
+// already carry a hash, so growth never has to call Python to rebuild it.
+#define DICT_LINEAR_MAX (8)
+
+static bool dict_linear(const mp_map_t *map) {
+    return map->alloc <= DICT_LINEAR_MAX && map->all_keys_are_qstrs;
+}
+
 size_t mp_map_table_size(const mp_map_t *map) {
-    return map->alloc * (sizeof(mp_map_elem_t) + (map->is_indexed ? sizeof(dict_index_t) : 0));
+    bool indexed = map->is_indexed && !dict_linear(map);
+    return map->alloc * (sizeof(mp_map_elem_t) + (indexed ? sizeof(dict_index_t) : 0));
 }
 
 static dict_index_t *dict_index(mp_map_t *map) {
@@ -113,22 +122,27 @@ static void dict_link(mp_map_t *map, size_t i, uint32_t hash) {
     *head = i + 1;
 }
 
-static void dict_resize(mp_map_t *map, size_t n) {
-    const size_t stride = sizeof(mp_map_elem_t) + sizeof(dict_index_t);
-    if (n > UINT32_MAX || n > SIZE_MAX / stride) {
+static void dict_resize(mp_map_t *map, size_t n, bool all_qstrs) {
+    mp_map_t old = *map;
+    mp_map_t resized = old;
+    resized.alloc = n;
+    resized.all_keys_are_qstrs = all_qstrs;
+    if (n > UINT32_MAX || n > SIZE_MAX / (sizeof(mp_map_elem_t) + sizeof(dict_index_t))) {
         m_malloc_fail(SIZE_MAX);
     }
-    mp_map_elem_t *table = m_malloc0(n * stride);
-    mp_map_t old = *map;
-    map->table = table;
-    map->alloc = n;
+    resized.table = m_malloc0(mp_map_table_size(&resized));
     if (old.alloc) {
-        memcpy(table, old.table, old.used * sizeof(*table));
-        for (size_t i = 0; i < old.used; ++i) {
-            dict_link(map, i, dict_index(&old)[i].hash);
+        memcpy(resized.table, old.table, old.used * sizeof(*old.table));
+        if (!dict_linear(&resized)) {
+            for (size_t i = 0; i < old.used; ++i) {
+                uint32_t hash = dict_linear(&old) ? qstr_hash(MP_OBJ_QSTR_VALUE(old.table[i].key))
+                    : dict_index(&old)[i].hash;
+                dict_link(&resized, i, hash);
+            }
         }
         m_del(byte, old.table, mp_map_table_size(&old));
     }
+    *map = resized;
 }
 
 void mp_map_init_dict(mp_map_t *map, size_t n) {
@@ -136,26 +150,30 @@ void mp_map_init_dict(mp_map_t *map, size_t n) {
     map->is_ordered = 1;
     map->is_indexed = 1;
     if (n) {
-        dict_resize(map, n);
+        dict_resize(map, n, true);
     }
 }
 
 // Keep the removed value just beyond the end, as for linear ordered maps.
 mp_map_elem_t *mp_map_dict_remove(mp_map_t *map, size_t pos) {
     assert(map->is_indexed && !map->is_fixed && pos < map->used);
-    dict_index_t *index = dict_index(map);
     mp_obj_t value = map->table[pos].value;
     size_t last = --map->used;
-    if (pos == last) {
-        // The latest entry always heads its chain. popitem() stays O(1).
-        index[index[pos].hash % map->alloc].head = index[pos].next;
-    } else {
+    if (pos != last) {
         memmove(map->table + pos, map->table + pos + 1, (last - pos) * sizeof(*map->table));
-        for (size_t i = 0; i < map->alloc; ++i) {
-            index[i].head = 0;
-        }
-        for (size_t i = 0; i < last; ++i) {
-            dict_link(map, i, index[i + (i >= pos)].hash);
+    }
+    if (!dict_linear(map)) {
+        dict_index_t *index = dict_index(map);
+        if (pos == last) {
+            // The latest entry always heads its chain. popitem() stays O(1).
+            index[index[pos].hash % map->alloc].head = index[pos].next;
+        } else {
+            for (size_t i = 0; i < map->alloc; ++i) {
+                index[i].head = 0;
+            }
+            for (size_t i = 0; i < last; ++i) {
+                dict_link(map, i, index[i + (i >= pos)].hash);
+            }
         }
     }
     map->table[last].key = MP_OBJ_NULL;
@@ -168,25 +186,27 @@ static mp_map_elem_t *dict_lookup(mp_map_t *map, mp_obj_t key, mp_map_lookup_kin
         : (uint32_t)MP_OBJ_SMALL_INT_VALUE(mp_unary_op(MP_UNARY_OP_HASH, key));
 restart:
     if (map->alloc) {
-        dict_index_t *index = dict_index(map);
-        size_t bucket = hash % map->alloc;
-        uint32_t head = index[bucket].head;
-        for (uint32_t link = head; link; link = index[link - 1].next) {
+        mp_map_elem_t *table = map->table;
+        dict_index_t *index = dict_linear(map) ? NULL : dict_index(map);
+        size_t bucket = index ? hash % map->alloc : 0;
+        uint32_t head = index ? index[bucket].head : map->used;
+        for (uint32_t link = head; link; link = index ? index[link - 1].next : link - 1) {
             size_t i = link - 1;
-            if (index[i].hash != hash) {
+            if (index && index[i].hash != hash) {
                 continue;
             }
             mp_obj_t existing = map->table[i].key;
             if (existing != key) {
-                if (map->all_keys_are_qstrs && mp_obj_is_qstr(key)) {
+                if ((map->all_keys_are_qstrs && mp_obj_is_qstr(key))
+                    || (!index && qstr_hash(MP_OBJ_QSTR_VALUE(existing)) != hash)) {
                     continue;
                 }
                 size_t used = map->used;
                 mp_obj_t head_key = map->table[head - 1].key;
                 bool equal = mp_obj_equal(existing, key);
                 // __eq__ can even replace the head in place with a pop and insert.
-                if (map->used != used || dict_index(map) != index || map->table[i].key != existing
-                    || index[bucket].head != head || map->table[head - 1].key != head_key) {
+                if (map->used != used || map->table != table || map->table[i].key != existing
+                    || (index && index[bucket].head != head) || map->table[head - 1].key != head_key) {
                     goto restart;
                 }
                 if (!equal) {
@@ -203,16 +223,19 @@ restart:
     if (kind != MP_MAP_LOOKUP_ADD_IF_NOT_FOUND) {
         return NULL;
     }
+    bool all_qstrs = map->all_keys_are_qstrs && mp_obj_is_qstr(key);
     if (map->used == map->alloc) {
-        dict_resize(map, get_hash_alloc_greater_or_equal_to(map->alloc + 1));
+        dict_resize(map, get_hash_alloc_greater_or_equal_to(map->alloc + 1), all_qstrs);
+    } else if (dict_linear(map) && !all_qstrs) {
+        dict_resize(map, map->alloc, false);
     }
+    map->all_keys_are_qstrs = all_qstrs;
     size_t i = map->used++;
-    dict_link(map, i, hash);
+    if (!dict_linear(map)) {
+        dict_link(map, i, hash);
+    }
     map->table[i].key = key;
     map->table[i].value = MP_OBJ_NULL;
-    if (!mp_obj_is_qstr(key)) {
-        map->all_keys_are_qstrs = 0;
-    }
     MAP_CACHE_SET(key, i);
     return &map->table[i];
 }
@@ -296,11 +319,17 @@ mp_map_elem_t *MICROPY_WRAP_MP_MAP_LOOKUP(mp_map_lookup)(mp_map_t * map, mp_obj_
         mp_map_elem_t *slot = MAP_CACHE_GET(map, index);
         // Note: Just comparing key for value equality will have false negatives, but
         // these will be handled by the regular path below.
-        if (slot->key == index) {
+        // A heap key may have a user-defined __hash__ with side effects.
+        if (slot->key == index && (!map->is_indexed || mp_obj_is_qstr(index) || mp_obj_is_small_int(index))) {
             return slot;
         }
     }
     #endif
+
+    // Dict lookups must hash even a missing key (it may be unhashable).
+    if (map->is_indexed) {
+        return dict_lookup(map, index, lookup_kind);
+    }
 
     // Work out if we can compare just pointers
     bool compare_only_ptrs = map->all_keys_are_qstrs;
@@ -319,10 +348,6 @@ mp_map_elem_t *MICROPY_WRAP_MP_MAP_LOOKUP(mp_map_lookup)(mp_map_t * map, mp_obj_
             // lookup because we know that the index will never be found.
             return NULL;
         }
-    }
-
-    if (map->is_indexed) {
-        return dict_lookup(map, index, lookup_kind);
     }
 
     // if the map is an ordered array then we must do a brute force linear search

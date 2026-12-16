@@ -2,11 +2,12 @@
 
 import asyncio
 import json
+import os
 import select
 import sys
 import _vis
 from package import source_files
-from adapter import Fault, Worker, decode, error, name, number
+from adapter import FIELDS, Fault, Worker, check_tools, decode, error, name, number, register, same
 
 
 def read_file(path, maximum):
@@ -17,11 +18,15 @@ def read_file(path, maximum):
     return data.decode()
 
 
-def snapshot(path):
+def check_path(path):
     if (not isinstance(path, str) or not path.startswith("/") or len(path) > 4096
             or any(ord(char) < 32 for char in path)
             or "\0" in path or any(p in ("", ".", "..") for p in path.split("/")[1:])):
         raise Fault("invalid-entry", "Expected an absolute snapshot path.")
+
+
+def snapshot(path):
+    check_path(path)
     trusted = json.loads(read_file(path + "/vis-extension.json", 128 << 10))
     return read_file(path + "/extension.py", 1 << 20), trusted
 
@@ -29,6 +34,81 @@ def snapshot(path):
 def gateway(path):
     source, trusted = snapshot(path)
     return source, trusted, path + "/src" if source_files(path) else None
+
+
+class GatewayWorker(Worker):
+    # The gateway discovers in a disposable jail, then binds in a fresh one.
+    discovered = None
+
+    def discover(self, root, entry, source_dir):
+        check_path(root)
+        if (not name(entry) or len(entry) > 255 or not entry.endswith(".py")
+                or any(c in "/\\:#" or ord(c) < 32 or ord(c) == 127 for c in entry)):
+            raise Fault("invalid-entry", "Give a Python filename.")
+        origin = root if source_dir is None else source_dir
+        check_path(origin)
+        if not any(item[:2] == (entry, 0x8000) for item in os.ilistdir(root)):
+            raise Fault("invalid-entry", "Use a regular snapshot entry.")
+        if origin != root:
+            source_files(root, loose=True)
+        modules = source_files(origin, loose=True)
+        source = read_file(root + "/" + entry, 1 << 20)
+        self.load = None
+        if modules:
+            sys.path.append(origin + "/src")
+        scope = {"__name__": "__vis_extension__", "__file__": origin + "/" + entry}
+        exec(source, scope)
+        metadata = getattr(scope.get("ext"), "declaration", None)
+        if (not isinstance(metadata, dict) or not name(metadata.get("description"))
+                or "implementations" in metadata or "runtime" in metadata):
+            raise Fault("unsupported", "Supply tool metadata with Extension(declaration=...).")
+        declaration = json.loads(json.dumps(metadata))
+        tools = check_tools(declaration)
+        declaration["implementations"] = {"micropython": entry}
+        declaration["runtime"] = "micropython"
+        bound = register(scope["ext"], declaration, tools)
+        return declaration, bound
+
+    async def dispatch(self, request):
+        op = request.get("op")
+        if not self.ready or self.stopped or self.tools is not None or not (
+            op == "discover" or (op == "bind" and "origin" in request)
+        ):
+            result = await super().dispatch(request)
+            if op == "hello":
+                result["capabilities"] = ["discover"]
+            return result
+        fields = ("package_dir", "entry") if op == "discover" else FIELDS["bind"] + ("origin",)
+        allowed = fields + ("op", "id", "source_dir")
+        if op == "bind":
+            allowed += ("access_requests",)
+        if (any(k not in allowed for k in request) or any(k not in request for k in fields)
+                or ("source_dir" in request and not isinstance(request["source_dir"], str))
+                or (op == "bind" and (request["origin"] != "discovered" or request["prepared"] != {}
+                                     or request.get("access_requests", True) is not True))):
+            raise Fault("unsupported", "Invalid discovery fields.")
+        key = (request["package_dir"], request["entry" if op == "discover" else "implementation"],
+               request.get("source_dir"))
+        if self.discovered is None:
+            if self.load is None:
+                raise Fault("unsupported", "Start a fresh worker.")
+            declaration, bound = self.discover(*key)
+            if op == "discover":
+                if len(json.dumps({"declaration": declaration}).encode()) > 1 << 20:
+                    raise Fault("unsupported", "Discovery result too large.")
+                self.discovered = key, declaration, bound
+                return {"declaration": declaration}
+        else:
+            if op != "bind":
+                raise Fault("unsupported", "Discovery already complete.")
+            original, declaration, bound = self.discovered
+            self.discovered = None
+            if original != key:
+                raise Fault("discovery-changed", "Discovery source changed.")
+        if not same(declaration, request["declaration"]):
+            raise Fault("discovery-changed", "Discovery declaration changed.")
+        self.tools, self.invoke = bound
+        return {"bound": sorted(self.tools)}
 
 
 def pinned(path):
@@ -87,7 +167,10 @@ async def main():
         from blockether.vis import _extension_bindings as bindings
     elif len(sys.argv) != 2:
         raise ValueError("Expected DIRECTORY|--gateway [--sdk /absolute/sdk/src]")
-    worker = Worker(gateway if sys.argv[1] == "--gateway" else pinned(sys.argv[1]), bindings)
+    if sys.argv[1] == "--gateway" and bindings is None:
+        worker = GatewayWorker(gateway)
+    else:
+        worker = Worker(gateway if sys.argv[1] == "--gateway" else pinned(sys.argv[1]), bindings)
     while not worker.stopped:
         if worker.active and not poll.poll(0):
             await asyncio.sleep_ms(1)

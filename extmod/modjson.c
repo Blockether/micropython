@@ -44,7 +44,7 @@ enum {
 static mp_obj_t mod_json_dump_helper(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args, unsigned int mode) {
     enum { ARG_ensure_ascii, ARG_separators };
     static const mp_arg_t allowed_args[] = {
-        { MP_QSTR_ensure_ascii, MP_ARG_KW_ONLY | MP_ARG_BOOL, {.u_bool = false} },
+        { MP_QSTR_ensure_ascii, MP_ARG_KW_ONLY | MP_ARG_BOOL, {.u_bool = MICROPY_PY_BUILTINS_STR_UNICODE} },
         { MP_QSTR_separators, MP_ARG_KW_ONLY | MP_ARG_OBJ, {.u_rom_obj = MP_ROM_NONE} },
     };
 
@@ -179,7 +179,7 @@ static bool json_copy_utf8(json_stream_t *s, vstr_t *vstr) {
     return true;
 }
 
-static mp_obj_t mod_json_load(mp_obj_t stream_obj) {
+static mp_obj_t mod_json_load_helper(mp_obj_t stream_obj, bool binary_buffer) {
     const mp_stream_p_t *stream_p = mp_get_stream_raise(stream_obj, MP_STREAM_OP_READ);
     json_stream_t s = {stream_obj, stream_p->read, 0, 0};
     vstr_t vstr;
@@ -192,6 +192,13 @@ static mp_obj_t mod_json_load(mp_obj_t stream_obj) {
     mp_obj_t stack_key = MP_OBJ_NULL;
     bool after_value = false;
     S_NEXT(s);
+    // Only binary input may start with a UTF-8 byte order mark.
+    if (S_CUR(s) == 0xef && (binary_buffer || !stream_p->is_text)) {
+        if (S_NEXT(s) != 0xbb || S_NEXT(s) != 0xbf) {
+            goto fail;
+        }
+        S_NEXT(s);
+    }
     for (;;) {
         json_skip_space(&s);
         if (stack_top != MP_OBJ_NULL && stack_key == MP_OBJ_NULL) {
@@ -446,6 +453,10 @@ success:
 fail:
     mp_raise_ValueError(MP_ERROR_TEXT("syntax error in JSON"));
 }
+
+static mp_obj_t mod_json_load(mp_obj_t stream_obj) {
+    return mod_json_load_helper(stream_obj, false);
+}
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_json_load_obj, mod_json_load);
 
 static mp_obj_t mod_json_loads(mp_obj_t obj) {
@@ -453,7 +464,7 @@ static mp_obj_t mod_json_loads(mp_obj_t obj) {
     mp_get_buffer_raise(obj, &bufinfo, MP_BUFFER_READ);
     vstr_t vstr = {bufinfo.len, bufinfo.len, (char *)bufinfo.buf, true};
     mp_obj_stringio_t sio = {{&mp_type_stringio}, &vstr, 0, MP_OBJ_NULL};
-    return mod_json_load(MP_OBJ_FROM_PTR(&sio));
+    return mod_json_load_helper(MP_OBJ_FROM_PTR(&sio), !mp_obj_is_str(obj));
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_json_loads_obj, mod_json_loads);
 

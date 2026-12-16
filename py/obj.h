@@ -483,7 +483,7 @@ typedef struct _mp_map_t {
     size_t is_fixed : 1;    // if set, table is fixed/read-only and can't be modified
     size_t is_ordered : 1;  // if set, table is an ordered array, not a hash map
     size_t used : (8 * sizeof(size_t) - 4);
-    size_t is_indexed : 1;  // dense dict entries followed by their hash index
+    size_t is_indexed : 1;  // dense dict entries with an optional trailing hash index
     size_t alloc;
     mp_map_elem_t *table;
 } mp_map_t;

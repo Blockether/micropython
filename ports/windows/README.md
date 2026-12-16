@@ -14,8 +14,14 @@ Vis variant (`VARIANT=vis`)
 
 Windows x64 and ARM64 run Python on the main thread only. Check
 `hasattr(sys.implementation, "_thread")` before using native workers.
-`threading` and `asyncio` import, but `Thread.start()` and `asyncio.to_thread()`
-raise `NotImplementedError`. They do not run the callback inline.
+`threading` and `asyncio` import, but `Thread.start()`, `Timer.start()` and
+`asyncio.to_thread()` raise `NotImplementedError`. They do not run callbacks
+inline or register a worker. Locks and events work when they can return
+immediately. A wait that would block raises `NotImplementedError`.
+
+To check the installed peer from the repository root, run:
+
+    python ports/windows/test_vis_pipes.py path/to/micropython.exe
 
 Building on Debian/Ubuntu Linux system
 ---------------------------------------

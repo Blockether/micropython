@@ -11,7 +11,7 @@ int _re1_5_classmatch(const char *pc, const char *sp)
                 return is_positive;
             }
         } else {
-            if (*sp >= *pc && *sp <= pc[1]) {
+            if ((unsigned char)*sp >= (unsigned char)*pc && (unsigned char)*sp <= (unsigned char)pc[1]) {
                 return is_positive;
             }
         }

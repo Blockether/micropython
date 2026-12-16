@@ -46,6 +46,12 @@ def build(target, output):
     boot.remove("portable")
     boot[boot.index("micropython")] = "micropython.exe"
     output.mkdir()
+    shutil.copyfile(root / "LICENSE", output / "LICENSE")
+    licenses = output / "licenses"
+    licenses.mkdir()
+    for name in ("common.txt", "windows.txt"):
+        shutil.copyfile(files / "notices" / name, licenses / name)
+    shutil.copyfile(root / "lib/micropython-lib/LICENSE", licenses / "micropython-lib.txt")
     shutil.copyfile(exe, output / "micropython.exe")
     for path in ("session.py", "peer/adapter.py", "peer/declarations.py", "peer/main.py"):
         shutil.copyfile(files / path, output / Path(path).name)

@@ -82,7 +82,8 @@ enum	/* Inst.opcode */
 	// Instructions which consume input bytes (and thus fail if none left)
 	CONSUMERS = 1,
 	Char = CONSUMERS,
-	Any,
+	Any, // Search prefix skips all bytes, including newlines.
+	AnyExceptLF,
 	Class,
 	ClassNot,
 	NamedClass,

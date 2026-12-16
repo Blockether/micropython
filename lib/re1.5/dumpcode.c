@@ -29,6 +29,7 @@ void re1_5_dumpcode(ByteProg *prog)
                 case Char:
                         printf("char %c\n", code[pc++]);
                         break;
+                case AnyExceptLF:
                 case Any:
                         printf("any\n");
                         break;

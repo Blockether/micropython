@@ -20,10 +20,6 @@ class TimeoutError(Exception):
     pass
 
 
-# Used when calling Loop.call_exception_handler.
-_exc_context = {"message": "Task exception wasn't retrieved", "exception": None, "future": None}
-
-
 ################################################################################
 # Sleep functions
 
@@ -186,6 +182,10 @@ def _run_iter_body():
         except excs_all as er:
             # Check the task is not on any event queue
             assert t.data is None
+            # Release self-referencing contexts once the coroutine cannot resume.
+            contexts = sys.modules.get("contextvars")
+            if contexts is not None and hasattr(contexts, "_contexts"):
+                contexts._contexts().pop(t, None)
             # This task is done.
             if t.state:
                 # Task was running but is now finished.
@@ -220,9 +220,9 @@ def _run_iter_body():
                 t.data = exc
 
                 # Create exception context and call the exception handler.
-                _exc_context["exception"] = exc
-                _exc_context["future"] = t
-                Loop.call_exception_handler(_exc_context)
+                Loop.call_exception_handler(
+                    {"message": "Task exception wasn't retrieved", "exception": exc, "future": t}
+                )
 
 
 # Create and schedule a new task from a coroutine.

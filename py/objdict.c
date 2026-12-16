@@ -270,13 +270,15 @@ static MP_DEFINE_CONST_FUN_OBJ_1(dict_clear_obj, dict_clear);
 mp_obj_t mp_obj_dict_copy(mp_obj_t self_in) {
     mp_check_self(mp_obj_is_dict_or_ordereddict(self_in));
     mp_obj_dict_t *self = MP_OBJ_TO_PTR(self_in);
-    mp_obj_t other_out = dict_new(self->base.type, self->map.alloc);
+    mp_obj_t other_out = dict_new(self->base.type, self->map.is_indexed ? 0 : self->map.alloc);
     mp_obj_dict_t *other = MP_OBJ_TO_PTR(other_out);
     if (self->map.is_indexed) {
-        other->map.used = self->map.used;
-        other->map.all_keys_are_qstrs = self->map.all_keys_are_qstrs;
         if (self->map.alloc) {
-            memcpy(other->map.table, self->map.table, mp_map_table_size(&self->map));
+            size_t size = mp_map_table_size(&self->map);
+            mp_map_elem_t *table = m_malloc(size);
+            memcpy(table, self->map.table, size);
+            other->map = self->map;
+            other->map.table = table;
         }
     } else {
         // ROM dictionaries and instance member maps have no trailing index.

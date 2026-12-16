@@ -118,7 +118,7 @@ static const char *_compilecode(const char *re, ByteProg *prog, int sizecode, Re
         case '.':
             atom = true;
             term = PC;
-            EMIT(PC++, Any);
+            EMIT(PC++, AnyExceptLF);
             prog->len++;
             break;
         case '[': {
@@ -134,12 +134,14 @@ static const char *_compilecode(const char *re, ByteProg *prog, int sizecode, Re
             }
             PC++; // Skip # of pair byte
             prog->len++;
-            for (cnt = 0; *re != ']'; re++, cnt++) {
+            // A leading ']' is a literal, also after '^'.
+            for (cnt = 0; cnt == 0 || *re != ']'; re++, cnt++) {
                 char c = *re;
                 if (c == '\\') {
                     ++re;
                     c = *re;
                     if (MATCH_NAMED_CLASS_CHAR(c)) {
+                        if (re[1] == '-' && re[2] != ']') return NULL;
                         c = RE15_CLASS_NAMED_CLASS_INDICATOR;
                         goto emit_char_pair;
                     }
@@ -147,6 +149,11 @@ static const char *_compilecode(const char *re, ByteProg *prog, int sizecode, Re
                 if (!c) return NULL;
                 if (re[1] == '-' && re[2] != ']') {
                     re += 2;
+                    if (*re == '\\') {
+                        re++;
+                        if (MATCH_NAMED_CLASS_CHAR(*re)) return NULL;
+                    }
+                    if (!*re || (unsigned char)c > (unsigned char)*re) return NULL;
                 }
             emit_char_pair:
                 EMIT(PC++, c);

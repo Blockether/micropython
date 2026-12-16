@@ -23,10 +23,6 @@ class TimeoutError(Exception):
     pass
 
 
-# Used when calling Loop.call_exception_handler
-_exc_context = {"message": "Task exception wasn't retrieved", "exception": None, "future": None}
-
-
 ################################################################################
 # Sleep functions
 
@@ -206,6 +202,11 @@ def run_until_complete(main_task=None, /):
             assert t.data is None
             if _live_tasks is not None:
                 _live_tasks.discard(t)
+            # A context value can reference its own task, keeping even a weak
+            # key alive. No coroutine resumes in this context after completion.
+            contexts = sys.modules.get("contextvars")
+            if contexts is not None and hasattr(contexts, "_contexts"):
+                contexts._contexts().pop(t, None)
             # If it's the main task, it is considered as awaited by the caller
             awaited = t is main_task
             if awaited:
@@ -247,9 +248,9 @@ def run_until_complete(main_task=None, /):
                 t.data = exc
 
                 # Create exception context and call the exception handler.
-                _exc_context["exception"] = exc
-                _exc_context["future"] = t
-                Loop.call_exception_handler(_exc_context)
+                Loop.call_exception_handler(
+                    {"message": "Task exception wasn't retrieved", "exception": exc, "future": t}
+                )
             # If it's the main task then the loop should stop
             if t is main_task:
                 return er.value

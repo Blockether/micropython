@@ -2,7 +2,8 @@
 
 
 class Extension:
-    def __init__(self):
+    def __init__(self, *, declaration=None):
+        self.declaration = declaration
         self.handlers = {}
         self.groups = {}
 

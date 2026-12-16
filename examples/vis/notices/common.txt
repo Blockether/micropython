@@ -1,0 +1,157 @@
+MicroPython (modified for Vis) — MIT, see ../LICENSE
+Additional source notices for the core, modules and native ports:
+
+Copyright (c) 2013-2021 Ibrahim Abdelkader <iabdalkader@openmv.io>
+Copyright (c) 2014 Fabian Vogt
+Copyright (c) 2014 Paul Sokolovsky
+Copyright (c) 2014-2015 Paul Sokolovsky
+Copyright (c) 2014-2016 Paul Sokolovsky
+Copyright (c) 2014-2017 Paul Sokolovsky
+Copyright (c) 2014-2018 Paul Sokolovsky
+Copyright (c) 2015 Daniel Campora
+Copyright (c) 2015 Galen Hazelwood
+Copyright (c) 2015 Josef Gajdusek
+Copyright (c) 2015 Paul Sokolovsky
+Copyright (c) 2015-2017 Paul Sokolovsky
+Copyright (c) 2015-2018 Paul Sokolovsky
+Copyright (c) 2015-2019 Paul Sokolovsky
+Copyright (c) 2016 Damien P. George on behalf of Pycom Ltd
+Copyright (c) 2016 Linaro Ltd.
+Copyright (c) 2016 Paul Sokolovsky
+Copyright (c) 2017 Paul Sokolovsky
+Copyright (c) 2017-2018 Paul Sokolovsky
+Copyright (c) 2018 Ayke van Laethem
+Copyright (c) 2018 Paul Sokolovsky
+Copyright (c) 2018 Yonatan Goldschmidt
+Copyright (c) 2019 Jim Mussared
+Copyright (c) 2019 Paul Sokolovsky
+Copyright (c) 2019, Michael Neuling, IBM Corporation.
+Copyright (c) 2019-2020 Jim Mussared
+Copyright (c) 2020 Jim Mussared
+Copyright (c) 2021 Jim Mussared
+Copyright (c) 2021 Jonathan Hogg
+Copyright (c) 2021 Mike Teachman
+Copyright (c) 2021 Yonatan Goldschmidt
+Copyright (c) 2023 Arduino SA
+Copyright (c) 2023 Jim Mussared
+Copyright (c) 2023-2024 Arduino SA
+Copyright (c) 2024 Alessandro Gatti
+Copyright (c) 2024 Andrew Leech
+Copyright (c) 2024 Angus Gratton
+Copyright (c) 2024-2026 Angus Gratton
+Copyright (c) 2025 Angus Gratton
+Copyright (c) 2025 Damien P. George, Angus Gratton
+Copyright (c) 2025 Koudai Aono
+Copyright (c) 2026 Alessandro Gatti
+Copyright (c) 2026 Andrew Leech
+Copyright (c) 2026 Angus Gratton
+Copyright (c) 2026 Matt Trentini
+Copyright (c) 2026 OpenMV LLC.
+Copyright (c) SatoshiLabs
+
+Frozen modules from micropython-lib — see micropython-lib.txt
+mip: MIT license; Copyright (c) 2022 Jim Mussared
+
+re1.5 (modified) — BSD-3-Clause
+Copyright 2007-2009 Russ Cox.  All Rights Reserved.
+Copyright 2014 Paul Sokolovsky.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its contributors
+   may be used to endorse or promote products derived from this software
+   without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+uzlib (lib/uzlib/tinflate.c)
+uzlib  -  tiny deflate/inflate library (deflate, gzip, zlib)
+
+Copyright (c) 2003 by Joergen Ibsen / Jibz
+All Rights Reserved
+http://www.ibsensoftware.com/
+
+Copyright (c) 2014-2018 by Paul Sokolovsky
+
+Optimised for MicroPython:
+Copyright (c) 2023 by Jim Mussared
+
+This software is provided 'as-is', without any express
+or implied warranty.  In no event will the authors be
+held liable for any damages arising from the use of
+this software.
+
+Permission is granted to anyone to use this software
+for any purpose, including commercial applications,
+and to alter it and redistribute it freely, subject to
+the following restrictions:
+
+1. The origin of this software must not be
+   misrepresented; you must not claim that you
+   wrote the original software. If you use this
+   software in a product, an acknowledgment in
+   the product documentation would be appreciated
+   but is not required.
+
+2. Altered source versions must be plainly marked
+   as such, and must not be misrepresented as
+   being the original software.
+
+3. This notice may not be removed or altered from
+   any source distribution.
+
+uzlib CRC32 and Adler32 (same zlib terms)
+Copyright (c) 1998-2003 by Joergen Ibsen / Jibz
+Copyright (c) 2003 by Joergen Ibsen / Jibz
+Copyright (C) 1995-1998 Jean-loup Gailly and Mark Adler
+
+uzlib LZ77: MIT license; Copyright (c) 2021 Damien P. George
+
+uzlib (lib/uzlib/defl_static.c)
+Routines in this file are based on:
+Zlib (RFC1950 / RFC1951) compression for PuTTY.
+
+PuTTY is copyright 1997-2014 Simon Tatham.
+
+Portions copyright Robert de Bath, Joris van Rantwijk, Delian
+Delchev, Andreas Schultz, Jeroen Massar, Wez Furlong, Nicolas Barry,
+Justin Bradford, Ben Harris, Malcolm Smith, Ahmad Khalifa, Markus
+Kuhn, Colin Watson, and CORE SDI S.A.
+
+Optimised for MicroPython:
+Copyright (c) 2023 by Jim Mussared
+
+Permission is hereby granted, free of charge, to any person
+obtaining a copy of this software and associated documentation files
+(the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of the Software,
+and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT.  IN NO EVENT SHALL THE COPYRIGHT HOLDERS BE LIABLE
+FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

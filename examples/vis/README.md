@@ -1,5 +1,7 @@
 # Experimental Vis session bindings
 
+See [requirements and fallback setup](requirements.md) for the Vis gateway trial.
+
 Call `session.bind(globals(), ctx, tools, revision, invoke)` once in a fresh
 MicroPython session. Run later blocks in the same globals. The host supplies
 trusted public Python names, for example:

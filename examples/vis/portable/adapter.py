@@ -1,7 +1,6 @@
 """One reviewed package, no host services. The host must isolate the VM."""
 
 import json
-from blockether.vis import Extension
 
 FRAME_BYTES = 20 << 20
 SCALARS = {"string": str, "integer": int, "boolean": bool}
@@ -41,7 +40,11 @@ def check_declaration(declaration):
     if (
         not isinstance(declaration, dict)
         or not same(declaration.get("contract_version"), 2)
-        or declaration.get("implementations") != {"python": "extension.py"}
+        or declaration.get("implementations") not in (
+            {"python": "extension.py"},
+            {"micropython": "extension.py"},
+            {"python": "extension.py", "micropython": "extension.py"},
+        )
         or not name(declaration.get("name"))
         or not isinstance(declaration.get("tools"), list)
         or not 1 <= len(declaration["tools"]) <= 4096
@@ -79,14 +82,36 @@ def check_declaration(declaration):
     return tools
 
 
-def bind(source, declaration):
+def bind(source, declaration, bindings):
+    from blockether.vis import Extension
+
     tools = check_declaration(declaration)
     scope = {"__name__": "__vis_extension__"}
+    if bindings is not None:
+        # The SDK looks up the Python entry. Only project the exact entry
+        # already verified against the snapshot and the allowlist above.
+        if "python" not in declaration["implementations"]:
+            declaration = dict(declaration, implementations={"python": "extension.py"})
+        package = bindings.PackageBindings(declaration)
+        token = bindings.current.set(package)
+        try:
+            exec(source, scope)
+            ext = scope.get("ext")
+            if not isinstance(ext, Extension) or ext._package is not package:
+                raise Fault("missing-tool", "Register the package on ext.")
+            package.finish(ext._methods)
+        finally:
+            bindings.current.reset(token)
+        if set(package.tool_targets()) != set(tools):
+            raise Fault("missing-tool", "Register exactly the declared tools on ext.")
+        return tools, package.invoke_tool
+
     exec(source, scope)
     ext = scope.get("ext")
     if not isinstance(ext, Extension) or set(ext.handlers) != set(tools):
         raise Fault("missing-tool", "Register exactly the declared tools on ext.")
-    return {key: (ext.handlers[key], tools[key]) for key in tools}
+    handlers = {key: ext.handlers[key] for key in tools}
+    return tools, lambda target, args: handlers[target](**args)
 
 
 def decode(line, maximum):
@@ -103,7 +128,8 @@ def error(code, message):
 
 
 class Worker:
-    def __init__(self, load):
+    def __init__(self, load, bindings=None):
+        self.bindings = bindings
         self.load = load
         self.ready = False
         self.tools = None
@@ -142,7 +168,7 @@ class Worker:
             source, trusted = self.load(request["package_dir"])
             if not same(trusted, request["declaration"]):
                 raise Fault("invalid-declaration", "Declaration differs from the reviewed package.")
-            self.tools = bind(source, trusted)
+            self.tools, self.invoke = bind(source, trusted, self.bindings)
             return {"bound": sorted(self.tools)}
         if self.tools is not None and op in ("call", "cancel"):
             call = request["call"]
@@ -165,13 +191,13 @@ class Worker:
                 session = context["session"]
                 if not isinstance(session, dict) or len(session) != 1 or not name(session.get("id")):
                     raise Fault("invalid-call", "Expected a session id.")
-            handler, (parameters, expected) = self.tools[target]
+            parameters, expected = self.tools[target]
             args = request["arguments"]
             if not isinstance(args, dict) or len(args) != len(parameters) or any(
                 type(args.get(key)) is not kind for key, kind in parameters.items()
             ):
                 raise TypeError("Expected the declared arguments.")
-            result = handler(**args)
+            result = self.invoke(target, args)
             # MicroPython implements coroutines as generators.
             if hasattr(result, "send"):
                 result = await result

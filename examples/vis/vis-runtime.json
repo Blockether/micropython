@@ -4,14 +4,16 @@
   "version": "1.30.0-preview",
   "display_name": "MicroPython (experimental)",
   "language": "python",
-  "roles": ["session"],
+  "roles": ["session", "extension"],
   "commands": {
+    "package": ["micropython", "-X", "heapsize=32m", "${runtime_dir}/portable/package.py"],
+    "extension": ["micropython", "-X", "heapsize=32m", "${runtime_dir}/portable/native.py", "--gateway"],
     "session": ["micropython", "-X", "heapsize=32m", "${runtime_dir}/main.py"]
   },
   "sandbox": {
-    "boot_read": ["micropython", "main.py", "adapter.py", "session.py", "vis-runtime.json"],
+    "boot_read": ["micropython", "main.py", "adapter.py", "declarations.py", "portable", "session.py", "vis-runtime.json"],
     "allocations": ["scratch"],
-    "network": {"session": "none"}
+    "network": {"session": "none", "extension": "none", "prepare": "none"}
   },
   "session": {
     "tool": {
@@ -20,7 +22,7 @@
       "description": "Run MicroPython. Await Vis tools and print results."
     },
     "state": {"format_id": "vis-python-data", "format_version": 1},
-    "prompts": {"core": "Run MicroPython in py3. Use await for tools. Print results.", "capabilities": "Checkpoints store JSON data only."}
+    "prompts": {"core": "Run MicroPython in py3. Use await for tools. Print results.", "capabilities": "Checkpoints store supported data, imports and simple helpers."}
   },
-  "protocols": {"session": 2}
+  "protocols": {"session": 2, "extension": 1}
 }

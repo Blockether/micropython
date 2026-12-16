@@ -5,12 +5,26 @@ import json
 import struct
 import sys
 import _vis
+import _vis_block
 
 # In the example tree session.py is one directory up. A package ships it
 # next to this file instead.
 if sys.path[0].endswith("/vis/peer"):
     sys.path.append(sys.path[0] + "/..")
 from adapter import CHUNK, Peer, encode
+
+
+class NativePeer(Peer):
+    # Reject worker calls before they reserve output or request IDs.
+    def output(self, *args, **kwargs):
+        file = kwargs.get("file")
+        if file is None or file is sys.stdout or file is sys.stderr:
+            _vis.check_owner()
+        return super().output(*args, **kwargs)
+
+    def request(self, *args, **kwargs):
+        _vis.check_owner()
+        return super().request(*args, **kwargs)
 
 
 class Pipes:
@@ -21,12 +35,14 @@ class Pipes:
         self.maximum = 20 << 20
 
     def send(self, frame):
+        _vis.check_owner()
         data = encode(frame) + b"\n"
         if len(data) > self.maximum:
             raise ValueError("Frame too large")
         self.writer.write(data)
 
     def receive_idle(self):
+        _vis.check_owner()
         line = bytearray()
         while len(line) < self.maximum:
             part = self.reader.readline(min(4096, self.maximum - len(line)))
@@ -43,12 +59,14 @@ class Pipes:
         return self.receive_idle()
 
     def send_bulk(self, ident, data):
+        _vis.check_owner()
         for start in range(0, len(data), CHUNK):
             part = data[start:start + CHUNK]
             self.writer.write(b"\0" + struct.pack(">QI", ident, len(part)) + part)
         self.writer.write(b"\0" + struct.pack(">QI", ident, 0))
 
     def read_bulk(self, ident, size):
+        _vis.check_owner()
         data = bytearray()
         while True:
             if self.reader.read(1) != b"\0":
@@ -64,10 +82,13 @@ class Pipes:
 async def main():
     reader, writer = _vis.control_pipes()
     wire = Pipes(open(reader, "rb"), open(writer, "wb"))
-    peer = Peer(wire)
+    peer = NativePeer(wire)
     while await peer.dispatch(wire.receive_idle()) is not False:
         wire.maximum = peer.limits["frame_bytes"]
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    finally:
+        _vis_block.abort_if_busy()

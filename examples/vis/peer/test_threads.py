@@ -47,4 +47,19 @@ async def cancelled():
 
 asyncio.run(cancelled())
 wait_idle()
+
+
+def check_wire_owner():
+    import _vis
+    for func, args in ((_vis.watch, (-1, None, None)), (_vis.ready, (0,))):
+        try:
+            func(*args)
+        except OSError:
+            continue
+        return False
+    return True
+
+
+assert asyncio.run(asyncio.to_thread(check_wire_owner))
+wait_idle()
 print("ok")

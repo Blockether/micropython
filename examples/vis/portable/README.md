@@ -1,9 +1,9 @@
 # Portable Vis extension worker
 
 Run one reviewed, immutable package in a fresh, isolated VM. This worker
-speaks the Vis extension wire protocol, not the session protocol. It supplies
-its own `blockether.vis` decorator, **not the full SDK**. Keep it off the SDK
-import path. Neither the VM nor the decorator is a security boundary.
+speaks the Vis extension wire protocol, not the session protocol. By default
+it supplies its own `blockether.vis` decorator. Unix can instead load a
+pinned SDK. Neither the VM nor the decorator is a security boundary.
 
 ## Unix
 
@@ -26,6 +26,18 @@ on **trusted gateway pipes**. In that mode the gateway selects an absolute
 snapshot directory at bind. The launcher must check the package and schema,
 exclude symlinks, grant read-only access to the snapshot and worker, and
 isolate the process. Do not expose this mode to arbitrary clients.
+
+Append `--sdk /absolute/path/to/sdk/src` to use the real SDK's package
+bindings, signature checks and tool dispatch. Supply a trusted, read-only
+SDK tree. Import failures do not fall back to the portable decorator.
+Test the greeter through the pipes and check registration and argument
+validation for two more packages that require host services:
+
+```sh
+runtime=/path/to/vis-python-runtime
+python3 examples/vis/portable/test_native.py "$mp" "$greeter" "$runtime/sdk/src"
+"$mp" -X heapsize=32m examples/vis/test_sdk.py "$runtime/sdk/src" "$greeter" "$runtime/test/fixtures"
+```
 
 Stdin and stdout carry newline-delimited JSON. The worker duplicates them
 before loading the package. Extension stdin reads EOF; stdout goes to stderr.
@@ -52,8 +64,10 @@ Send `hello`, `bind`, `call` and `stop` as in `test.mjs`. The worker advertises
 no optional capabilities. It supports flat `ext = Extension()` tools
 with `@ext.tool` or `@ext.tool(name="quantity")`. Handlers can be synchronous
 or async. Required parameters and results accept `string`, `integer` and
-`boolean` without coercion. Calls use keyword arguments. Registration must match the declared tool names exactly. There
-is no discovery, sharing, dependency installation, host service or callback.
+`boolean` without coercion. Registration must match the declared tool names
+exactly. Declare `python`, `micropython` or both, each pointing to
+`extension.py`. Neither mode provides discovery, sharing, dependency
+installation, host services or callbacks.
 
 Unix accepts up to 64 concurrent calls and `cancel` for cooperative async
 handlers. CPU loops and blocking native calls require the gateway to retire

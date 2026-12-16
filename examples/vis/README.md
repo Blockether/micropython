@@ -60,11 +60,17 @@ CPU deadlines and retirement on a blocking native call. Guest bytecode polls for
 after an await. A loop inside an imported module can still lose the worker.
 The peer drains tracked asyncio tasks before reuse. Only the bound `print`
 sends output events. A worker with live guest threads cannot be reused.
-Threads and file descriptors are not isolated. Keep the launcher jail enabled
-and use trusted blocks only. Only data-only checkpoints can cross engines.
+The main thread owns the protocol. Unix builds guard the wire descriptors against
+reopening. Keep the launcher jail enabled and use trusted blocks only.
+Checkpoints can carry data, `math` and `json` imports and simple arithmetic
+helpers across engines. Put declarations in separate blocks. Unsupported
+checkpoint declarations fail restore rather than running arbitrary source.
 
-For Windows x64, install MSYS2 make and MinGW GCC as in `vis-platform.yml`,
-then run `python build-package.py windows-x64 NEW_DIRECTORY`.
+For Windows, install MSYS2 make and the compiler in `vis-platform.yml`.
+Use MinGW GCC for `windows-x64` and CLANGARM64 for `windows-arm64`.
+Run `python build-package.py TARGET NEW_DIRECTORY` on the target host.
+Windows packages provide sessions only. Unix also provides the portable
+extension worker for manifests that explicitly declare `micropython`.
 
 To test the actual SDK, pass its source directory and the Vis greeter example:
 

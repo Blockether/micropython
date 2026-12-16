@@ -1,6 +1,7 @@
 // Compile a module with Unix REPL await semantics, without executing guest
 // code while the compiler flag is set. One peer owns the interpreter.
 #include <stdatomic.h>
+#include <unistd.h>
 #include "py/compile.h"
 #include "py/runtime.h"
 
@@ -21,6 +22,15 @@ static mp_obj_t block_threads_active(void) {
     return mp_obj_new_bool(atomic_load(&workers) != 0);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(block_threads_active_obj, block_threads_active);
+
+// Never run guest exit hooks or tear down VM state under a live worker.
+static mp_obj_t abort_if_busy(void) {
+    if (mp_thread_is_main_thread() && atomic_load(&workers) != 0) {
+        _exit(1);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(abort_if_busy_obj, abort_if_busy);
 
 static mp_obj_t block_compile(mp_obj_t source, mp_obj_t scope) {
     if (!mp_obj_is_type(scope, &mp_type_dict)) {
@@ -61,6 +71,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(block_swap_locals_obj, block_swap_locals);
 
 static const mp_rom_map_elem_t block_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__vis_block) },
+    { MP_ROM_QSTR(MP_QSTR_abort_if_busy), MP_ROM_PTR(&abort_if_busy_obj) },
     { MP_ROM_QSTR(MP_QSTR_threads_active), MP_ROM_PTR(&block_threads_active_obj) },
     { MP_ROM_QSTR(MP_QSTR_compile), MP_ROM_PTR(&block_compile_obj) },
     { MP_ROM_QSTR(MP_QSTR_swap_locals), MP_ROM_PTR(&block_swap_locals_obj) },

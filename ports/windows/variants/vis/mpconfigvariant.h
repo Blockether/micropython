@@ -4,3 +4,10 @@
 #define MICROPY_PY_TYPE_ALIASES (1)
 #define MICROPY_PY_WEAKREF (1)
 #define MICROPY_PYEXEC_ASYNCIO (1)
+
+#if defined(__aarch64__)
+// Windows long is too small to save ARM64 pointers in the generic GC helper.
+#define MICROPY_GCREGS_SETJMP (1)
+// Use the portable half decoder: Clang diagnoses the implicit _Float16 promotion.
+#define MICROPY_FLOAT_USE_NATIVE_FLT16 (0)
+#endif

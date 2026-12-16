@@ -39,6 +39,10 @@ async def exchange():
         host.data = src.read()
     assert await host.ask(3, "restore", codec=host.codec, source=seal(host.data)) == {}
     scope = host.peer.scope
+    assert scope["dist"](9) == 5
+    assert scope["root"](16) == 4
+    await host.peer.execute("import math as m\ndef twice(x): return x * 2\ndef obsolete(): return 42")
+    await host.peer.execute("obsolete = 7")
     scope["data"]["items"].append(17)
     cycle = []
     cycle.append(cycle)
@@ -47,6 +51,9 @@ async def exchange():
     assert sorted(row["name"] for row in result["omissions"]) == ["bad", "cycle", "inf", "large"], result
     with open(sys.argv[3], "wb") as out:
         out.write(host.data)
+    await host.peer.execute("math = 0")
+    result = await host.ask(6, "capture", sink=dict(max_bytes=4096))
+    assert "dist" in [row["name"] for row in result["omissions"]]
     limited = Host()
     await limited.start()
     limited.peer.scope.update(large="x" * 256, small=1)
@@ -61,7 +68,20 @@ async def exchange():
                 b'["x",["dict",[["a",1],["a",2]]]]\n', b'["x",["dict",[[1,2]]]]\n',
                 b'["x" 1]\n', b'["x",1e999]\n', b'["x","\xff"]\n'):
         await reject(b'["ok",1]\n' + row)
-    await reject(b'{"definitions":[["math","import math"]]}\n')
+    for text in ("import os", "import math; print(0)", "import math as other",
+                 "def math(x=print(1)): return x", "@print\ndef math(): return 1",
+                 "def math(): return 1\nprint(0)", "def math(): return open(1)",
+                 "def math(): return math.__dict__", "def math(): return 1; print(0)"):
+        await reject(encode_header([["math", text]]))
+    row = ["math", "import math"]
+    await reject(encode_header([row, row]))
+    await reject(encode_header([row]) + b'["math",1]\n')
+    await reject(encode_header([row] * 513))
+
+
+def encode_header(rows):
+    from adapter import encode
+    return encode({"definitions": rows}) + b"\n"
 
 
 async def reject(data):
@@ -72,7 +92,7 @@ async def reject(data):
     host.data = data
     await host.peer.dispatch(dict(id=3, op="restore", codec=host.codec, source=seal(data)))
     assert host.reply["error"]["code"] == "codec", data
-    assert "ok" not in host.peer.scope
+    assert "ok" not in host.peer.scope and "math" not in host.peer.scope
 
 
 def cross_test():
@@ -81,6 +101,8 @@ def cross_test():
     from pathlib import Path
 
     sys.path.insert(0, sys.argv[2])
+    import ast
+    import session_eval
     import session_state
     from session_contract import CODEC
 
@@ -88,13 +110,21 @@ def cross_test():
     with tempfile.TemporaryDirectory() as work:
         src, dst = Path(work) / "src", Path(work) / "dst"
         omissions = []
-        src.write_bytes(b'{"definitions":[]}\n' + b''.join(session_state.capture(
-            state, set(), 4096, omissions, 4096)))
+        source = ("import math\nfrom math import sqrt as root\n"
+                  "def dist(x, y=4):\n    return math.sqrt(x) + y / 2")
+        tracked = {}
+        exec(compile(source, "<test>", "exec"), state)
+        session_eval.record(state, tracked, ast.parse(source), source, "<test>", set())
+        src.write_bytes(b''.join(session_state.capture(state, set(), 4096, omissions, 4096, tracked)))
         assert not omissions
         subprocess.run([sys.argv[1], "-X", "heapsize=32m", __file__, json.dumps(CODEC), src, dst], check=True)
         state["data"]["items"].append(17)
         state["from_peer"] = {"key": [True, -17]}
-        assert session_state.restore(dst.read_bytes(), set()) == (state, [])
+        values, declarations = session_state.restore(dst.read_bytes(), set())
+        assert values == dict(data=state["data"], big=state["big"], from_peer=state["from_peer"], obsolete=7)
+        assert not session_eval.restore_definitions(values, declarations, set(), {})
+        assert values["dist"](16, 6) == 7 and values["root"](9) == 3
+        assert values["m"] is state["math"] and values["twice"](5) == 10
 
 
 if sys.implementation.name == "micropython":

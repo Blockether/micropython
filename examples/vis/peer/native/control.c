@@ -3,12 +3,74 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include "py/runtime.h"
+#include "extmod/vfs_posix.h"
 #ifdef _WIN32
 #include <io.h>
 #include <windows.h>
 #else
 #include <poll.h>
+#include <sys/stat.h>
+#include "py/stream.h"
 #endif
+
+// Only the session build routes VFS opens through here. Attach each end
+// once during startup; guest files must be opened by path under the jail.
+static int input_fd = -1;
+static int output_fd = -1;
+static bool input_attached;
+static bool output_attached;
+
+static void require_owner(void) {
+    if (!mp_thread_is_main_thread()) {
+        mp_raise_OSError(EPERM);
+    }
+}
+
+mp_obj_t vis_file_open(const mp_obj_type_t *type, mp_obj_t file, mp_obj_t mode);
+
+mp_obj_t mp_vfs_posix_file_open(const mp_obj_type_t *type, mp_obj_t file, mp_obj_t mode) {
+    if (input_fd >= 0 && mp_obj_is_small_int(file)) {
+        require_owner();
+        mp_int_t fd = MP_OBJ_SMALL_INT_VALUE(file);
+        if (fd == input_fd && !input_attached) {
+            input_attached = true;
+        } else if (fd == output_fd && !output_attached) {
+            output_attached = true;
+        } else {
+            mp_raise_OSError(EPERM);
+        }
+    }
+    mp_obj_t stream = vis_file_open(type, file, mode);
+    #ifndef _WIN32
+    if (input_fd >= 0 && !mp_obj_is_small_int(file)) {
+        // Check the opened object, not the spelling of a /dev/fd or procfs
+        // alias. The launcher jail remains responsible for path access.
+        int err = 0;
+        int fd = mp_get_stream(stream)->ioctl(stream, MP_STREAM_GET_FILENO, 0, &err);
+        struct stat opened;
+        if (fd < 0 || fstat(fd, &opened) < 0) {
+            mp_stream_close(stream);
+            mp_raise_OSError(EPERM);
+        }
+        const int reserved[] = { input_fd, output_fd };
+        for (size_t i = 0; i < MP_ARRAY_SIZE(reserved); ++i) {
+            struct stat wire;
+            if (fstat(reserved[i], &wire) < 0
+                || (opened.st_dev == wire.st_dev && opened.st_ino == wire.st_ino)) {
+                mp_stream_close(stream);
+                mp_raise_OSError(EPERM);
+            }
+        }
+    }
+    #endif
+    return stream;
+}
+
+static mp_obj_t check_owner(void) {
+    require_owner();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(check_owner_obj, check_owner);
 
 // A block can resume in a different task after each await. Poll only in
 // its globals, never inside the scheduler or during a protocol write.
@@ -30,7 +92,11 @@ static bool readable(int reader) {
 }
 
 static mp_obj_t ready(mp_obj_t reader) {
-    return mp_obj_new_bool(readable(mp_obj_get_int(reader)));
+    require_owner();
+    if (input_fd < 0 || mp_obj_get_int(reader) != input_fd) {
+        mp_raise_OSError(EPERM);
+    }
+    return mp_obj_new_bool(readable(input_fd));
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(ready_obj, ready);
 
@@ -42,7 +108,12 @@ void vis_check_control(void) {
 }
 
 static mp_obj_t watch(mp_obj_t reader, mp_obj_t scope, mp_obj_t callback) {
-    control_fd = mp_obj_get_int(reader);
+    require_owner();
+    mp_int_t fd = mp_obj_get_int(reader);
+    if (fd != -1 && fd != input_fd) {
+        mp_raise_OSError(EPERM);
+    }
+    control_fd = fd;
     MP_STATE_VM(vis_scope) = scope;
     MP_STATE_VM(vis_callback) = callback;
     return mp_const_none;
@@ -66,6 +137,10 @@ static int duplicate_pipe(int fd, int mode) {
 #endif
 
 static mp_obj_t control_pipes(void) {
+    require_owner();
+    if (input_fd >= 0) {
+        mp_raise_OSError(EPERM);
+    }
     int eof[2];
     #ifdef _WIN32
     int ret = _pipe(eof, 256, _O_BINARY | _O_NOINHERIT);
@@ -105,6 +180,8 @@ static mp_obj_t control_pipes(void) {
         mp_raise_OSError(EIO);
     }
     #endif
+    input_fd = reader;
+    output_fd = writer;
     mp_obj_t pair[] = { MP_OBJ_NEW_SMALL_INT(reader), MP_OBJ_NEW_SMALL_INT(writer) };
     return mp_obj_new_tuple(2, pair);
 }
@@ -112,6 +189,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(control_pipes_obj, control_pipes);
 
 static const mp_rom_map_elem_t control_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__vis) },
+    { MP_ROM_QSTR(MP_QSTR_check_owner), MP_ROM_PTR(&check_owner_obj) },
     { MP_ROM_QSTR(MP_QSTR_ready), MP_ROM_PTR(&ready_obj) },
     { MP_ROM_QSTR(MP_QSTR_watch), MP_ROM_PTR(&watch_obj) },
     { MP_ROM_QSTR(MP_QSTR_control_pipes), MP_ROM_PTR(&control_pipes_obj) },

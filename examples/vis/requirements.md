@@ -19,9 +19,10 @@ annotations, not arbitrary modules. The [extension worker](portable/README.md) r
 
 The [Unix session package](README.md) passes all three Vis gateway jailed tests on macOS.
 Interrupts work on guest bytecode even after an await. A blocking native call costs the worker.
-The peer drains tracked tasks and captures bound `print` calls, not arbitrary writes. Threads and
-file descriptors are not isolated. The two engines exchange a data-only checkpoint subset, not helpers or imports.
-Windows x64 CI builds the session package and checks its pipes. WebAssembly `asyncio.to_thread` uses a
+The peer drains tracked tasks and captures bound `print` calls, not arbitrary writes.
+Only the main thread handles control frames. Live guest threads force retirement. Keep the jail enabled.
+Both engines exchange data, selected math and json imports, and simple arithmetic helpers.
+Windows x64 and ARM64 CI build the session package and check its pipes. WebAssembly `asyncio.to_thread` uses a
 separate interpreter per worker, without shared globals or closures. Regex capture names are ASCII.
 Patterns do not cover complex literals or every user-defined sequence or mapping. Ordinary
 dictionary entries retain MicroPython's value-before-key evaluation order.

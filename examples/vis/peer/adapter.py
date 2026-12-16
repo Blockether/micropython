@@ -10,6 +10,7 @@ import sys
 import _vis
 import _vis_block
 import session
+import declarations
 
 CODEC = {"id": "vis-python-data", "version": 1}
 CHUNK = 65536
@@ -42,7 +43,7 @@ def check_json(value, depth=32):
         raise TypeError("Not JSON data")
 
 
-# Data-only subset of the Python session codec. Never execute declarations.
+# Data records use the Python session codec.
 INT_LIMIT = 1 << 4096
 
 
@@ -123,21 +124,45 @@ def state_value(value, nodes, reading, depth=0):
     raise ValueError("Unsupported checkpoint value")
 
 
-def restore_state(data, reserved):
+def restore_state(data, scope):
     result = {}
+    tracked = {}
     nodes = [1000000]
-    header = b'{"definitions":[]}\n'
-    start = len(header) if data.startswith(header) else 0
+    start = 0
     while start < len(data):
         end = data.find(b"\n", start)
         if end < 0:
             raise ValueError("Incomplete state entry")
         line = data[start:end]
         entry = json.loads(line.decode("utf-8", "strict"))
+        if not start and type(entry) is dict:
+            rows = entry.get("definitions")
+            if (len(entry) != 1 or type(rows) is not list or len(rows) > declarations.TRACKED
+                    or encode(entry) != line):
+                raise ValueError("Invalid state header")
+            segments = {}
+            for row in rows:
+                if type(row) is not list or len(row) != 2:
+                    raise ValueError("Invalid definition")
+                name, segment = row
+                if (not state_name(name) or name in scope or name in segments
+                        or type(segment) is not str):
+                    raise ValueError("Invalid or conflicting definition")
+                segments[name] = segment
+            # Resolve math imports before helpers regardless of declaration order.
+            for name in sorted(segments, key=lambda key: segments[key].startswith("def")):
+                segment = segments[name]
+                bound, value = declarations.parse(segment, scope, result)
+                if name != bound:
+                    raise ValueError("Mismatched definition")
+                tracked[name] = (segment, value)
+                result[name] = value
+            start = end + 1
+            continue
         if type(entry) is not list or len(entry) != 2:
-            raise ValueError("Expected data only, no declarations")
+            raise ValueError("Expected state entry")
         name, value = entry
-        if not state_name(name) or name in reserved or name in result:
+        if not state_name(name) or name in scope or name in result:
             raise ValueError("Invalid or conflicting state name")
         result[name] = state_value(value, nodes, True)
         # MicroPython's parser accepts missing separators. Require compact
@@ -145,7 +170,7 @@ def restore_state(data, reserved):
         if encode(entry) != line:
             raise ValueError("Non-canonical state entry")
         start = end + 1
-    return result
+    return result, tracked
 
 
 # The session owns this loop. Keep the factory stable across blocks: guest
@@ -181,6 +206,7 @@ class Peer:
     def __init__(self, wire):
         self.wire = wire
         self.scope = {}
+        self.tracked = {}
         self.injected = {}
         self.limits = None
         self.revision = self.sent = self.active = 0
@@ -318,6 +344,7 @@ class Peer:
                 await result
         finally:
             _vis_block.swap_locals(prev)
+        declarations.record(source, self.scope, self.tracked)
 
     async def evaluate(self, frame):
         global _children
@@ -372,8 +399,15 @@ class Peer:
         metadata = 24
         nodes = [1000000]
         maximum = frame["sink"]["max_bytes"]
+        rows = list(declarations.capture(self.scope, self.injected, self.tracked))
+        if rows:
+            header = encode(dict(definitions=rows)) + b"\n"
+            if len(header) > maximum:
+                raise ValueError("State definitions exceed the capture limit")
+            data.extend(header)
+        declared = {row[0] for row in rows}
         for name, value in self.scope.items():
-            if name in self.injected or type(name) is str and name.startswith("__"):
+            if name in self.injected or name in declared or type(name) is str and name.startswith("__"):
                 continue
             valid = state_name(name)
             try:
@@ -429,7 +463,8 @@ class Peer:
                 data = self.blob(ident, frame["source"], self.limits.get("state_bytes", 1 << 20))
                 if not self.fresh or frame["codec"] != CODEC:
                     raise ValueError("Expected fresh peer and matching codec")
-                self.scope.update(restore_state(data, self.scope))
+                values, self.tracked = restore_state(data, self.scope)
+                self.scope.update(values)
                 self.fresh = False
             except (ValueError, TypeError, OverflowError, RuntimeError) as error:
                 return self.reject(ident, "codec", str(error))

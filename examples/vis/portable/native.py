@@ -73,9 +73,13 @@ async def main():
     reader, writer = open(incoming, "rb"), open(outgoing, "wb")
     poll = select.poll()
     poll.register(incoming, select.POLLIN)
-    if len(sys.argv) != 2:
-        raise ValueError("Expected a pinned directory or --gateway")
-    worker = Worker(snapshot if sys.argv[1] == "--gateway" else pinned(sys.argv[1]))
+    bindings = None
+    if len(sys.argv) == 4 and sys.argv[2] == "--sdk" and sys.argv[3].startswith("/"):
+        sys.path.insert(0, sys.argv[3])
+        from blockether.vis import _extension_bindings as bindings
+    elif len(sys.argv) != 2:
+        raise ValueError("Expected DIRECTORY|--gateway [--sdk /absolute/sdk/src]")
+    worker = Worker(snapshot if sys.argv[1] == "--gateway" else pinned(sys.argv[1]), bindings)
     while not worker.stopped:
         if worker.active and not poll.poll(0):
             await asyncio.sleep_ms(1)

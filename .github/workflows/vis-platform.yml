@@ -29,7 +29,17 @@ jobs:
       - run: python tools/vis-platform.py "$RUNNER_TEMP/package/micropython"
 
   windows:
-    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            arch: x64
+            compiler: mingw-w64-x86_64-gcc
+          - runner: windows-11-arm
+            arch: arm64
+            compiler: mingw-w64-clang-aarch64-clang
+    runs-on: ${{ matrix.runner }}
     env:
       PYTHONUTF8: 1
     timeout-minutes: 20
@@ -40,15 +50,16 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
-      - name: Build native Windows port with Vis bindings
+          architecture: ${{ matrix.arch }}
+      - name: Install Windows build tools
         shell: C:/msys64/usr/bin/bash.exe --noprofile --norc -eo pipefail {0}
         run: |
-          export PATH="/mingw64/bin:/usr/bin:$PATH"
-          pacman -Sy --needed --noconfirm make mingw-w64-x86_64-gcc
+          export PATH="/usr/bin:$PATH"
+          pacman -Sy --needed --noconfirm make ${{ matrix.compiler }}
       - name: Build and test the packaged Windows peer
         shell: pwsh
         run: |
           $package = Join-Path $env:RUNNER_TEMP "package"
-          python build-package.py windows-x64 $package
+          python build-package.py windows-${{ matrix.arch }} $package
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tools/vis-platform.py "$package/micropython.exe"

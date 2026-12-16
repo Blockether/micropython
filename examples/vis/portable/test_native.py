@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-ENGINE = EXAMPLE = None
+ENGINE = EXAMPLE = SDK = None
 WORKER = Path(__file__).with_name("native.py").resolve()
 HELLO = dict(op="hello", protocol_version=1, role="extension", limits={"frame_bytes": 8192})
 CALL = dict(op="call", call="one", kind="tool", target="greet", arguments={"name": "Ada"}, context={})
@@ -42,11 +42,13 @@ class Protocol(unittest.TestCase):
                          prepared={}, package_dir=str(self.path))
         self.seq = 0
 
-    def start(self, source=SOURCE):
+    def start(self, source=SOURCE, sdk=None):
         (self.path / "extension.py").write_text(source)
         (self.path / "vis-extension.json").write_text(json.dumps(self.manifest))
+        self.timeout = 20 if sdk else 3
         self.proc = subprocess.Popen(
-            [ENGINE, "-X", "heapsize=64m", WORKER, "--gateway"], cwd=self.path,
+            [ENGINE, "-X", "heapsize=64m", WORKER, "--gateway"]
+            + (["--sdk", sdk] if sdk else []), cwd=self.path,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
         )
         self.addCleanup(self.proc.communicate)
@@ -59,7 +61,7 @@ class Protocol(unittest.TestCase):
         return self.seq
 
     def receive(self):
-        self.assertTrue(select.select([self.proc.stdout], [], [], 3)[0], "worker timeout")
+        self.assertTrue(select.select([self.proc.stdout], [], [], self.timeout)[0], "worker timeout")
         return json.loads(self.proc.stdout.readline())
 
     def request(self, frame):
@@ -67,6 +69,22 @@ class Protocol(unittest.TestCase):
         response = self.receive()
         self.assertEqual(response.pop("id"), ident)
         return response
+
+    def test_micropython_entry(self):
+        self.manifest["implementations"] = {"micropython": "extension.py"}
+        self.start()
+        self.assertEqual(self.request(self.bind), {"value": {"bound": ["greet"]}})
+        self.assertEqual(self.request(CALL), {"value": "Ada"})
+
+    def test_shared_entry(self):
+        self.manifest["implementations"]["micropython"] = "extension.py"
+        self.start()
+        self.assertEqual(self.request(self.bind), {"value": {"bound": ["greet"]}})
+
+    def test_different_entries(self):
+        self.manifest["implementations"]["micropython"] = "other.py"
+        self.start()
+        self.assertEqual(self.request(self.bind)["error"]["code"], "unsupported")
 
     def test_inventory(self):
         self.manifest["tools"] = [
@@ -162,7 +180,33 @@ async def check(count, enabled):
         self.assertNotEqual(self.proc.wait(3), 0)
         self.assertEqual(self.proc.stdout.read(), b"")
 
+    def test_sdk_greeter(self):
+        if SDK is None:
+            self.skipTest("Supply the SDK source path.")
+        self.start((EXAMPLE / "extension.py").read_text(), SDK)
+        self.assertEqual(self.request(self.bind), {"value": {"bound": ["greet"]}})
+        self.assertEqual(self.request(CALL), {"value": "Hello, Ada!"})
+
+    def test_sdk_rejects_bad_signature(self):
+        if SDK is None:
+            self.skipTest("Supply the SDK source path.")
+        self.start(SOURCE.replace("greet(name)", "greet(wrong)"), SDK)
+        error = self.request(self.bind)["error"]
+        self.assertEqual(error["code"], "extension-error")
+        self.assertIn("expected parameter", error["message"])
+
+    def test_sdk_missing_import(self):
+        if SDK is None:
+            self.skipTest("Supply the SDK source path.")
+        self.manifest["implementations"] = {"micropython": "extension.py"}
+        self.start("import absent_vis_dependency\n" + SOURCE, SDK)
+        error = self.request(self.bind)["error"]
+        self.assertIn("absent_vis_dependency", error["message"])
+        self.assertEqual(self.request(CALL)["error"]["code"], "unsupported")
+
 
 if __name__ == "__main__":
-    ENGINE, EXAMPLE = map(Path.resolve, map(Path, sys.argv[1:]))
+    ENGINE, EXAMPLE = map(Path.resolve, map(Path, sys.argv[1:3]))
+    if len(sys.argv) == 4:
+        SDK = Path(sys.argv[3]).resolve()
     unittest.main(argv=[sys.argv[0]])

@@ -27,3 +27,38 @@ Run from the fork root with built ports (adjust build directories as needed):
 ports/unix/build-standard/micropython examples/vis/test_session.py
 node examples/vis/test_session.mjs ports/webassembly/build-vis-pyscript/micropython.mjs
 ```
+
+## Experimental Unix session package
+
+`session.py` above supplies bindings only. `peer/` adds a native Vis session
+peer. Build from the fork root with the Unix standard dependencies and
+submodules installed. Use a new destination outside the source tree:
+
+```sh
+work=$(mktemp -d)
+sh examples/vis/stage.sh "$work/package"
+"$work/package/micropython" examples/vis/peer/test_peer.py
+```
+
+To test the package under the real launcher, change to the Vis root and set
+`VIS_GATEWAY_RESOURCES` to an absolute resources directory with the pinned
+`vis-jail` build for your host. Keep the same shell:
+
+```sh
+mkdir "$work/home"
+VIS_HOME="$work/home" VIS_TEST_SESSION_PACKAGE="$work/package" \
+VIS_GATEWAY_RESOURCES="${VIS_GATEWAY_RESOURCES:?set the resources path}" \
+cargo test --locked -p vis-gateway-server --lib host::runtime::session_peer::tests::jailed \
+  -- --ignored --test-threads=1
+```
+
+The package runs its own binary, not a system Python. The three gateway tests
+cover context changes, concurrent calls, cancellation, JSON state transfer,
+CPU deadlines and retirement on a blocking native call. Only synchronous
+bytecode polls for interrupts inside loops. A loop after an await can still
+lose the worker. Only the bound `print` sends output events. This example does
+not isolate guest tasks, threads or file descriptors from the peer. Keep the
+launcher jail enabled and use trusted blocks only. The checkpoint format is
+not interchangeable with CPython. Do not select this package automatically.
+
+See [portable](portable/README.md) for a separate, limited extension example.

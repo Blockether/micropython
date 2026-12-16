@@ -1,5 +1,9 @@
 include("$(PORT_DIR)/variants/manifest.py")
 
+module("importlib.py", base_path="$(MPY_DIR)/extmod")
+module("typing.py", base_path="$(MPY_DIR)/extmod")
+
+require("__future__")
 require("abc")
 require("base64")
 require("collections")

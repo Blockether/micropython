@@ -75,14 +75,17 @@ DEF_RULE(funcdef, c(funcdef), and_blank(8), tok(KW_DEF), tok(NAME), tok(DEL_PARE
 DEF_RULE_NC(funcdefrettype, and_ident(2), tok(DEL_MINUS_MORE), rule(test))
 // note: typedargslist lets through more than is allowed, compiler does further checks
 DEF_RULE_NC(typedargslist, list_with_end, rule(typedargslist_item), tok(DEL_COMMA))
-DEF_RULE_NC(typedargslist_item, or(3), rule(typedargslist_name), rule(typedargslist_star), rule(typedargslist_dbl_star))
+DEF_RULE_NC(typedargslist_item, or(4), rule(typedargslist_name), rule(typedargslist_star), rule(typedargslist_dbl_star), rule(param_slash))
+DEF_RULE_NC(param_slash, and(1), tok(OP_SLASH))
 DEF_RULE_NC(typedargslist_name, and_ident(3), tok(NAME), opt_rule(generic_colon_test), opt_rule(generic_equal_test))
 DEF_RULE_NC(typedargslist_star, and(2), tok(OP_STAR), opt_rule(tfpdef))
 DEF_RULE_NC(typedargslist_dbl_star, and(3), tok(OP_DBL_STAR), tok(NAME), opt_rule(generic_colon_test))
-DEF_RULE_NC(tfpdef, and(2), tok(NAME), opt_rule(generic_colon_test))
+// Only *args accepts a starred annotation.
+DEF_RULE_NC(tfpdef, and(2), tok(NAME), opt_rule(star_annotation))
+DEF_RULE_NC(star_annotation, and_ident(2), tok(DEL_COLON), rule(testlist_star_expr_2))
 // note: varargslist lets through more than is allowed, compiler does further checks
 DEF_RULE_NC(varargslist, list_with_end, rule(varargslist_item), tok(DEL_COMMA))
-DEF_RULE_NC(varargslist_item, or(3), rule(varargslist_name), rule(varargslist_star), rule(varargslist_dbl_star))
+DEF_RULE_NC(varargslist_item, or(4), rule(varargslist_name), rule(varargslist_star), rule(varargslist_dbl_star), rule(param_slash))
 DEF_RULE_NC(varargslist_name, and_ident(2), tok(NAME), opt_rule(generic_equal_test))
 DEF_RULE_NC(varargslist_star, and(2), tok(OP_STAR), opt_rule(vfpdef))
 DEF_RULE_NC(varargslist_dbl_star, and(2), tok(OP_DBL_STAR), tok(NAME))
@@ -176,7 +179,7 @@ DEF_RULE_NC(assert_stmt_extra, and_ident(2), tok(DEL_COMMA), rule(test))
 // try_stmt: 'try' ':' suite ((except_clause ':' suite)+ ['else' ':' suite] ['finally' ':' suite] | 'finally' ':' suite)
 // # NB compile.c makes sure that the default except clause is last
 // except_clause: 'except' [test ['as' NAME]]
-// with_stmt: 'with' with_item (',' with_item)* ':' suite
+// with_stmt: 'with' ('(' with_item (',' with_item)* [','] ')' | with_item (',' with_item)*) ':' suite
 // with_item: test ['as' expr]
 // suite: simple_stmt | NEWLINE INDENT stmt+ DEDENT
 // async_stmt: 'async' (funcdef | with_stmt | for_stmt)
@@ -229,7 +232,10 @@ DEF_RULE_NC(try_stmt_as_name, and_ident(2), rule(test), opt_rule(as_name))
 DEF_RULE_NC(try_stmt_except_list, one_or_more, rule(try_stmt_except))
 DEF_RULE_NC(try_stmt_finally, and(3), tok(KW_FINALLY), tok(DEL_COLON), rule(suite))
 DEF_RULE_NC(else_stmt, and_ident(3), tok(KW_ELSE), tok(DEL_COLON), rule(suite))
-DEF_RULE(with_stmt, c(with_stmt), and(4), tok(KW_WITH), rule(with_stmt_list), tok(DEL_COLON), rule(suite))
+DEF_RULE(with_stmt, c(with_stmt), and(4), tok(KW_WITH), rule(with_items), tok(DEL_COLON), rule(suite))
+DEF_RULE_NC(with_items, or(2), rule(with_group), rule(with_stmt_list))
+DEF_RULE_NC(with_group, and_ident(3), tok(DEL_PAREN_OPEN), rule(with_group_list), tok(DEL_PAREN_CLOSE))
+DEF_RULE_NC(with_group_list, list_with_end, rule(with_item), tok(DEL_COMMA))
 DEF_RULE_NC(with_stmt_list, list, rule(with_item), tok(DEL_COMMA))
 DEF_RULE_NC(with_item, and_ident(2), rule(test), opt_rule(with_item_as))
 DEF_RULE_NC(with_item_as, and_ident(2), tok(KW_AS), rule(expr))
@@ -343,14 +349,18 @@ DEF_RULE(subscriptlist, c(generic_tuple), list_with_end, rule(test), tok(DEL_COM
 // exprlist: (expr|star_expr) (',' (expr|star_expr))* [',']
 // testlist: test (',' test)* [',']
 // dictorsetmaker: dict_item (comp_for | (',' dict_item)* [','])
-// dict_item: '**' expr | test [':' test]
+// dict_item: '**' expr | star_expr | test [':' test]
 
 DEF_RULE_NC(exprlist, list_with_end, rule(exprlist_2), tok(DEL_COMMA))
 DEF_RULE_NC(exprlist_2, or(2), rule(star_expr), rule(expr))
 DEF_RULE(testlist, c(generic_tuple), list_with_end, rule(test), tok(DEL_COMMA))
 // TODO dictorsetmaker lets through more than is allowed
 DEF_RULE_NC(dictorsetmaker, and_ident(2), rule(dict_item), opt_rule(dictorsetmaker_tail))
+#if MICROPY_PY_BUILTINS_SET
+DEF_RULE_NC(dict_item, or(3), rule(dict_unpack), rule(star_expr), rule(dictorsetmaker_item))
+#else
 DEF_RULE_NC(dict_item, or(2), rule(dict_unpack), rule(dictorsetmaker_item))
+#endif
 DEF_RULE(dict_unpack, c(dict_unpack), and(2), tok(OP_DBL_STAR), rule(expr))
 #if MICROPY_PY_BUILTINS_SET
 DEF_RULE(dictorsetmaker_item, c(dictorsetmaker_item), and_ident(2), rule(test), opt_rule(generic_colon_test))

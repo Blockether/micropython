@@ -1,0 +1,26 @@
+{
+  "descriptor_version": 3,
+  "id": "micropython",
+  "version": "1.29.0",
+  "display_name": "MicroPython (experimental)",
+  "language": "python",
+  "roles": ["session"],
+  "commands": {
+    "session": ["micropython", "-X", "heapsize=32m", "${runtime_dir}/main.py"]
+  },
+  "sandbox": {
+    "boot_read": ["micropython", "main.py", "adapter.py", "session.py", "vis-runtime.json"],
+    "allocations": ["scratch"],
+    "network": {"session": "none"}
+  },
+  "session": {
+    "tool": {
+      "name": "py3",
+      "source_parameter": "code",
+      "description": "Run MicroPython. Await Vis tools and print results."
+    },
+    "state": {"format_id": "vis-micropython-json", "format_version": 1},
+    "prompts": {"core": "Run MicroPython in py3. Use await for tools. Print results.", "capabilities": "Checkpoints store JSON data only."}
+  },
+  "protocols": {"session": 2}
+}

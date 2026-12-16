@@ -710,7 +710,10 @@ static void compile_funcdef_lambdef_param(compiler_t *comp, mp_parse_node_t pn) 
         pn_kind = MP_PARSE_NODE_STRUCT_KIND((mp_parse_node_struct_t *)pn);
     }
 
-    if (pn_kind == PN_typedargslist_star || pn_kind == PN_varargslist_star) {
+    if (pn_kind == PN_param_slash) {
+        // The separator does not interrupt the sequence of defaults.
+        return;
+    } else if (pn_kind == PN_typedargslist_star || pn_kind == PN_varargslist_star) {
         comp->have_star = true;
         /* don't need to distinguish bare from named star
         mp_parse_node_struct_t *pns = (mp_parse_node_struct_t*)pn;
@@ -2071,10 +2074,15 @@ static void compile_with_stmt_helper(compiler_t *comp, size_t n, mp_parse_node_t
     }
 }
 
+static size_t extract_with_items(mp_parse_node_t *pn, mp_parse_node_t **nodes) {
+    size_t kind = MP_PARSE_NODE_IS_STRUCT_KIND(*pn, PN_with_group_list) ? PN_with_group_list : PN_with_stmt_list;
+    return mp_parse_node_extract_list(pn, kind, nodes);
+}
+
 static void compile_with_stmt(compiler_t *comp, mp_parse_node_struct_t *pns) {
     // get the nodes for the pre-bit of the with (the a as b, c as d, ... bit)
     mp_parse_node_t *nodes;
-    size_t n = mp_parse_node_extract_list(&pns->nodes[0], PN_with_stmt_list, &nodes);
+    size_t n = extract_with_items(&pns->nodes[0], &nodes);
     assert(n > 0);
 
     // compile in a nested fashion
@@ -2269,7 +2277,7 @@ static void compile_async_with_stmt_helper(compiler_t *comp, size_t n, mp_parse_
 static void compile_async_with_stmt(compiler_t *comp, mp_parse_node_struct_t *pns) {
     // get the nodes for the pre-bit of the with (the a as b, c as d, ... bit)
     mp_parse_node_t *nodes;
-    size_t n = mp_parse_node_extract_list(&pns->nodes[0], PN_with_stmt_list, &nodes);
+    size_t n = extract_with_items(&pns->nodes[0], &nodes);
     assert(n > 0);
 
     // compile in a nested fashion
@@ -2865,6 +2873,43 @@ static bool is_dict_entry(mp_parse_node_t pn) {
     return MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_dictorsetmaker_item) || MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_dict_unpack);
 }
 
+#if MICROPY_PY_BUILTINS_SET
+static void compile_set_display(compiler_t *comp, mp_parse_node_t first, mp_parse_node_t *tail, size_t n) {
+    bool built = false;
+    for (size_t i = 0; i <= n; ++i) {
+        mp_parse_node_t item = i == 0 ? first : tail[i - 1];
+        if (is_dict_entry(item)) {
+            #if MICROPY_ERROR_REPORTING <= MICROPY_ERROR_REPORTING_TERSE
+            compile_syntax_error(comp, item, MP_ERROR_TEXT("invalid syntax"));
+            #else
+            compile_syntax_error(comp, item, MP_ERROR_TEXT("expecting just a value for set"));
+            #endif
+            return;
+        }
+        if (MP_PARSE_NODE_IS_STRUCT_KIND(item, PN_star_expr)) {
+            // Consume each iterable before evaluating the next expression.
+            if (!built) {
+                EMIT_ARG(build, i, MP_EMIT_BUILD_SET);
+                built = true;
+            }
+            EMIT(dup_top);
+            EMIT_ARG(load_method, MP_QSTR_update, false);
+            compile_node(comp, ((mp_parse_node_struct_t *)item)->nodes[0]);
+            EMIT_ARG(call_method, 1, 0, 0);
+            EMIT(pop_top);
+        } else {
+            compile_node(comp, item);
+            if (built) {
+                EMIT_ARG(store_comp, SCOPE_SET_COMP, 1);
+            }
+        }
+    }
+    if (!built) {
+        EMIT_ARG(build, 1 + n, MP_EMIT_BUILD_SET);
+    }
+}
+#endif
+
 static void compile_atom_brace_helper(compiler_t *comp, mp_parse_node_struct_t *pns, bool create_map) {
     mp_parse_node_t pn = pns->nodes[0];
     if (MP_PARSE_NODE_IS_NULL(pn)) {
@@ -2891,59 +2936,34 @@ static void compile_atom_brace_helper(compiler_t *comp, mp_parse_node_struct_t *
                 mp_parse_node_t *nodes;
                 size_t n = mp_parse_node_extract_list(&pns1->nodes[0], PN_dictorsetmaker_list2, &nodes);
 
-                // first element sets whether it's a dict or set
-                bool is_dict;
-                if (is_dict_entry(pns->nodes[0])) {
-                    // a dictionary
-                    if (create_map) {
-                        EMIT_ARG(build, 1 + n, MP_EMIT_BUILD_MAP);
-                    }
-                    compile_node(comp, pns->nodes[0]);
-                    EMIT(store_map);
-                    is_dict = true;
-                } else {
-                    // a set
-                    compile_node(comp, pns->nodes[0]); // 1st value of set
-                    is_dict = false;
-                }
-
-                // process rest of elements
-                for (size_t i = 0; i < n; i++) {
-                    mp_parse_node_t pn_i = nodes[i];
-                    bool is_key_value = is_dict_entry(pn_i);
-                    compile_node(comp, pn_i);
-                    if (is_dict) {
-                        if (!is_key_value) {
-                            #if MICROPY_ERROR_REPORTING <= MICROPY_ERROR_REPORTING_TERSE
-                            compile_syntax_error(comp, (mp_parse_node_t)pns, MP_ERROR_TEXT("invalid syntax"));
-                            #else
-                            compile_syntax_error(comp, (mp_parse_node_t)pns, MP_ERROR_TEXT("expecting key:value for dict"));
-                            #endif
-                            return;
-                        }
-                        EMIT(store_map);
-                    } else {
-                        if (is_key_value) {
-                            #if MICROPY_ERROR_REPORTING <= MICROPY_ERROR_REPORTING_TERSE
-                            compile_syntax_error(comp, (mp_parse_node_t)pns, MP_ERROR_TEXT("invalid syntax"));
-                            #else
-                            compile_syntax_error(comp, (mp_parse_node_t)pns, MP_ERROR_TEXT("expecting just a value for set"));
-                            #endif
-                            return;
-                        }
-                    }
-                }
-
                 #if MICROPY_PY_BUILTINS_SET
-                // if it's a set, build it
-                if (!is_dict) {
-                    EMIT_ARG(build, 1 + n, MP_EMIT_BUILD_SET);
+                if (!is_dict_entry(pns->nodes[0])) {
+                    compile_set_display(comp, pns->nodes[0], nodes, n);
+                    return;
                 }
                 #endif
+                if (create_map) {
+                    EMIT_ARG(build, 1 + n, MP_EMIT_BUILD_MAP);
+                }
+                compile_node(comp, pns->nodes[0]);
+                EMIT(store_map);
+                for (size_t i = 0; i < n; ++i) {
+                    if (!is_dict_entry(nodes[i])) {
+                        #if MICROPY_ERROR_REPORTING <= MICROPY_ERROR_REPORTING_TERSE
+                        compile_syntax_error(comp, (mp_parse_node_t)pns, MP_ERROR_TEXT("invalid syntax"));
+                        #else
+                        compile_syntax_error(comp, (mp_parse_node_t)pns, MP_ERROR_TEXT("expecting key:value for dict"));
+                        #endif
+                        return;
+                    }
+                    compile_node(comp, nodes[i]);
+                    EMIT(store_map);
+                }
             } else {
                 assert(MP_PARSE_NODE_STRUCT_KIND(pns1) == PN_comp_for); // should be
                 // dict/set comprehension
-                if (MP_PARSE_NODE_IS_STRUCT_KIND(pns->nodes[0], PN_dict_unpack)) {
+                if (MP_PARSE_NODE_IS_STRUCT_KIND(pns->nodes[0], PN_dict_unpack)
+                    || MP_PARSE_NODE_IS_STRUCT_KIND(pns->nodes[0], PN_star_expr)) {
                     compile_syntax_error(comp, (mp_parse_node_t)pns, MP_ERROR_TEXT("invalid syntax"));
                 } else if (MP_PARSE_NODE_IS_STRUCT_KIND(pns->nodes[0], PN_dictorsetmaker_item)) {
                     // a dictionary comprehension
@@ -2961,8 +2981,7 @@ static void compile_atom_brace_helper(compiler_t *comp, mp_parse_node_struct_t *
         // set with one element
     set_with_one_element:
         #if MICROPY_PY_BUILTINS_SET
-        compile_node(comp, pn);
-        EMIT_ARG(build, 1, MP_EMIT_BUILD_SET);
+        compile_set_display(comp, pn, NULL, 0);
         #else
         assert(0);
         #endif
@@ -3178,6 +3197,16 @@ static void compile_scope_func_lambda_param(compiler_t *comp, mp_parse_node_t pn
     // check that **kw is last
     if ((comp->scope_cur->scope_flags & MP_SCOPE_FLAG_VARKEYWORDS) != 0) {
         compile_syntax_error(comp, pn, MP_ERROR_TEXT("invalid syntax"));
+        return;
+    }
+
+    if (MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_param_slash)) {
+        scope_t *scope = comp->scope_cur;
+        if (scope->num_pos_args == 0 || scope->num_posonly_args != 0 || comp->have_star) {
+            compile_syntax_error(comp, pn, MP_ERROR_TEXT("invalid syntax"));
+            return;
+        }
+        scope->num_posonly_args = scope->num_pos_args;
         return;
     }
 
@@ -3780,6 +3809,7 @@ static void scope_compute_things(scope_t *scope) {
                     id->local_num += num_free;
                 }
             }
+            scope->num_posonly_args += num_free;
             scope->num_pos_args += num_free; // free vars are counted as params for passing them into the function
             scope->num_locals += num_free;
         }

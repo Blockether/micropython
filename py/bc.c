@@ -211,7 +211,7 @@ static void mp_setup_code_state_helper(mp_code_state_t *code_state, size_t n_arg
                 #if MICROPY_EMIT_BYTECODE_USES_QSTR_TABLE
                 arg_qstr = self->context->constants.qstr_table[arg_qstr];
                 #endif
-                if (wanted_arg_name == MP_OBJ_NEW_QSTR(arg_qstr)) {
+                if (arg_qstr != MP_QSTR__star_ && wanted_arg_name == MP_OBJ_NEW_QSTR(arg_qstr)) {
                     if (code_state_state[n_state - 1 - j] != MP_OBJ_NULL) {
                     error_multiple:
                         mp_raise_msg_varg(&mp_type_TypeError,

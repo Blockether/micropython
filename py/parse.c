@@ -1082,6 +1082,56 @@ static bool pattern_keyword(mp_lexer_t *lex, mp_token_kind_t kind, pattern_token
     return count > 2 && last == MP_TOKEN_DEL_COLON;
 }
 
+// Only commit to a parenthesised manager list when ')' ends the header.
+// Otherwise '(' starts an expression, e.g. with (a, b)[0] as x: ...
+static bool with_group(mp_lexer_t *lex, pattern_token_t **queue) {
+    pattern_token_t *head;
+    pattern_token_t **tail = &head;
+    size_t depth = 0;
+    mp_token_kind_t prev = MP_TOKEN_END;
+    bool group = false;
+    for (;;) {
+        mp_token_kind_t kind = lex->tok_kind;
+        pattern_token_t *token = m_new_obj(pattern_token_t);
+        token->next = NULL;
+        *tail = token;
+        tail = &token->next;
+        token->line = lex->tok_line;
+        token->column = lex->tok_column;
+        token->kind = kind;
+        token->text = lex->vstr;
+        vstr_init(&lex->vstr, 32);
+        if (depth == 0 && prev != MP_TOKEN_END) {
+            group = kind == MP_TOKEN_DEL_COLON;
+            break;
+        }
+        if (kind == MP_TOKEN_END || kind == MP_TOKEN_NEWLINE || kind == MP_TOKEN_INVALID) {
+            break;
+        }
+        // Empty tuples, generators, named expressions and starred tuples
+        // need the ordinary expression grammar even when followed by ':'.
+        if (depth == 1) {
+            bool first = prev == MP_TOKEN_DEL_PAREN_OPEN;
+            if (kind == MP_TOKEN_KW_FOR || kind == MP_TOKEN_OP_ASSIGN || kind == MP_TOKEN_KW_YIELD
+                || (kind == MP_TOKEN_DEL_PAREN_CLOSE && first)
+                || (kind == MP_TOKEN_OP_STAR && (first || prev == MP_TOKEN_DEL_COMMA))) {
+                break;
+            }
+        }
+        if (kind == MP_TOKEN_DEL_PAREN_OPEN || kind == MP_TOKEN_DEL_BRACKET_OPEN || kind == MP_TOKEN_DEL_BRACE_OPEN) {
+            ++depth;
+        } else if (kind == MP_TOKEN_DEL_PAREN_CLOSE || kind == MP_TOKEN_DEL_BRACKET_CLOSE || kind == MP_TOKEN_DEL_BRACE_CLOSE) {
+            --depth;
+        }
+        prev = kind;
+        pattern_next(lex, queue);
+    }
+    *tail = *queue;
+    *queue = head;
+    pattern_next(lex, queue);
+    return group;
+}
+
 mp_parse_tree_t mp_parse(mp_lexer_t *lex, mp_parse_input_kind_t input_kind) {
     // Set exception handler to free the lexer if an exception is raised.
     MP_DEFINE_NLR_JUMP_CALLBACK_FUNCTION_1(ctx, mp_lexer_free, lex);
@@ -1178,6 +1228,11 @@ mp_parse_tree_t mp_parse(mp_lexer_t *lex, mp_parse_input_kind_t input_kind) {
                 break;
 
             case RULE_ACT_AND: {
+                if (rule_id == RULE_with_group && i == 0 && lex->tok_kind == MP_TOKEN_DEL_PAREN_OPEN
+                    && !with_group(lex, &queue)) {
+                    backtrack = true;
+                    goto next_rule;
+                }
 
                 // failed, backtrack if we can, else syntax error
                 if (backtrack) {

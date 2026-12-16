@@ -13,7 +13,7 @@ CHECKS_EXTENSION = .dll
 endif
 
 CHECKS_PLUGIN :=  $(BUILD)/micropython_checks$(CHECKS_EXTENSION)
-CFLAGS += -fplugin=$(CHECKS_PLUGIN)
+CFLAGS += -fplugin=$(CHECKS_PLUGIN) -DMICROPY_GCC_CHECKS=1
 
 .PHONY: plugin
 plugin: $(CHECKS_PLUGIN)

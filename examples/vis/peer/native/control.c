@@ -3,40 +3,32 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include "py/runtime.h"
-#include "py/objexcept.h"
 #include <poll.h>
 
-// A synchronous block cannot yield to the asyncio reader. It has no
-// outstanding calls, so only an interrupt is valid until it returns.
+// A block can resume in a different task after each await. Poll only in
+// its globals, never inside the scheduler or during a protocol write.
 static _Thread_local int control_fd = -1;
 static _Thread_local unsigned branches;
-static MP_DEFINE_EXCEPTION(ControlReady, BaseException)
+MP_REGISTER_ROOT_POINTER(mp_obj_t vis_scope);
+MP_REGISTER_ROOT_POINTER(mp_obj_t vis_callback);
 
 void vis_check_control(void) {
-    if (control_fd >= 0 && (++branches & 4095) == 0) {
+    if (control_fd >= 0 && MP_OBJ_FROM_PTR(mp_globals_get()) == MP_STATE_VM(vis_scope)
+        && (++branches & 4095) == 0) {
         struct pollfd fd = { .fd = control_fd, .events = POLLIN };
         if (poll(&fd, 1, 0) > 0) {
-            control_fd = -1;
-            mp_raise_type(&mp_type_ControlReady);
+            mp_call_function_0(MP_STATE_VM(vis_callback));
         }
     }
 }
 
-static mp_obj_t run_block(mp_obj_t block, mp_obj_t reader) {
-    int fd = mp_obj_get_int(reader);
-    nlr_buf_t nlr;
-    if (nlr_push(&nlr) == 0) {
-        control_fd = fd;
-        mp_obj_t result = mp_call_function_0(block);
-        control_fd = -1;
-        nlr_pop();
-        return result;
-    }
-    control_fd = -1;
-    nlr_raise(nlr.ret_val);
+static mp_obj_t watch(mp_obj_t reader, mp_obj_t scope, mp_obj_t callback) {
+    control_fd = mp_obj_get_int(reader);
+    MP_STATE_VM(vis_scope) = scope;
+    MP_STATE_VM(vis_callback) = callback;
+    return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_2(run_block_obj, run_block);
-
+static MP_DEFINE_CONST_FUN_OBJ_3(watch_obj, watch);
 
 static mp_obj_t control_pipes(void) {
     int eof[2];
@@ -66,8 +58,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(control_pipes_obj, control_pipes);
 
 static const mp_rom_map_elem_t control_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__vis) },
-    { MP_ROM_QSTR(MP_QSTR_run_block), MP_ROM_PTR(&run_block_obj) },
-    { MP_ROM_QSTR(MP_QSTR_ControlReady), MP_ROM_PTR(&mp_type_ControlReady) },
+    { MP_ROM_QSTR(MP_QSTR_watch), MP_ROM_PTR(&watch_obj) },
     { MP_ROM_QSTR(MP_QSTR_control_pipes), MP_ROM_PTR(&control_pipes_obj) },
 };
 static MP_DEFINE_CONST_DICT(control_globals, control_globals_table);

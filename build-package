@@ -1,0 +1,15 @@
+#!/bin/sh
+# Build only for the current host. The Vis staging tool checks the output.
+set -eu
+case "$(uname -s):$(uname -m)" in
+    Darwin:arm64) host=macos-arm64 ;;
+    Linux:aarch64|Linux:arm64) host=linux-arm64 ;;
+    Linux:x86_64) host=linux-x64 ;;
+    *) echo "Unsupported Vis session host" >&2; exit 1 ;;
+esac
+if [ "$#" -ne 2 ] || [ "$1" != "$host" ]; then
+    echo "Usage: sh build-package $host NEW_DIRECTORY" >&2
+    exit 1
+fi
+git submodule update --init --checkout -- lib/mbedtls lib/micropython-lib lib/berkeley-db-1.xx
+exec sh examples/vis/stage.sh "$2"

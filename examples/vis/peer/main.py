@@ -50,7 +50,7 @@ class Pipes:
             self.writer.write(b"\0" + struct.pack(">QI", ident, len(part)) + part)
         self.writer.write(b"\0" + struct.pack(">QI", ident, 0))
 
-    async def read_bulk(self, ident, size):
+    def read_bulk(self, ident, size):
         data = bytearray()
         while True:
             if self.reader.read(1) != b"\0":

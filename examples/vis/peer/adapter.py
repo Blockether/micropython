@@ -1,6 +1,7 @@
 """Experimental Vis session peer. Trusted blocks and one interpreter per peer."""
 
 import asyncio
+import asyncio.core as core
 import binascii
 import hashlib
 import json
@@ -39,6 +40,35 @@ def check_json(value, depth=32):
             raise ValueError("Non-finite float")
     elif value is not None and type(value) not in (str, bool, int):
         raise TypeError("Not JSON data")
+
+
+# The session owns this loop. Keep the factory stable across blocks: guest
+# code can save an alias, and gather and Loop use the core entry point.
+_create_task = core.create_task
+_children = None
+
+
+def create_task(coro):
+    task = _create_task(coro)
+    if _children is not None:
+        _children.append(task)
+    return task
+
+
+asyncio.create_task = core.create_task = create_task
+
+
+async def drain(children):
+    # A finally clause can spawn more work or suppress cancellation. Never
+    # return a reusable worker if cleanup does not converge.
+    for _ in range(32):
+        children[:] = [task for task in children if not task.done()]
+        if not children:
+            return
+        for task in children:
+            task.cancel()
+        await asyncio.sleep_ms(1)
+    raise SystemExit("Guest tasks refused cancellation")
 
 
 class Peer:
@@ -105,7 +135,7 @@ class Peer:
         return self.sent
 
     async def invoke(self, revision, tool, args):
-        if revision != self.revision or not self.active or self.interrupted:
+        if revision != self.revision or not self.active or self.interrupted or self.task.done():
             raise RuntimeError("Stale tool call")
         if len(self.pending) >= self.limits.get("pending_invokes", 16) or not self.calls_left:
             raise ValueError("Too many calls")
@@ -127,58 +157,67 @@ class Peer:
             raise RuntimeError(reply["error"]["message"])
         return reply["value"]
 
-    async def blob(self, ident, expected, limit):
+    def blob(self, ident, expected, limit):
         if not 0 <= expected["bytes"] <= limit:
             raise ValueError("Invalid blob size")
-        data = await self.wire.read_bulk(ident, expected["bytes"])
+        data = self.wire.read_bulk(ident, expected["bytes"])
         if seal(data) != expected:
             raise ValueError("Invalid blob seal")
         return data
 
-    async def pump(self, task):
+    def handle(self, frame):
+        ident = frame["id"]
+        if frame.get("op") == "interrupt":
+            current = asyncio.current_task()
+            running = current is not self.reader
+            accepted = frame["eval"] == self.active and (running or not self.task.done())
+            self.reply(ident, "accepted" if accepted else "already_done")
+            if accepted:
+                self.interrupted = True
+                # Task.cancel forwards down the direct await chain. Never
+                # cancel the running leaf twice: we raise into it below.
+                leaf = self.task
+                while isinstance(leaf.data, core.Task):
+                    leaf = leaf.data
+                if current is not leaf:
+                    self.task.cancel()
+                if running:
+                    raise asyncio.CancelledError()
+        elif "op" in frame:
+            self.reject(ident, "state", "Busy")
+        else:
+            slot = self.pending.pop(ident)
+            if slot is not None:
+                if "value_blob" in frame:
+                    data = self.blob(ident, frame["value_blob"], self.limits["tool_result_bytes"])
+                    frame["value"] = json.loads(data)
+                slot.append(frame)
+                slot[0].set()
+
+    def poll_control(self):
+        # A concurrent tool reply may precede the interrupt on the same pipe.
+        self.handle(self.wire.receive_idle())
+
+    async def pump(self):
         while True:
-            frame = await self.wire.receive()
-            ident = frame["id"]
-            if frame.get("op") == "interrupt":
-                accepted = frame["eval"] == self.active and not task.done()
-                self.reply(ident, "accepted" if accepted else "already_done")
-                if accepted and not self.interrupted:
-                    self.interrupted = True
-                    task.cancel()
-            elif "op" in frame:
-                self.reject(ident, "state", "Busy")
-            else:
-                slot = self.pending.pop(ident)
-                if slot is not None:
-                    if "value_blob" in frame:
-                        data = await self.blob(ident, frame["value_blob"], self.limits["tool_result_bytes"])
-                        frame["value"] = json.loads(data)
-                    slot.append(frame)
-                    slot[0].set()
+            self.handle(await self.wire.receive())
             await asyncio.sleep_ms(0)
 
     async def execute(self, source):
         block = _vis_block.compile(source, self.scope)
         prev = _vis_block.swap_locals(self.scope)
         try:
-            try:
-                result = _vis.run_block(block, getattr(self.wire, "control_fd", -1))
-            except _vis.ControlReady:
-                frame = self.wire.receive_idle()
-                if frame.get("op") != "interrupt" or frame["eval"] != self.active:
-                    raise SystemExit("Unexpected frame while executing a block")
-                self.interrupted = True
-                self.reply(frame["id"], "accepted")
-                return
+            result = block()
             if result is not None:
                 await result
         finally:
             _vis_block.swap_locals(prev)
 
     async def evaluate(self, frame):
+        global _children
         source = frame["source"]
         if "blob" in source:
-            data = await self.blob(frame["id"], source["blob"], self.limits["source_bytes"])
+            data = self.blob(frame["id"], source["blob"], self.limits["source_bytes"])
             text = data.decode()
         else:
             text = source["text"]
@@ -188,10 +227,12 @@ class Peer:
         self.truncated = False
         self.calls_left = self.limits.get("invokes_per_eval", 4096)
         self.remaining = self.limits.get("output_bytes", 8 << 20)
-        task = asyncio.create_task(self.execute(text))
-        reader = asyncio.create_task(self.pump(task))
+        self.task = _create_task(self.execute(text))
+        self.reader = _create_task(self.pump())
+        _children = []
+        _vis.watch(getattr(self.wire, "control_fd", -1), self.scope, self.poll_control)
         try:
-            await task
+            await self.task
             result = dict(status="ok")
         except asyncio.CancelledError:
             result = dict(status="interrupted")
@@ -200,6 +241,12 @@ class Peer:
             fault = dict(code=code, message=type(error).__name__ + ": " + str(error))
             result = dict(status="error", fault=fault)
         finally:
+            try:
+                await drain(_children)
+            finally:
+                _vis.watch(-1, None, None)
+                _children = None
+            reader = self.reader
             for call in list(self.pending):
                 self.request("invoke_cancel", None, call=call)
             while self.pending and not reader.done():
@@ -210,6 +257,7 @@ class Peer:
                 await reader
             except asyncio.CancelledError:
                 pass
+            self.task = self.reader = None
         return dict(status="interrupted") if self.interrupted else result
 
     def capture(self, frame):
@@ -263,7 +311,7 @@ class Peer:
                 return self.reject(ident, "blob", str(error))
         elif op == "restore":
             try:
-                data = await self.blob(ident, frame["source"], self.limits.get("state_bytes", 1 << 20))
+                data = self.blob(ident, frame["source"], self.limits.get("state_bytes", 1 << 20))
                 if not self.fresh or frame["codec"] != CODEC:
                     raise ValueError("Expected fresh peer and matching codec")
                 state = json.loads(data)

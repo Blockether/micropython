@@ -54,10 +54,10 @@ cargo test --locked -p vis-gateway-server --lib host::runtime::session_peer::tes
 
 The package runs its own binary, not a system Python. The three gateway tests
 cover context changes, concurrent calls, cancellation, JSON state transfer,
-CPU deadlines and retirement on a blocking native call. Only synchronous
-bytecode polls for interrupts inside loops. A loop after an await can still
-lose the worker. Only the bound `print` sends output events. This example does
-not isolate guest tasks, threads or file descriptors from the peer. Keep the
+CPU deadlines and retirement on a blocking native call. Guest bytecode polls for interrupts even
+after an await. A loop inside an imported module can still lose the worker.
+The peer drains tracked asyncio tasks before reuse. Only the bound `print`
+sends output events. Threads and file descriptors are not isolated. Keep the
 launcher jail enabled and use trusted blocks only. The checkpoint format is
 not interchangeable with CPython. Do not select this package automatically.
 

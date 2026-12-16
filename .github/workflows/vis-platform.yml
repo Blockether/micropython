@@ -1,0 +1,55 @@
+name: Vis native ports
+
+on:
+  push:
+    branches: [vis]
+  pull_request:
+    branches: [vis]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Build Unix port with Vis peer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev pkg-config
+          make -C ports/unix submodules
+          make -C mpy-cross -j2
+          make -C ports/unix -j2 BUILD=build-vis-platform USER_C_MODULES="$PWD/examples/vis/peer"
+      - run: python tools/vis-platform.py ports/unix/build-vis-platform/micropython
+
+  windows:
+    runs-on: windows-2022
+    env:
+      PYTHONUTF8: 1
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Build native Windows port with Vis bindings
+        shell: C:/msys64/usr/bin/bash.exe --noprofile --norc -eo pipefail {0}
+        run: |
+          git submodule update --init lib/micropython-lib
+          export PATH="/mingw64/bin:/usr/bin:$PATH"
+          pacman -Sy --needed --noconfirm make mingw-w64-x86_64-gcc
+          make -C mpy-cross -j2 PYTHON=python
+          # Use the same frozen modules as Unix, with the Windows base manifest.
+          make -C ports/windows -j2 PYTHON=python BUILD=build-vis-platform FROZEN_MANIFEST=../unix/variants/standard/manifest.py \
+            'CFLAGS_EXTRA=-DMICROPY_PY_SELECT=1 -DMICROPY_PY_ASYNCIO=1 -DMICROPY_COMP_ALLOW_TOP_LEVEL_AWAIT=1 -DMICROPY_PYEXEC_ASYNCIO=1'
+      - run: python tools/vis-platform.py ports/windows/build-vis-platform/micropython.exe

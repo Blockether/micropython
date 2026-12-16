@@ -1,0 +1,58 @@
+"""Run from the fork root with CPython 3.11 and a native MicroPython path."""
+
+from pathlib import Path
+import subprocess
+import sys
+
+
+CASES = (
+    "basics/dict_unpack",
+    "basics/display_unpack",
+    "basics/fun_annotations_star",
+    "basics/fun_posonly",
+    "basics/match_case",
+    "basics/set_unpack",
+    "basics/with_parens",
+    "extmod/asyncio_to_thread",
+    "extmod/json_ensure_ascii",
+    "extmod/re_named_groups",
+    "extmod/typing_runtime",
+    "import/importlib_module",
+)
+
+
+def run(exe, *args):
+    return subprocess.check_output([exe, *args], encoding="utf-8", timeout=20)
+
+
+def check(exe, expected, *args):
+    actual = run(exe, *args)
+    if actual == "SKIP\n" or actual != expected:
+        raise SystemExit(f"{args}: expected {expected!r}, got {actual!r}")
+    print("pass", *args)
+
+
+def check_peer(exe):
+    check(exe, "peer ok\n", "examples/vis/peer/test_peer.py")
+    check(sys.executable, "", "examples/vis/peer/test_interrupt.py", exe)
+
+
+def main(exe):
+    check(exe, sys.platform + "\n", "-c", "import sys; print(sys.platform)")
+    check(exe, "42\n", "-c", "import asyncio; await asyncio.sleep(0); print(42)")
+    check(exe, "session ok\n", "examples/vis/test_session.py")
+    for case in CASES:
+        path = f"tests/{case}.py"
+        fixture = Path(path + ".exp")
+        if fixture.exists():
+            expected = fixture.read_text(encoding="utf-8")
+        else:
+            expected = run(sys.executable, "-X", "utf8", path)
+        check(exe, expected, path)
+    # The peer's native control channel requires POSIX file descriptors.
+    if sys.platform != "win32":
+        check_peer(exe)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

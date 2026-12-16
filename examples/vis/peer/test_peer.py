@@ -44,7 +44,7 @@ class Host:
     def send_bulk(self, ident, data):
         self.data = data
 
-    async def read_bulk(self, ident, size):
+    def read_bulk(self, ident, size):
         return self.data
 
     async def ask(self, ident, op, **args):
@@ -88,6 +88,40 @@ async def test():
     await fresh.block(9, "if", "error", 2)
     assert await fresh.block(10, "print(persisted)", revision=2) == "42\n"
     assert await fresh.ask(11, "shutdown") == {}
+    isolated = Host()
+    await isolated.start()
+    for ident, suffix, status in ((3, "", "ok"), (5, "raise ValueError()", "error")):
+        await isolated.block(ident, """
+from asyncio import create_task
+marks = []
+async def child():
+    try:
+        await asyncio.sleep_ms(30)
+        marks.append('late')
+    finally:
+        marks.append('closed')
+async def parent():
+    asyncio.get_event_loop().create_task(child())
+    await asyncio.sleep(10)
+create_task(parent())
+await asyncio.sleep_ms(5)
+""" + suffix, status)
+        assert await isolated.block(ident + 1, "await asyncio.sleep_ms(50)\nprint(marks)") == "['closed']\n"
+    interrupted = Host()
+    await interrupted.start()
+    await interrupted.block(4, """
+closed = []
+async def background():
+    try:
+        await asyncio.sleep(10)
+    finally:
+        closed.append('closed')
+asyncio.create_task(background())
+await asyncio.sleep_ms(1)
+await test_echo('held')
+""", "interrupted")
+    assert not interrupted.queue
+    assert await interrupted.block(6, "print(closed)") == "['closed']\n"
     print("peer ok")
 
 

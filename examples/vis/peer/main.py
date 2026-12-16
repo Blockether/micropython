@@ -1,6 +1,7 @@
 """Vis native entry point. The launcher must isolate this process."""
 
 import asyncio
+import gc
 import json
 import struct
 import sys
@@ -102,6 +103,8 @@ class Pipes:
 
 
 async def main():
+    # Collect short-lived block data before it touches the whole reserved heap.
+    gc.threshold(1024 * 1024)
     reader, writer = _vis.control_pipes()
     wire = Pipes(open(reader, "rb"), open(writer, "wb"))
     peer = NativePeer(wire)

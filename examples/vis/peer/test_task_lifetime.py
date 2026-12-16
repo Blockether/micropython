@@ -16,6 +16,16 @@ class TaskLifetime(unittest.TestCase):
         self.assertEqual(reply["status"], "ok", reply)
         self.assertTrue(reply["reusable"])
 
+    def test_temporary_allocations_trigger_collection(self):
+        self.block("""
+import gc
+gc.collect()
+initial = gc.mem_alloc()
+for i in range(256):
+    bytearray(16384)
+assert gc.mem_alloc() - initial < 2 * 1024 * 1024
+""")
+
     def test_self_referencing_contexts(self):
         self.block("""
 import gc, contextvars

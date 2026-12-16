@@ -44,7 +44,7 @@ DEF_RULE_NC(generic_equal_test, and_ident(2), tok(DEL_EQUAL), rule(test))
 // file_input: (NEWLINE | stmt)* ENDMARKER
 // eval_input: testlist NEWLINE* ENDMARKER
 
-DEF_RULE_NC(single_input, or(3), tok(NEWLINE), rule(simple_stmt), rule(compound_stmt))
+DEF_RULE_NC(single_input, or(3), tok(NEWLINE), rule(compound_stmt), rule(simple_stmt))
 DEF_RULE(file_input, c(generic_all_nodes), and_ident(1), opt_rule(file_input_2))
 DEF_RULE(file_input_2, c(generic_all_nodes), one_or_more, rule(file_input_3))
 DEF_RULE_NC(file_input_3, or(2), tok(NEWLINE), rule(stmt))
@@ -182,12 +182,40 @@ DEF_RULE_NC(assert_stmt_extra, and_ident(2), tok(DEL_COMMA), rule(test))
 // async_stmt: 'async' (funcdef | with_stmt | for_stmt)
 
 #if MICROPY_PY_ASYNC_AWAIT
-DEF_RULE_NC(compound_stmt, or(9), rule(if_stmt), rule(while_stmt), rule(for_stmt), rule(try_stmt), rule(with_stmt), rule(funcdef), rule(classdef), rule(decorated), rule(async_stmt))
+DEF_RULE_NC(compound_stmt, or(10), rule(match_stmt), rule(if_stmt), rule(while_stmt), rule(for_stmt), rule(try_stmt), rule(with_stmt), rule(funcdef), rule(classdef), rule(decorated), rule(async_stmt))
 DEF_RULE(async_stmt, c(async_stmt), and(2), tok(KW_ASYNC), rule(async_stmt_2))
 DEF_RULE_NC(async_stmt_2, or(3), rule(funcdef), rule(with_stmt), rule(for_stmt))
 #else
-DEF_RULE_NC(compound_stmt, or(8), rule(if_stmt), rule(while_stmt), rule(for_stmt), rule(try_stmt), rule(with_stmt), rule(funcdef), rule(classdef), rule(decorated))
+DEF_RULE_NC(compound_stmt, or(9), rule(match_stmt), rule(if_stmt), rule(while_stmt), rule(for_stmt), rule(try_stmt), rule(with_stmt), rule(funcdef), rule(classdef), rule(decorated))
 #endif
+// Structural patterns. match and case are contextual tokens, not reserved names.
+DEF_RULE(match_stmt, c(match_stmt), and(7), tok(SOFT_MATCH), rule(testlist_star_expr), tok(DEL_COLON), tok(NEWLINE), tok(INDENT), rule(match_cases), tok(DEDENT))
+DEF_RULE_NC(match_cases, one_or_more, rule(match_case))
+DEF_RULE_NC(match_case, and(5), tok(SOFT_CASE), rule(patterns), opt_rule(match_guard), tok(DEL_COLON), rule(suite))
+DEF_RULE_NC(match_guard, and_ident(2), tok(KW_IF), rule(namedexpr_test))
+DEF_RULE_NC(patterns, list_with_end, rule(maybe_star_pattern), tok(DEL_COMMA))
+DEF_RULE_NC(maybe_star_pattern, or(2), rule(star_pattern), rule(pattern))
+DEF_RULE_NC(star_pattern, and(2), tok(OP_STAR), tok(NAME))
+DEF_RULE_NC(pattern, and_ident(2), rule(or_pattern), opt_rule(as_name))
+DEF_RULE_NC(or_pattern, list, rule(closed_pattern), tok(OP_PIPE))
+DEF_RULE_NC(closed_pattern, or(5), rule(literal_pattern), rule(name_pattern), rule(group_pattern), rule(seq_pattern), rule(map_pattern))
+DEF_RULE_NC(literal_pattern, or(8), tok(KW_NONE), tok(KW_TRUE), tok(KW_FALSE), tok(STRING), tok(BYTES), tok(INTEGER), tok(FLOAT_OR_IMAG), rule(negative_pattern))
+DEF_RULE_NC(negative_pattern, and(2), tok(OP_MINUS), rule(pattern_number))
+DEF_RULE_NC(pattern_number, or(2), tok(INTEGER), tok(FLOAT_OR_IMAG))
+DEF_RULE_NC(name_pattern, and_ident(2), rule(dotted_name), opt_rule(class_pattern))
+DEF_RULE_NC(class_pattern, and(3), tok(DEL_PAREN_OPEN), opt_rule(class_patterns), tok(DEL_PAREN_CLOSE))
+DEF_RULE_NC(class_patterns, list_with_end, rule(class_arg_pattern), tok(DEL_COMMA))
+DEF_RULE_NC(class_arg_pattern, and(2), rule(pattern), opt_rule(keyword_pattern))
+DEF_RULE_NC(keyword_pattern, and_ident(2), tok(DEL_EQUAL), rule(pattern))
+DEF_RULE_NC(group_pattern, and(3), tok(DEL_PAREN_OPEN), opt_rule(patterns), tok(DEL_PAREN_CLOSE))
+DEF_RULE_NC(seq_pattern, and(3), tok(DEL_BRACKET_OPEN), opt_rule(patterns), tok(DEL_BRACKET_CLOSE))
+DEF_RULE_NC(map_pattern, and(3), tok(DEL_BRACE_OPEN), opt_rule(map_patterns), tok(DEL_BRACE_CLOSE))
+DEF_RULE_NC(map_patterns, list_with_end, rule(map_arg_pattern), tok(DEL_COMMA))
+DEF_RULE_NC(map_arg_pattern, or(2), rule(map_rest_pattern), rule(map_item_pattern))
+DEF_RULE_NC(map_rest_pattern, and(2), tok(OP_DBL_STAR), tok(NAME))
+DEF_RULE_NC(map_item_pattern, and(3), rule(map_key_pattern), tok(DEL_COLON), rule(pattern))
+DEF_RULE_NC(map_key_pattern, or(2), rule(literal_pattern), rule(dotted_name))
+
 DEF_RULE(if_stmt, c(if_stmt), and(6), tok(KW_IF), rule(namedexpr_test), tok(DEL_COLON), rule(suite), opt_rule(if_stmt_elif_list), opt_rule(else_stmt))
 DEF_RULE_NC(if_stmt_elif_list, one_or_more, rule(if_stmt_elif))
 DEF_RULE_NC(if_stmt_elif, and(4), tok(KW_ELIF), rule(namedexpr_test), tok(DEL_COLON), rule(suite))
@@ -314,13 +342,16 @@ DEF_RULE(subscriptlist, c(generic_tuple), list_with_end, rule(test), tok(DEL_COM
 
 // exprlist: (expr|star_expr) (',' (expr|star_expr))* [',']
 // testlist: test (',' test)* [',']
-// dictorsetmaker: (test ':' test (comp_for | (',' test ':' test)* [','])) | (test (comp_for | (',' test)* [',']))
+// dictorsetmaker: dict_item (comp_for | (',' dict_item)* [','])
+// dict_item: '**' expr | test [':' test]
 
 DEF_RULE_NC(exprlist, list_with_end, rule(exprlist_2), tok(DEL_COMMA))
 DEF_RULE_NC(exprlist_2, or(2), rule(star_expr), rule(expr))
 DEF_RULE(testlist, c(generic_tuple), list_with_end, rule(test), tok(DEL_COMMA))
 // TODO dictorsetmaker lets through more than is allowed
-DEF_RULE_NC(dictorsetmaker, and_ident(2), rule(dictorsetmaker_item), opt_rule(dictorsetmaker_tail))
+DEF_RULE_NC(dictorsetmaker, and_ident(2), rule(dict_item), opt_rule(dictorsetmaker_tail))
+DEF_RULE_NC(dict_item, or(2), rule(dict_unpack), rule(dictorsetmaker_item))
+DEF_RULE(dict_unpack, c(dict_unpack), and(2), tok(OP_DBL_STAR), rule(expr))
 #if MICROPY_PY_BUILTINS_SET
 DEF_RULE(dictorsetmaker_item, c(dictorsetmaker_item), and_ident(2), rule(test), opt_rule(generic_colon_test))
 #else
@@ -328,7 +359,7 @@ DEF_RULE(dictorsetmaker_item, c(dictorsetmaker_item), and(3), rule(test), tok(DE
 #endif
 DEF_RULE_NC(dictorsetmaker_tail, or(2), rule(comp_for), rule(dictorsetmaker_list))
 DEF_RULE_NC(dictorsetmaker_list, and(2), tok(DEL_COMMA), opt_rule(dictorsetmaker_list2))
-DEF_RULE_NC(dictorsetmaker_list2, list_with_end, rule(dictorsetmaker_item), tok(DEL_COMMA))
+DEF_RULE_NC(dictorsetmaker_list2, list_with_end, rule(dict_item), tok(DEL_COMMA))
 
 // classdef: 'class' NAME ['(' [arglist] ')'] ':' suite
 

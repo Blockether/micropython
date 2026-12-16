@@ -117,7 +117,13 @@ static int parse_compile_execute(const void *source, mp_parse_input_kind_t input
                 printf("----------------\n");
             }
             #endif
+            #if MICROPY_PYEXEC_ASYNCIO
+            mp_compile_allow_top_level_await = (exec_flags & (EXEC_FLAG_SOURCE_IS_VSTR | EXEC_FLAG_SOURCE_IS_READER)) != 0;
+            #endif
             module_fun = mp_compile(&parse_tree, source_name, exec_flags & EXEC_FLAG_IS_REPL);
+            #if MICROPY_PYEXEC_ASYNCIO
+            mp_compile_allow_top_level_await = false;
+            #endif
             #else
             mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("script compilation not supported"));
             #endif
@@ -134,7 +140,15 @@ static int parse_compile_execute(const void *source, mp_parse_input_kind_t input
         if (!mp_compile_only)
         #endif
         {
+            #if MICROPY_PYEXEC_ASYNCIO
+            mp_obj_t result = mp_call_function_0(module_fun);
+            if (mp_obj_is_type(result, &mp_type_gen_instance)) {
+                mp_obj_t asyncio = mp_import_name(MP_QSTR_asyncio, mp_const_none, MP_OBJ_NEW_SMALL_INT(0));
+                mp_call_function_1(mp_load_attr(asyncio, MP_QSTR_run), result);
+            }
+            #else
             mp_call_function_0(module_fun);
+            #endif
         }
         mp_hal_set_interrupt_char(-1); // disable interrupt
         mp_handle_pending(MP_HANDLE_PENDING_CALLBACKS_AND_EXCEPTIONS);
@@ -145,6 +159,9 @@ static int parse_compile_execute(const void *source, mp_parse_input_kind_t input
         }
     } else {
         // uncaught exception
+        #if MICROPY_PYEXEC_ASYNCIO
+        mp_compile_allow_top_level_await = false;
+        #endif
         mp_hal_set_interrupt_char(-1); // disable interrupt
         mp_handle_pending(MP_HANDLE_PENDING_CALLBACKS_AND_CLEAR_EXCEPTIONS);
 

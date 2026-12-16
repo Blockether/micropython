@@ -42,8 +42,9 @@ enum {
 };
 
 static mp_obj_t mod_json_dump_helper(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args, unsigned int mode) {
-    enum { ARG_separators };
+    enum { ARG_ensure_ascii, ARG_separators };
     static const mp_arg_t allowed_args[] = {
+        { MP_QSTR_ensure_ascii, MP_ARG_KW_ONLY | MP_ARG_BOOL, {.u_bool = false} },
         { MP_QSTR_separators, MP_ARG_KW_ONLY | MP_ARG_OBJ, {.u_rom_obj = MP_ROM_NONE} },
     };
 
@@ -51,6 +52,7 @@ static mp_obj_t mod_json_dump_helper(size_t n_args, const mp_obj_t *pos_args, mp
     mp_arg_parse_all(n_args - mode, pos_args + mode, kw_args, MP_ARRAY_SIZE(allowed_args), allowed_args, args);
 
     mp_print_ext_t print_ext;
+    print_ext.ensure_ascii = args[ARG_ensure_ascii].u_bool;
 
     if (args[ARG_separators].u_obj == mp_const_none) {
         print_ext.item_separator = ", ";
@@ -199,7 +201,8 @@ static mp_obj_t mod_json_load(mp_obj_t stream_obj) {
                     goto fail;
                 }
                 break;
-            case '"':
+            case '"': {
+                mp_uint_t high_surrogate = 0;
                 vstr_reset(&vstr);
                 for (; !S_END(s) && S_CUR(s) != '"';) {
                     byte c = S_CUR(s);
@@ -230,10 +233,26 @@ static mp_obj_t mod_json_load(mp_obj_t stream_obj) {
                                     }
                                     num = (num << 4) | c;
                                 }
-                                vstr_add_char(&vstr, num);
+                                if (high_surrogate) {
+                                    if (num >= 0xdc00 && num <= 0xdfff) {
+                                        num = 0x10000 + ((high_surrogate - 0xd800) << 10) + (num - 0xdc00);
+                                    } else {
+                                        vstr_add_char(&vstr, high_surrogate);
+                                    }
+                                    high_surrogate = 0;
+                                }
+                                if (num >= 0xd800 && num <= 0xdbff) {
+                                    high_surrogate = num;
+                                } else {
+                                    vstr_add_char(&vstr, num);
+                                }
                                 goto str_cont;
                             }
                         }
+                    }
+                    if (high_surrogate) {
+                        vstr_add_char(&vstr, high_surrogate);
+                        high_surrogate = 0;
                     }
                     vstr_add_byte(&vstr, c);
                 str_cont:
@@ -243,8 +262,12 @@ static mp_obj_t mod_json_load(mp_obj_t stream_obj) {
                     goto fail;
                 }
                 S_NEXT(s);
+                if (high_surrogate) {
+                    vstr_add_char(&vstr, high_surrogate);
+                }
                 next = mp_obj_new_str(vstr.buf, vstr.len);
                 break;
+            }
             case '-':
             case '0':
             case '1':

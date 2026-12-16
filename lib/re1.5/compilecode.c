@@ -95,6 +95,20 @@ static const char *_compilecode(const char *re, ByteProg *prog, int sizecode)
 
             if (capture) {
                 sub = ++prog->sub;
+                #ifdef re1_5_named_group
+                if (re[1] == '?' && re[2] == 'P' && re[3] == '<') {
+                    const char *name = re + 4;
+                    for (re = name; *re != '>'; re++) {
+                        if (*re != '_' && !('a' <= *re && *re <= 'z') && !('A' <= *re && *re <= 'Z')
+                            && !(re != name && '0' <= *re && *re <= '9')) {
+                            return NULL;
+                        }
+                    }
+                    if (re == name || (!sizecode && !re1_5_named_group(prog, name, re - name))) {
+                        return NULL;
+                    }
+                }
+                #endif
                 EMIT(PC++, Save);
                 EMIT_CHECKED(PC++, 2 * sub);
                 prog->len++;

@@ -146,6 +146,17 @@ void mp_str_print_json(const mp_print_t *print, const byte *str_data, size_t str
     for (const byte *s = str_data, *top = str_data + str_len; s < top; s++) {
         if (*s == '"' || *s == '\\') {
             mp_printf(print, "\\%c", *s);
+        #if MICROPY_PY_JSON_SEPARATORS
+        } else if (*s >= 0x7f && MP_PRINT_GET_EXT(print)->ensure_ascii) {
+            unichar ch = utf8_get_char(s);
+            s = utf8_next_char(s) - 1;
+            if (ch >= 0x10000) {
+                ch -= 0x10000;
+                mp_printf(print, "\\u%04x", 0xd800 + (ch >> 10));
+                ch = 0xdc00 + (ch & 0x3ff);
+            }
+            mp_printf(print, "\\u%04x", ch);
+        #endif
         } else if (*s >= 32) {
             // this will handle normal and utf-8 encoded chars
             mp_printf(print, "%c", *s);

@@ -4,6 +4,32 @@
 from . import core
 
 
+async def to_thread(func, *args, **kwargs):
+    try:
+        import _thread
+    except ImportError:
+        raise NotImplementedError("asyncio.to_thread requires _thread")
+    from .event import ThreadSafeFlag
+
+    done = ThreadSafeFlag()
+    result = error = None
+
+    def run():
+        nonlocal result, error
+        try:
+            result = func(*args, **kwargs)
+        except BaseException as exc:
+            error = exc
+        finally:
+            done.set()
+
+    _thread.start_new_thread(run, ())
+    await done.wait()
+    if error is not None:
+        raise error
+    return result
+
+
 async def _run(waiter, aw):
     try:
         result = await aw

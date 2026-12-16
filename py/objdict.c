@@ -661,7 +661,25 @@ mp_obj_t mp_obj_dict_store(mp_obj_t self_in, mp_obj_t key, mp_obj_t value) {
     mp_check_self(mp_obj_is_dict_or_ordereddict(self_in));
     mp_obj_dict_t *self = MP_OBJ_TO_PTR(self_in);
     mp_ensure_not_fixed(self);
-    mp_map_lookup(&self->map, key, MP_MAP_LOOKUP_ADD_IF_NOT_FOUND)->value = value;
+    if (key != MP_OBJ_NULL) {
+        mp_map_lookup(&self->map, key, MP_MAP_LOOKUP_ADD_IF_NOT_FOUND)->value = value;
+    } else if (mp_obj_is_dict_or_ordereddict(value)) {
+        // STORE_MAP uses a null key for **mapping in a dictionary display.
+        mp_obj_t args[] = {self_in, value};
+        dict_update(2, args, (mp_map_t *)&mp_const_empty_map);
+    } else {
+        // Unlike dict.update, unpacking must not accept iterables of pairs.
+        mp_obj_t dest[2];
+        mp_load_method_maybe(value, MP_QSTR_keys, dest);
+        if (dest[0] == MP_OBJ_NULL) {
+            mp_raise_TypeError(MP_ERROR_TEXT("expected a mapping"));
+        }
+        mp_obj_t iter = mp_getiter(mp_call_method_n_kw(0, 0, dest), NULL);
+        while ((key = mp_iternext(iter)) != MP_OBJ_STOP_ITERATION) {
+            mp_obj_t item = mp_obj_subscr(value, key, MP_OBJ_SENTINEL);
+            mp_map_lookup(&self->map, key, MP_MAP_LOOKUP_ADD_IF_NOT_FOUND)->value = item;
+        }
+    }
     return self_in;
 }
 

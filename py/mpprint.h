@@ -26,6 +26,7 @@
 #ifndef MICROPY_INCLUDED_PY_MPPRINT_H
 #define MICROPY_INCLUDED_PY_MPPRINT_H
 
+#include <stdbool.h>
 #include "py/mpconfig.h"
 
 #define PF_FLAG_LEFT_ADJUST       (0x001)
@@ -56,6 +57,7 @@ typedef struct _mp_print_ext_t {
     mp_print_t base;
     const char *item_separator;
     const char *key_separator;
+    bool ensure_ascii;
 } mp_print_ext_t;
 
 #define MP_PRINT_GET_EXT(print) ((mp_print_ext_t *)print)

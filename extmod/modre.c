@@ -47,6 +47,7 @@
 
 typedef struct _mp_obj_re_t {
     mp_obj_base_t base;
+    mp_map_t *group_names;
     ByteProg re;
 } mp_obj_re_t;
 
@@ -54,6 +55,7 @@ typedef struct _mp_obj_match_t {
     mp_obj_base_t base;
     int num_matches;
     mp_obj_t str;
+    mp_map_t *group_names;
     const char *caps[0];
 } mp_obj_match_t;
 
@@ -68,13 +70,26 @@ static void match_print(const mp_print_t *print, mp_obj_t self_in, mp_print_kind
     mp_printf(print, "<match num=%d>", self->num_matches);
 }
 
-static mp_obj_t match_group(mp_obj_t self_in, mp_obj_t no_in) {
-    mp_obj_match_t *self = MP_OBJ_TO_PTR(self_in);
+static mp_int_t match_group_index(mp_obj_match_t *self, mp_obj_t no_in) {
+    #if !MICROPY_ENABLE_DYNRUNTIME
+    if (mp_obj_is_str(no_in)) {
+        mp_map_elem_t *entry = self->group_names == NULL ? NULL : mp_map_lookup(self->group_names, no_in, MP_MAP_LOOKUP);
+        if (entry == NULL) {
+            mp_raise_type_arg(&mp_type_IndexError, no_in);
+        }
+        return MP_OBJ_SMALL_INT_VALUE(entry->value);
+    }
+    #endif
     mp_int_t no = mp_obj_get_int(no_in);
     if (no < 0 || no >= self->num_matches) {
         mp_raise_type_arg(&mp_type_IndexError, no_in);
     }
+    return no;
+}
 
+static mp_obj_t match_group(mp_obj_t self_in, mp_obj_t no_in) {
+    mp_obj_match_t *self = MP_OBJ_TO_PTR(self_in);
+    mp_int_t no = match_group_index(self, no_in);
     const char *start = self->caps[no * 2];
     if (start == NULL) {
         // no match for this group
@@ -107,13 +122,7 @@ MP_DEFINE_CONST_FUN_OBJ_1(match_groups_obj, match_groups);
 static void match_span_helper(size_t n_args, const mp_obj_t *args, mp_obj_t span[2]) {
     mp_obj_match_t *self = MP_OBJ_TO_PTR(args[0]);
 
-    mp_int_t no = 0;
-    if (n_args == 2) {
-        no = mp_obj_get_int(args[1]);
-        if (no < 0 || no >= self->num_matches) {
-            mp_raise_type_arg(&mp_type_IndexError, args[1]);
-        }
-    }
+    mp_int_t no = n_args == 2 ? match_group_index(self, args[1]) : 0;
 
     mp_int_t s = -1;
     mp_int_t e = -1;
@@ -165,7 +174,28 @@ MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(match_end_obj, 1, 2, match_end);
 #endif
 
 #if !MICROPY_ENABLE_DYNRUNTIME
+static mp_obj_t match_groupdict(size_t n_args, const mp_obj_t *args) {
+    mp_obj_match_t *self = MP_OBJ_TO_PTR(args[0]);
+    mp_map_t *names = self->group_names;
+    mp_obj_t result = mp_obj_new_dict(names == NULL ? 0 : names->used);
+    if (names != NULL) {
+        // Preserve capture order on builds with ordered maps.
+        mp_obj_dict_get_map(result)->is_ordered = names->is_ordered;
+        for (size_t i = 0; i < names->alloc; ++i) {
+            if (!mp_map_slot_is_filled(names, i)) {
+                continue;
+            }
+            mp_map_elem_t *entry = &names->table[i];
+            mp_obj_t value = match_group(args[0], entry->value);
+            mp_obj_dict_store(result, entry->key, value == mp_const_none && n_args == 2 ? args[1] : value);
+        }
+    }
+    return result;
+}
+MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(match_groupdict_obj, 1, 2, match_groupdict);
+
 static const mp_rom_map_elem_t match_locals_dict_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_groupdict), MP_ROM_PTR(&match_groupdict_obj) },
     { MP_ROM_QSTR(MP_QSTR_group), MP_ROM_PTR(&match_group_obj) },
     #if MICROPY_PY_RE_MATCH_GROUPS
     { MP_ROM_QSTR(MP_QSTR_groups), MP_ROM_PTR(&match_groups_obj) },
@@ -243,6 +273,7 @@ static mp_obj_t re_exec_helper(bool is_anchored, uint n_args, const mp_obj_t *ar
     match->base.type = (mp_obj_type_t *)&match_type;
     match->num_matches = caps_num / 2; // caps_num counts start and end pointers
     match->str = args[1];
+    match->group_names = self->group_names;
     return MP_OBJ_FROM_PTR(match);
 }
 
@@ -331,6 +362,7 @@ static mp_obj_t re_sub_helper(size_t n_args, const mp_obj_t *args) {
     match->base.type = (mp_obj_type_t *)&match_type;
     match->num_matches = caps_num / 2; // caps_num counts start and end pointers
     match->str = where;
+    match->group_names = self->group_names;
 
     for (;;) {
         // cast is a workaround for a bug in msvc: it treats const char** as a const pointer instead of a pointer to pointer to const char
@@ -462,6 +494,7 @@ static mp_obj_t mod_re_compile(size_t n_args, const mp_obj_t *args) {
         flags = mp_obj_get_int(args[1]);
     }
     #endif
+    o->group_names = NULL;
     int error = re1_5_compilecode(&o->re, re_str);
     if (error != 0) {
     error:
@@ -504,6 +537,26 @@ MP_REGISTER_EXTENSIBLE_MODULE(MP_QSTR_re, mp_module_re);
 // only if module is enabled by config setting.
 
 #define re1_5_fatal(x) assert(!x)
+
+#if !MICROPY_ENABLE_DYNRUNTIME
+// Only the emission pass has a ByteProg embedded in a compiled pattern.
+static bool re_add_group_name(ByteProg *prog, const char *name, size_t len) {
+    mp_obj_re_t *self = (mp_obj_re_t *)((char *)prog - offsetof(mp_obj_re_t, re));
+    if (self->group_names == NULL) {
+        self->group_names = m_new_obj(mp_map_t);
+        mp_map_init(self->group_names, 0);
+        self->group_names->is_ordered = MICROPY_PY_COLLECTIONS_ORDEREDDICT;
+    }
+    mp_obj_t key = mp_obj_new_str(name, len);
+    mp_map_elem_t *entry = mp_map_lookup(self->group_names, key, MP_MAP_LOOKUP_ADD_IF_NOT_FOUND);
+    if (entry->value != MP_OBJ_NULL) {
+        return false;
+    }
+    entry->value = MP_OBJ_NEW_SMALL_INT(prog->sub);
+    return true;
+}
+#define re1_5_named_group re_add_group_name
+#endif
 
 #include "lib/re1.5/compilecode.c"
 #include "lib/re1.5/recursiveloop.c"

@@ -2,7 +2,7 @@
 # MIT license; Copyright (c) 2024 Damien P. George
 
 from .core import *
-from .funcs import wait_for, wait_for_ms, gather
+from .funcs import wait_for, wait_for_ms, gather, to_thread
 from .event import Event
 from .lock import Lock
 

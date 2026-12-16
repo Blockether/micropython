@@ -29,6 +29,7 @@
 
 #include "py/smallint.h"
 #include "py/objint.h"
+#include "py/objtuple.h"
 #include "py/objstr.h"
 #include "py/objtype.h"
 #include "py/runtime.h"
@@ -608,7 +609,144 @@ MP_DEFINE_CONST_FUN_OBJ_1(mp_builtin_len_obj, mp_obj_len);
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mp_builtin___template___obj, 1, MP_OBJ_FUN_ARGS_MAX, mp_obj_new_template);
 #endif
 
+// Pattern helpers return None on a structural mismatch. A successful
+// mapping or class check returns its subsubjects in source order.
+static mp_obj_t match_sequence(mp_obj_t obj, mp_obj_t size, mp_obj_t star) {
+    const mp_obj_type_t *type = mp_obj_get_type(obj);
+    if (!mp_obj_is_tuple_compatible(obj) && type != &mp_type_range
+        #if MICROPY_PY_ARRAY
+        && type != &mp_type_array
+        #endif
+        #if MICROPY_PY_BUILTINS_MEMORYVIEW
+        && type != &mp_type_memoryview
+        #endif
+        && !mp_obj_is_subclass_fast(MP_OBJ_FROM_PTR(type), MP_OBJ_FROM_PTR(&mp_type_list))
+        && !mp_obj_is_subclass_fast(MP_OBJ_FROM_PTR(type), MP_OBJ_FROM_PTR(&mp_type_tuple))) {
+        return mp_const_false;
+    }
+    mp_int_t n = mp_obj_get_int(mp_obj_len(obj));
+    mp_int_t required = mp_obj_get_int(size);
+    return mp_obj_new_bool(star == mp_const_true ? n >= required : n == required);
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(match_sequence_obj, match_sequence);
+
+static mp_obj_t match_mapping(mp_obj_t obj, mp_obj_t keys, mp_obj_t rest) {
+    mp_obj_t dict = obj;
+    if (mp_obj_is_instance_type(mp_obj_get_type(obj))) {
+        dict = mp_obj_cast_to_native_base(obj, MP_OBJ_FROM_PTR(&mp_type_dict));
+    }
+    if (dict == MP_OBJ_NULL || !mp_obj_is_type(dict, &mp_type_dict)) {
+        return mp_const_none;
+    }
+    size_t n;
+    mp_obj_t *items;
+    if (!mp_obj_is_type(keys, &mp_type_tuple)) {
+        mp_raise_TypeError(MP_ERROR_TEXT("expected key tuple"));
+    }
+    mp_obj_tuple_get(keys, &n, &items);
+    mp_obj_tuple_t *values = MP_OBJ_TO_PTR(mp_obj_new_tuple(n + (rest == mp_const_true), NULL));
+    for (size_t i = 0; i < n; ++i) {
+        for (size_t j = 0; j < i; ++j) {
+            if (mp_obj_equal(items[i], items[j])) {
+                mp_raise_ValueError(MP_ERROR_TEXT("duplicate pattern key"));
+            }
+        }
+        mp_map_elem_t *elem = mp_map_lookup(mp_obj_dict_get_map(dict), items[i], MP_MAP_LOOKUP);
+        if (elem == NULL) {
+            return mp_const_none;
+        }
+        values->items[i] = elem->value;
+    }
+    if (rest == mp_const_true) {
+        values->items[n] = mp_obj_dict_copy(dict);
+        for (size_t i = 0; i < n; ++i) {
+            mp_obj_dict_delete(values->items[n], items[i]);
+        }
+    }
+    return MP_OBJ_FROM_PTR(values);
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(match_mapping_obj, match_mapping);
+
+static mp_obj_t match_class(mp_obj_t obj, mp_obj_t cls, mp_obj_t names) {
+    if (!mp_obj_is_type(cls, &mp_type_type)) {
+        mp_raise_TypeError(MP_ERROR_TEXT("expected a class pattern"));
+    }
+    if (mp_builtin_isinstance_obj.fun._2(obj, cls) == mp_const_false) {
+        return mp_const_none;
+    }
+    size_t n;
+    mp_obj_t *items;
+    if (!mp_obj_is_type(names, &mp_type_tuple)) {
+        mp_raise_TypeError(MP_ERROR_TEXT("expected name tuple"));
+    }
+    mp_obj_tuple_get(names, &n, &items);
+    mp_obj_tuple_t *values = MP_OBJ_TO_PTR(mp_obj_new_tuple(n, NULL));
+    size_t n_args = 0;
+    mp_obj_t *args = NULL;
+    if (n && items[0] == mp_const_none) {
+        mp_obj_t attr[2];
+        mp_load_method_maybe(cls, MP_QSTR___match_args__, attr);
+        if (attr[0] != MP_OBJ_NULL) {
+            if (!mp_obj_is_type(attr[0], &mp_type_tuple)) {
+                mp_raise_TypeError(MP_ERROR_TEXT("__match_args__ must be a tuple"));
+            }
+            mp_obj_get_array(attr[0], &n_args, &args);
+        } else if (cls == MP_OBJ_FROM_PTR(&mp_type_int) || cls == MP_OBJ_FROM_PTR(&mp_type_bool)
+            || cls == MP_OBJ_FROM_PTR(&mp_type_str) || cls == MP_OBJ_FROM_PTR(&mp_type_bytes)
+            || cls == MP_OBJ_FROM_PTR(&mp_type_dict) || cls == MP_OBJ_FROM_PTR(&mp_type_tuple)
+            #if MICROPY_PY_BUILTINS_FLOAT
+            || cls == MP_OBJ_FROM_PTR(&mp_type_float)
+            #endif
+            #if MICROPY_PY_BUILTINS_SET
+            || cls == MP_OBJ_FROM_PTR(&mp_type_set)
+            #endif
+            #if MICROPY_PY_BUILTINS_BYTEARRAY
+            || cls == MP_OBJ_FROM_PTR(&mp_type_bytearray)
+            #endif
+            || cls == MP_OBJ_FROM_PTR(&mp_type_list)) {
+            n_args = 1;
+        }
+    }
+    for (size_t i = 0; i < n; ++i) {
+        mp_obj_t name = items[i];
+        if (name == mp_const_none) {
+            if (i >= n_args) {
+                mp_raise_TypeError(MP_ERROR_TEXT("too many positional patterns"));
+            }
+            if (args == NULL) {
+                values->items[i] = obj;
+                continue;
+            }
+            name = args[i];
+        }
+        if (!mp_obj_is_str(name)) {
+            mp_raise_TypeError(MP_ERROR_TEXT("expected attribute name"));
+        }
+        for (size_t j = 0; j < i; ++j) {
+            mp_obj_t prev = items[j];
+            if (prev == mp_const_none && args != NULL) {
+                prev = args[j];
+            }
+            if (mp_obj_equal(name, prev)) {
+                mp_raise_TypeError(MP_ERROR_TEXT("duplicate pattern attribute"));
+            }
+        }
+        mp_obj_t attr[2];
+        mp_load_method_maybe(obj, mp_obj_str_get_qstr(name), attr);
+        if (attr[0] == MP_OBJ_NULL) {
+            return mp_const_none;
+        }
+        values->items[i] = attr[1] == MP_OBJ_NULL ? attr[0] : mp_obj_new_bound_meth(attr[0], attr[1]);
+    }
+    return MP_OBJ_FROM_PTR(values);
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(match_class_obj, match_class);
+
 static const mp_rom_map_elem_t mp_module_builtins_globals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR___match_sequence), MP_ROM_PTR(&match_sequence_obj) },
+    { MP_ROM_QSTR(MP_QSTR___match_mapping), MP_ROM_PTR(&match_mapping_obj) },
+    { MP_ROM_QSTR(MP_QSTR___match_class), MP_ROM_PTR(&match_class_obj) },
+
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_builtins) },
 
     // built-in core functions

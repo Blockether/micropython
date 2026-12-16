@@ -9,6 +9,7 @@ _attrs = {
     "wait_for": "funcs",
     "wait_for_ms": "funcs",
     "gather": "funcs",
+    "to_thread": "funcs",
     "Event": "event",
     "ThreadSafeFlag": "event",
     "Lock": "lock",

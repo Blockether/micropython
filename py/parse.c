@@ -158,36 +158,20 @@ enum {
 #define RULE_ARG_OFFSET_IDS(r) PAD13_##r, PAD12_##r, PAD11_##r, PAD10_##r, PAD9_##r, PAD8_##r, PAD7_##r, PAD6_##r, PAD5_##r, PAD4_##r, PAD3_##r, PAD2_##r, PAD1_##r, PAD0_##r,
 
 // Use the above enum values to create a table of offsets for each rule's arg
-// data, which indexes rule_arg_combined_table.  The offsets require 9 bits of
-// storage but only the lower 8 bits are stored here.  The 9th bit is computed
-// in get_rule_arg using the FIRST_RULE_WITH_OFFSET_ABOVE_255 constant.
-static const uint8_t rule_arg_offset_table[] = {
-#define DEF_RULE(rule, comp, kind, ...) RULE_ARG_OFFSET(rule, __VA_ARGS__) & 0xff,
+// data, which indexes rule_arg_combined_table.
+static const uint16_t rule_arg_offset_table[] = {
+#define DEF_RULE(rule, comp, kind, ...) RULE_ARG_OFFSET(rule, __VA_ARGS__),
 #define DEF_RULE_NC(rule, kind, ...)
 #include "py/grammar.h"
 #undef DEF_RULE
 #undef DEF_RULE_NC
     0, // RULE_const_object
 #define DEF_RULE(rule, comp, kind, ...)
-#define DEF_RULE_NC(rule, kind, ...) RULE_ARG_OFFSET(rule, __VA_ARGS__) & 0xff,
+#define DEF_RULE_NC(rule, kind, ...) RULE_ARG_OFFSET(rule, __VA_ARGS__),
 #include "py/grammar.h"
 #undef DEF_RULE
 #undef DEF_RULE_NC
 };
-
-// Define a constant that's used to determine the 9th bit of the values in rule_arg_offset_table
-static const size_t FIRST_RULE_WITH_OFFSET_ABOVE_255 =
-#define DEF_RULE(rule, comp, kind, ...) RULE_ARG_OFFSET(rule, __VA_ARGS__) >= 0x100 ? RULE_##rule :
-#define DEF_RULE_NC(rule, kind, ...)
-#include "py/grammar.h"
-#undef DEF_RULE
-#undef DEF_RULE_NC
-#define DEF_RULE(rule, comp, kind, ...)
-#define DEF_RULE_NC(rule, kind, ...) RULE_ARG_OFFSET(rule, __VA_ARGS__) >= 0x100 ? RULE_##rule :
-#include "py/grammar.h"
-#undef DEF_RULE
-#undef DEF_RULE_NC
-0;
 
 #if MICROPY_DEBUG_PARSE_RULE_NAME
 // Define an array of rule names corresponding to each rule
@@ -245,11 +229,7 @@ typedef struct _parser_t {
 static void push_result_rule(parser_t *parser, size_t src_line, uint8_t rule_id, size_t num_args);
 
 static const uint16_t *get_rule_arg(uint8_t r_id) {
-    size_t off = rule_arg_offset_table[r_id];
-    if (r_id >= FIRST_RULE_WITH_OFFSET_ABOVE_255) {
-        off |= 0x100;
-    }
-    return &rule_arg_combined_table[off];
+    return &rule_arg_combined_table[rule_arg_offset_table[r_id]];
 }
 
 static void *parser_alloc(parser_t *parser, size_t num_bytes) {
@@ -1044,6 +1024,64 @@ static void push_result_rule(parser_t *parser, size_t src_line, uint8_t rule_id,
     push_result_node(parser, (mp_parse_node_t)pn);
 }
 
+// The grammar cannot backtrack after consuming a name. When a statement
+// starts with match, peek to the end of the logical line, then replay it.
+typedef struct _pattern_token_t {
+    struct _pattern_token_t *next;
+    size_t line, column;
+    mp_token_kind_t kind;
+    vstr_t text;
+} pattern_token_t;
+
+static void pattern_next(mp_lexer_t *lex, pattern_token_t **queue) {
+    pattern_token_t *token = *queue;
+    if (token == NULL) {
+        mp_lexer_to_next(lex);
+        return;
+    }
+    vstr_clear(&lex->vstr);
+    lex->vstr = token->text;
+    lex->tok_line = token->line;
+    lex->tok_column = token->column;
+    lex->tok_kind = token->kind;
+    *queue = token->next;
+    m_del_obj(pattern_token_t, token);
+}
+
+static bool pattern_keyword(mp_lexer_t *lex, mp_token_kind_t kind, pattern_token_t **queue) {
+    if (lex->tok_kind != MP_TOKEN_NAME) {
+        return false;
+    }
+    if (kind == MP_TOKEN_SOFT_CASE) {
+        return lex->vstr.len == 4 && memcmp(lex->vstr.buf, "case", 4) == 0;
+    }
+    if (kind != MP_TOKEN_SOFT_MATCH || lex->vstr.len != 5 || memcmp(lex->vstr.buf, "match", 5) != 0) {
+        return false;
+    }
+    pattern_token_t **tail = queue;
+    size_t count = 0;
+    mp_token_kind_t last = MP_TOKEN_END;
+    do {
+        pattern_token_t *token = m_new_obj(pattern_token_t);
+        *tail = token;
+        token->next = NULL;
+        tail = &token->next;
+        token->line = lex->tok_line;
+        token->column = lex->tok_column;
+        token->kind = lex->tok_kind;
+        token->text = lex->vstr;
+        vstr_init(&lex->vstr, 32);
+        if (lex->tok_kind == MP_TOKEN_NEWLINE || lex->tok_kind == MP_TOKEN_END) {
+            break;
+        }
+        last = lex->tok_kind;
+        ++count;
+        mp_lexer_to_next(lex);
+    } while (true);
+    pattern_next(lex, queue);
+    return count > 2 && last == MP_TOKEN_DEL_COLON;
+}
+
 mp_parse_tree_t mp_parse(mp_lexer_t *lex, mp_parse_input_kind_t input_kind) {
     // Set exception handler to free the lexer if an exception is raised.
     MP_DEFINE_NLR_JUMP_CALLBACK_FUNCTION_1(ctx, mp_lexer_free, lex);
@@ -1052,6 +1090,7 @@ mp_parse_tree_t mp_parse(mp_lexer_t *lex, mp_parse_input_kind_t input_kind) {
     // initialise parser and allocate memory for its stacks
 
     parser_t parser;
+    pattern_token_t *queue = NULL;
 
     parser.rule_stack_alloc = MICROPY_ALLOC_PARSE_RULE_INIT;
     parser.rule_stack_top = 0;
@@ -1123,7 +1162,7 @@ mp_parse_tree_t mp_parse(mp_lexer_t *lex, mp_parse_input_kind_t input_kind) {
                     if (kind == RULE_ARG_TOK) {
                         if (lex->tok_kind == (rule_arg[i] & RULE_ARG_ARG_MASK)) {
                             push_result_token(&parser, rule_id);
-                            mp_lexer_to_next(lex);
+                            pattern_next(lex, &queue);
                             goto next_rule;
                         }
                     } else {
@@ -1163,12 +1202,12 @@ mp_parse_tree_t mp_parse(mp_lexer_t *lex, mp_parse_input_kind_t input_kind) {
                     if ((rule_arg[i] & RULE_ARG_KIND_MASK) == RULE_ARG_TOK) {
                         // need to match a token
                         mp_token_kind_t tok_kind = rule_arg[i] & RULE_ARG_ARG_MASK;
-                        if (lex->tok_kind == tok_kind) {
+                        if (lex->tok_kind == tok_kind || pattern_keyword(lex, tok_kind, &queue)) {
                             // matched token
                             if (tok_kind == MP_TOKEN_NAME) {
                                 push_result_token(&parser, rule_id);
                             }
-                            mp_lexer_to_next(lex);
+                            pattern_next(lex, &queue);
                         } else {
                             // failed to match token
                             if (i > 0) {
@@ -1300,7 +1339,7 @@ mp_parse_tree_t mp_parse(mp_lexer_t *lex, mp_parse_input_kind_t input_kind) {
                                 } else {
                                     push_result_token(&parser, rule_id);
                                 }
-                                mp_lexer_to_next(lex);
+                                pattern_next(lex, &queue);
                                 // got element of list, so continue parsing list
                                 i += 1;
                             } else {

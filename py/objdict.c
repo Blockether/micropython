@@ -111,15 +111,23 @@ static void dict_print(const mp_print_t *print, mp_obj_t self_in, mp_print_kind_
     }
 }
 
-mp_obj_t mp_obj_dict_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
-    mp_obj_t dict_out = mp_obj_new_dict(0);
-    mp_obj_dict_t *dict = MP_OBJ_TO_PTR(dict_out);
+static mp_obj_t dict_new(const mp_obj_type_t *type, size_t n) {
+    mp_obj_dict_t *dict = m_new_obj(mp_obj_dict_t);
     dict->base.type = type;
     #if MICROPY_PY_COLLECTIONS_ORDEREDDICT
     if (type == &mp_type_ordereddict) {
+        // Preserve the linear lookup of OrderedDict, including unhashable keys.
+        mp_map_init(&dict->map, n);
         dict->map.is_ordered = 1;
+        return MP_OBJ_FROM_PTR(dict);
     }
     #endif
+    mp_map_init_dict(&dict->map, n);
+    return MP_OBJ_FROM_PTR(dict);
+}
+
+mp_obj_t mp_obj_dict_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
+    mp_obj_t dict_out = dict_new(type, 0);
     if (n_args > 0 || n_kw > 0) {
         mp_obj_t args2[2] = {dict_out, args[0]}; // args[0] is always valid, even if it's not a positional arg
         mp_map_t kwargs;
@@ -138,7 +146,7 @@ static mp_obj_t dict_unary_op(mp_unary_op_t op, mp_obj_t self_in) {
             return MP_OBJ_NEW_SMALL_INT(self->map.used);
         #if MICROPY_PY_SYS_GETSIZEOF
         case MP_UNARY_OP_SIZEOF: {
-            size_t sz = sizeof(*self) + sizeof(*self->map.table) * self->map.alloc;
+            size_t sz = sizeof(*self) + mp_map_table_size(&self->map);
             return MP_OBJ_NEW_SMALL_INT(sz);
         }
         #endif
@@ -262,14 +270,19 @@ static MP_DEFINE_CONST_FUN_OBJ_1(dict_clear_obj, dict_clear);
 mp_obj_t mp_obj_dict_copy(mp_obj_t self_in) {
     mp_check_self(mp_obj_is_dict_or_ordereddict(self_in));
     mp_obj_dict_t *self = MP_OBJ_TO_PTR(self_in);
-    mp_obj_t other_out = mp_obj_new_dict(self->map.alloc);
+    mp_obj_t other_out = dict_new(self->base.type, self->map.alloc);
     mp_obj_dict_t *other = MP_OBJ_TO_PTR(other_out);
-    other->base.type = self->base.type;
-    other->map.used = self->map.used;
-    other->map.all_keys_are_qstrs = self->map.all_keys_are_qstrs;
-    other->map.is_fixed = 0;
-    other->map.is_ordered = self->map.is_ordered;
-    memcpy(other->map.table, self->map.table, self->map.alloc * sizeof(mp_map_elem_t));
+    if (self->map.is_indexed) {
+        other->map.used = self->map.used;
+        other->map.all_keys_are_qstrs = self->map.all_keys_are_qstrs;
+        if (self->map.alloc) {
+            memcpy(other->map.table, self->map.table, mp_map_table_size(&self->map));
+        }
+    } else {
+        // ROM dictionaries and instance member maps have no trailing index.
+        mp_obj_t args[] = {other_out, self_in};
+        dict_update(2, args, (mp_map_t *)&mp_const_empty_map);
+    }
     return other_out;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(dict_copy_obj, mp_obj_dict_copy);
@@ -286,22 +299,15 @@ static mp_obj_t dict_fromkeys(size_t n_args, const mp_obj_t *args) {
     }
 
     // optimisation to allocate result based on len of argument
-    mp_obj_t self_out;
     mp_obj_t len = mp_obj_len_maybe(args[1]);
-    if (len == MP_OBJ_NULL) {
-        /* object's type doesn't have a __len__ slot */
-        self_out = mp_obj_new_dict(0);
-    } else {
-        self_out = mp_obj_new_dict(MP_OBJ_SMALL_INT_VALUE(len));
-    }
-
-    mp_obj_dict_t *self = MP_OBJ_TO_PTR(self_out);
+    const mp_obj_type_t *type = &mp_type_dict;
     #if MICROPY_PY_COLLECTIONS_ORDEREDDICT
     if (args[0] == MP_OBJ_FROM_PTR(&mp_type_ordereddict)) {
-        self->base.type = &mp_type_ordereddict;
-        self->map.is_ordered = 1;
+        type = &mp_type_ordereddict;
     }
     #endif
+    mp_obj_t self_out = dict_new(type, len == MP_OBJ_NULL ? 0 : MP_OBJ_SMALL_INT_VALUE(len));
+    mp_obj_dict_t *self = MP_OBJ_TO_PTR(self_out);
     while ((next = mp_iternext(iter)) != MP_OBJ_STOP_ITERATION) {
         mp_map_lookup(&self->map, next, MP_MAP_LOOKUP_ADD_IF_NOT_FOUND)->value = value;
     }
@@ -363,6 +369,12 @@ static mp_obj_t dict_popitem(mp_obj_t self_in) {
     mp_ensure_not_fixed(self);
     if (self->map.used == 0) {
         mp_raise_msg(&mp_type_KeyError, MP_ERROR_TEXT("popitem(): dictionary is empty"));
+    }
+    if (self->map.is_indexed) {
+        size_t last = self->map.used - 1;
+        mp_obj_t items[] = {self->map.table[last].key, self->map.table[last].value};
+        mp_map_dict_remove(&self->map, last)->value = MP_OBJ_NULL;
+        return mp_obj_new_tuple(2, items);
     }
     size_t cur = 0;
     #if MICROPY_PY_COLLECTIONS_ORDEREDDICT
@@ -656,13 +668,11 @@ MP_DEFINE_CONST_OBJ_TYPE(
 
 void mp_obj_dict_init(mp_obj_dict_t *dict, size_t n_args) {
     dict->base.type = &mp_type_dict;
-    mp_map_init(&dict->map, n_args);
+    mp_map_init_dict(&dict->map, n_args);
 }
 
 mp_obj_t mp_obj_new_dict(size_t n_args) {
-    mp_obj_dict_t *o = m_new_obj(mp_obj_dict_t);
-    mp_obj_dict_init(o, n_args);
-    return MP_OBJ_FROM_PTR(o);
+    return dict_new(&mp_type_dict, n_args);
 }
 
 size_t mp_obj_dict_len(mp_obj_t self_in) {

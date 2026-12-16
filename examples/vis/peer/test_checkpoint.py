@@ -32,6 +32,7 @@ class Host:
 async def exchange():
     from adapter import seal
 
+    await collisions()
     host = Host()
     await host.start()
     assert host.codec == json.loads(sys.argv[1]), host.codec
@@ -49,6 +50,11 @@ async def exchange():
     scope.update(bad=(1,), large=1 << 4096, cycle=cycle, inf=float("inf"), from_peer={"key": [True, -17]})
     result = await host.ask(5, "capture", sink=dict(max_bytes=4096))
     assert sorted(row["name"] for row in result["omissions"]) == ["bad", "cycle", "inf", "large"], result
+    fresh = Host()
+    await fresh.start()
+    fresh.data = host.data
+    await fresh.ask(3, "restore", codec=host.codec, source=seal(fresh.data))
+    assert fresh.peer.scope["data"] == scope["data"]
     with open(sys.argv[3], "wb") as out:
         out.write(host.data)
     await host.peer.execute("math = 0")
@@ -60,12 +66,18 @@ async def exchange():
     result = await limited.ask(3, "capture", sink=dict(max_bytes=32))
     assert [row["name"] for row in result["omissions"]] == ["large"]
     assert limited.data == b'["small",1]\n'
+    limited.peer.scope["small"] = 1.5
+    result = await limited.ask(4, "capture", sink=dict(max_bytes=16))
+    assert [row["name"] for row in result["omissions"]] == ["large"]
+    assert limited.data == b'["small",1.5]\n'
     limited.peer.limits["metadata_bytes"] = 32
-    await limited.peer.dispatch(dict(id=4, op="capture", sink=dict(max_bytes=32)))
+    await limited.peer.dispatch(dict(id=5, op="capture", sink=dict(max_bytes=32)))
     assert limited.reply["error"]["code"] == "blob"
 
     for row in (b'["x",["tuple",[]]]\n', b'["ok",0]\n', b'["__x",1]\n', b'["x",2]',
                 b'["x",["dict",[["a",1],["a",2]]]]\n', b'["x",["dict",[[1,2]]]]\n',
+                b'["x",1e-999]\n', b'["x",1e309]\n', b'["x",1.0 2]\n',
+                b'["x",1e+]\n', b'["x",01.2]\n', b'["x",1.2.3]\n',
                 b'["x" 1]\n', b'["x",1e999]\n', b'["x","\xff"]\n'):
         await reject(b'["ok",1]\n' + row)
     for text in ("import os", "import math; print(0)", "import math as other",
@@ -77,6 +89,40 @@ async def exchange():
     await reject(encode_header([row, row]))
     await reject(encode_header([row]) + b'["math",1]\n')
     await reject(encode_header([row] * 513))
+
+
+async def collisions():
+    from adapter import seal
+
+    header = encode_header([["square", "def square(x): return x * x"]])
+    data = header + b'["tool",42]\n["other",17]\n'
+    for suffix in (b'["tool",2]\n', b'["square",2]\n', b'["tool" 42]\n', b''):
+        host = Host()
+        await host.start()
+        tools = [dict(id=i, path=[name], params=[]) for i, name in enumerate(("tool", "square"))]
+        await host.ask(3, "configure", revision=2, context={}, tools=tools)
+        bindings = host.peer.scope.copy()
+        host.data = data + suffix
+        await host.peer.dispatch(dict(id=4, op="restore", codec=host.codec, source=seal(host.data)))
+        if suffix:
+            assert host.reply["error"]["code"] == "codec"
+            assert host.peer.scope == bindings
+            continue
+        assert host.reply.get("value") == {}, host.reply
+        for name in ("tool", "square"):
+            assert host.peer.scope[name] is bindings[name]
+        assert host.peer.scope["other"] == 17
+        assert not (await host.ask(5, "capture", sink=dict(max_bytes=4096)))["omissions"]
+        clean = Host()
+        await clean.start()
+        clean.data = host.data
+        await clean.ask(3, "restore", codec=host.codec, source=seal(clean.data))
+        assert clean.peer.scope["tool"] == 42 and clean.peer.scope["square"](3) == 9
+        await host.ask(6, "configure", revision=3, context={}, tools=tools[:1])
+        assert host.peer.scope["square"](3) == 9
+        assert host.peer.scope["tool"] is host.peer.injected["tool"]
+        await host.ask(7, "configure", revision=4, context={}, tools=[])
+        assert host.peer.scope["tool"] == 42 and not host.peer.shadowed
 
 
 def encode_header(rows):
@@ -107,6 +153,9 @@ def cross_test():
     from session_contract import CODEC
 
     state = dict(data={"items": [None, False, 1.25, 0.1, 3.14, -5, "żółw\n🦋", ["list", []]]}, big=1 << 4095)
+    floats = [1.2345678901234567, -0.0, sys.float_info.max, sys.float_info.min,
+              5e-324, 1e-300, -1.23456789e+90, 9007199254740992.0]
+    state["data"]["floats"] = floats
     with tempfile.TemporaryDirectory() as work:
         src, dst = Path(work) / "src", Path(work) / "dst"
         omissions = []
@@ -121,6 +170,7 @@ def cross_test():
         state["data"]["items"].append(17)
         state["from_peer"] = {"key": [True, -17]}
         values, declarations = session_state.restore(dst.read_bytes(), set())
+        assert [x.hex() for x in values["data"]["floats"]] == [x.hex() for x in floats]
         assert values == dict(data=state["data"], big=state["big"], from_peer=state["from_peer"], obsolete=7)
         assert not session_eval.restore_definitions(values, declarations, set(), {})
         assert values["dist"](16, 6) == 7 and values["root"](9) == 3

@@ -4,6 +4,12 @@
 class Extension:
     def __init__(self):
         self.handlers = {}
+        self.groups = {}
+
+    def expose(self, obj, *, name):
+        if name in self.groups:
+            raise ValueError("Duplicate group: " + name)
+        self.groups[name] = obj
 
     def tool(self, handler=None, *, name=None):
         def register(fn):

@@ -139,6 +139,11 @@ def _promote_to_task(aw, /):
     return aw if isinstance(aw, Task) else create_task(aw)
 
 
+# Optional owner for tasks created during a session block. Track them here
+# so saved factory aliases and gather use the same lifetime rules.
+_live_tasks = None
+
+
 # Create and schedule a new task from a coroutine
 def create_task(coro, /):
     if not hasattr(coro, "send"):
@@ -147,6 +152,8 @@ def create_task(coro, /):
     contexts = sys.modules.get("contextvars")
     if contexts is not None and hasattr(contexts, "_inherit"):
         contexts._inherit(t)
+    if _live_tasks is not None:
+        _live_tasks.add(t)
     _task_queue.push(t)
     return t
 
@@ -197,6 +204,8 @@ def run_until_complete(main_task=None, /):
         except excs_all as er:
             # Check the task is not on any event queue
             assert t.data is None
+            if _live_tasks is not None:
+                _live_tasks.discard(t)
             # If it's the main task, it is considered as awaited by the caller
             awaited = t is main_task
             if awaited:

@@ -17,7 +17,7 @@ trusted = json.loads(manifest)
 def load(path):
     if path != package_dir:
         raise Fault("invalid-entry", "Package directory mismatch.")
-    return source, trusted
+    return source, trusted, None
 worker = Worker(load)
 `);
     let busy = false;

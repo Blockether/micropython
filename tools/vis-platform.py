@@ -6,6 +6,9 @@ import sys
 
 
 CASES = (
+    "extmod/vis_parity",
+    "extmod/re_quant_vis",
+    "extmod/json_strict_vis",
     "basics/dict_unpack",
     "basics/display_unpack",
     "basics/fun_annotations_star",
@@ -57,10 +60,15 @@ def main(exe):
         else:
             expected = run(sys.executable, "-X", "utf8", path)
         check(exe, expected, path)
+    # CPython 3.11 can lose the key during the reentrant equality check.
+    check(exe, "ok\n", "tests/basics/order_vis.py")
     check_peer(exe)
+    check(exe, "", "examples/vis/peer/test_declarations.py")
     if sys.platform == "win32":
         check(sys.executable, "", "ports/windows/test_vis_pipes.py", exe)
+        check(exe, "native threads unavailable\n", "ports/windows/test_threads.py")
     else:
+        check(sys.executable, "", "examples/vis/peer/test_drain.py", exe)
         for case in ("ast_vis", "collections_abc_vis", "contextvars_vis", "dataclasses_runtime",
                      "threading_vis", "typing_records", "weakref_vis"):
             path = f"tests/extmod/{case}.py"

@@ -12,7 +12,15 @@ permissions:
 
 jobs:
   linux:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: linux-x64
+          - runner: ubuntu-24.04-arm
+            target: linux-arm64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -25,7 +33,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libffi-dev pkg-config
-          MAKEFLAGS=-j2 sh build-package linux-x64 "$RUNNER_TEMP/package"
+          MAKEFLAGS=-j2 sh build-package "${{ matrix.target }}" "$RUNNER_TEMP/package"
       - run: python tools/vis-platform.py "$RUNNER_TEMP/package/micropython"
 
   windows:

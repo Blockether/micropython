@@ -9,6 +9,14 @@ getting obsolete and is not actively supported by MicroPython.
 
 Build instruction assume you're in the ports/windows directory.
 
+Vis variant (`VARIANT=vis`)
+---------------------------
+
+Windows x64 and ARM64 run Python on the main thread only. Check
+`hasattr(sys.implementation, "_thread")` before using native workers.
+`threading` and `asyncio` import, but `Thread.start()` and `asyncio.to_thread()`
+raise `NotImplementedError`. They do not run the callback inline.
+
 Building on Debian/Ubuntu Linux system
 ---------------------------------------
 

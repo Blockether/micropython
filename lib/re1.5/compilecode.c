@@ -21,22 +21,86 @@ static void _emit_checked(int at, char *code, int val, bool *err) {
     }
 }
 
-static const char *_compilecode(const char *re, ByteProg *prog, int sizecode)
+// Bound both individual counts and total copying, including nested groups.
+#define RE15_MAX_REPEAT 1024
+#define RE15_MAX_EXTRA_BYTES 4096
+
+typedef struct {
+    int extra;
+    int peak;
+} RepeatLimits;
+
+// Return the closing brace, NULL for a literal, or a negative count for a range.
+static const char *exact_repeat(const char *p, int *count) {
+    const char *digits = ++p;
+    *count = 0;
+    while ('0' <= *p && *p <= '9') {
+        if (*count <= RE15_MAX_REPEAT) {
+            *count = *count * 10 + (*p - '0');
+        }
+        p++;
+    }
+    if (*p == ',') {
+        *count = -1;
+        do {
+            p++;
+        } while ('0' <= *p && *p <= '9');
+    }
+    return p != digits && *p == '}' ? p : NULL;
+}
+
+static const char *_compilecode(const char *re, ByteProg *prog, int sizecode, RepeatLimits *limits)
 {
     char *code = sizecode ? NULL : prog->insts;
     bool err = false;
     int start = PC;
     int term = PC;
+    int term_len = 0;
+    bool atom = false;
     int alt_label = 0;
 
     re1_5_stack_chk();
 
     for (; *re && *re != ')'; re++) {
+        if (*re == '{') {
+            int count;
+            const char *end = exact_repeat(re, &count);
+            if (end) {
+                if (!atom || count < 0 || count > RE15_MAX_REPEAT) return NULL;
+                if (count == 0) {
+                    // Reserve space for the discarded atom during emission. Keep capture numbers.
+                    if (PC > limits->peak) limits->peak = PC;
+                    PC = term;
+                    prog->len = term_len;
+                } else if (count > 1) {
+                    // All jumps in an atom are relative, and copies reuse the capture slots.
+                    int width = PC - term;
+                    if (width > (RE15_MAX_EXTRA_BYTES - limits->extra) / (count - 1)) return NULL;
+                    int extra = width * (count - 1);
+                    limits->extra += extra;
+                    if (code) {
+                        for (int i = 0; i < extra; i += width) {
+                            memcpy(code + PC + i, code + term, width);
+                        }
+                    }
+                    PC += extra;
+                    prog->len += (prog->len - term_len) * (count - 1);
+                }
+                re = end;
+                if (re[1] == '?') re++;
+                term = PC;
+                atom = false;
+                continue;
+            }
+        }
+        term_len = prog->len;
+        atom = false;
         switch (*re) {
         case '\\':
             re++;
             if (!*re) return NULL; // Trailing backslash
             if (MATCH_NAMED_CLASS_CHAR(*re)) {
+                atom = true;
                 term = PC;
                 EMIT(PC++, NamedClass);
                 EMIT(PC++, *re);
@@ -45,18 +109,21 @@ static const char *_compilecode(const char *re, ByteProg *prog, int sizecode)
             }
             MP_FALLTHROUGH
         default:
+            atom = true;
             term = PC;
             EMIT(PC++, Char);
             EMIT(PC++, *re);
             prog->len++;
             break;
         case '.':
+            atom = true;
             term = PC;
             EMIT(PC++, Any);
             prog->len++;
             break;
         case '[': {
             int cnt;
+            atom = true;
             term = PC;
             re++;
             if (*re == '^') {
@@ -89,6 +156,7 @@ static const char *_compilecode(const char *re, ByteProg *prog, int sizecode)
             break;
         }
         case '(': {
+            atom = true;
             term = PC;
             int sub = 0;
             int capture = re[1] != '?' || re[2] != ':';
@@ -116,7 +184,7 @@ static const char *_compilecode(const char *re, ByteProg *prog, int sizecode)
                     re += 2;
             }
 
-            re = _compilecode(re + 1, prog, sizecode);
+            re = _compilecode(re + 1, prog, sizecode, limits);
             if (re == NULL || *re != ')') return NULL; // error, or no matching paren
 
             if (capture) {
@@ -207,9 +275,10 @@ int re1_5_sizecode(const char *re)
         .bytelen = 5 + NON_ANCHORED_PREFIX
     };
 
-    if (_compilecode(re, &dummyprog, /*sizecode*/1) == NULL) return -1;
+    RepeatLimits limits = {0};
+    if (_compilecode(re, &dummyprog, /*sizecode*/1, &limits) == NULL) return -1;
 
-    return dummyprog.bytelen;
+    return limits.peak > dummyprog.bytelen ? limits.peak : dummyprog.bytelen;
 }
 
 int re1_5_compilecode(ByteProg *prog, const char *re)
@@ -232,7 +301,8 @@ int re1_5_compilecode(ByteProg *prog, const char *re)
     prog->insts[prog->bytelen++] = 0;
     prog->len++;
 
-    re = _compilecode(re, prog, /*sizecode*/0);
+    RepeatLimits limits = {0};
+    re = _compilecode(re, prog, /*sizecode*/0, &limits);
     if (re == NULL || *re) return 1;
 
     prog->insts[prog->bytelen++] = Save;

@@ -56,28 +56,110 @@ def state_name(name):
     )
 
 
+def rounded_ratio(n, d):
+    q, r = divmod(n, d)
+    return q + 1 if 2 * r > d or (2 * r == d and q % 2) else q
+
+
 def state_float(value):
+    # MicroPython's float printer is not round-trip safe. Round the exact
+    # binary64 to 17 significant decimal digits, sufficient for both peers.
     if not math.isfinite(value):
         raise ValueError("Non-finite float")
     if not value:
-        return
-    # The two engines do not always round decimal floats the same way.
-    # Accept only decimals strictly within half an ulp of this binary64.
-    text = str(abs(value)).split("e")
-    exponent = int(text[1]) if len(text) > 1 else 0
-    digits = text[0].split(".")
-    if len(digits) > 1:
-        exponent -= len(digits[1])
-    numerator = int("".join(digits)) * 10 ** max(exponent, 0)
-    denominator = 10 ** max(-exponent, 0)
+        return b"-0.0" if math.copysign(1, value) < 0 else b"0.0"
+    # Keep compact rows within the capture budget when the printer is exact.
+    text = str(value)
+    if len(text) <= 25 and ("." in text or "e" in text):
+        try:
+            if read_float(text) == value:
+                return text.encode()
+        except (ValueError, OverflowError):
+            pass
     fraction, power = math.frexp(abs(value))
-    mantissa = int(fraction * (1 << 53))
-    numerator <<= max(53 - power, 0)
-    denominator <<= max(power - 53, 0)
-    delta = numerator - mantissa * denominator
-    scale = 4 if delta < 0 and mantissa == 1 << 52 else 2
-    if abs(delta) * scale >= denominator or float(str(value)) != value:
-        raise ValueError("Inexact checkpoint float")
+    n = int(fraction * (1 << 53)) << max(power - 53, 0)
+    d = 1 << max(53 - power, 0)
+    exponent = len(str(n)) - len(str(d))
+    if n * 10 ** max(-exponent, 0) < d * 10 ** max(exponent, 0):
+        exponent -= 1
+    exponent -= 16
+    digits = rounded_ratio(n * 10 ** max(-exponent, 0), d * 10 ** max(exponent, 0))
+    return (("-" if value < 0 else "") + str(digits) + "e" + str(exponent)).encode()
+
+
+def read_float(token):
+    # Round the original decimal, not json.loads' approximation. Bound
+    # powers before constructing integers, even for an untrusted exponent.
+    sign = -1 if token.startswith("-") else 1
+    text = token[1:] if sign < 0 else token
+    mantissa, *power = text.split("e")
+    whole, *fraction = mantissa.split(".")
+    if (len(power) > 1 or len(fraction) > 1 or not whole.isdigit()
+            or len(whole) > 1 and whole[0] == "0" or fraction and not fraction[0].isdigit()):
+        raise ValueError("Invalid checkpoint float")
+    exponent = 0
+    if power:
+        digits = power[0]
+        if digits.startswith(("+", "-")):
+            digits = digits[1:]
+        if not digits.isdigit() or len(digits) > 3:
+            raise ValueError("Invalid checkpoint exponent")
+        exponent = int(power[0])
+    tail = fraction[0] if fraction else ""
+    exponent -= len(tail)
+    n = int(whole + tail)
+    if not n:
+        if text != "0.0":
+            raise ValueError("Invalid checkpoint zero")
+        return sign * 0.0
+    if not -340 <= exponent <= 308:
+        raise ValueError("Invalid checkpoint exponent")
+    n *= 10 ** max(exponent, 0)
+    d = 10 ** max(-exponent, 0)
+    power = len(bin(n)) - len(bin(d))
+    if n << max(-power, 0) < d << max(power, 0):
+        power -= 1
+    power = max(power - 52, -1074)
+    bits = rounded_ratio(n << max(-power, 0), d << max(power, 0))
+    value = math.ldexp(float(bits), power)
+    if not value or not math.isfinite(value):
+        raise ValueError("Out of range checkpoint float")
+    return sign * value
+
+
+def state_row(entry, line=None):
+    # Rebuild compact JSON to check separators and escaping. Only float
+    # tokens need their original spelling when reading a CPython row.
+    data = bytearray()
+
+    def write(item, depth):
+        # The deepest state path has a tag, a pair list and a pair per dict.
+        if depth > 1 + 3 * 24 or type(item) is dict:
+            raise ValueError("Invalid state entry")
+        if type(item) is list:
+            data.extend(b"[")
+            for i, child in enumerate(item):
+                if i:
+                    data.extend(b",")
+                if line is not None and type(child) is float:
+                    start = end = len(data)
+                    while end < len(line) and line[end] in b"0123456789e+.-" and end - start < 25:
+                        end += 1
+                    token = line[start:end]
+                    item[i] = read_float(token.decode())
+                    data.extend(token)
+                else:
+                    write(child, depth + 1)
+            data.extend(b"]")
+        elif type(item) is float:
+            data.extend(state_float(item))
+        else:
+            data.extend(encode(item))
+
+    write(entry, 0)
+    if line is not None and data != line:
+        raise ValueError("Non-canonical state entry")
+    return data
 
 
 def state_value(value, nodes, reading, depth=0):
@@ -93,7 +175,6 @@ def state_value(value, nodes, reading, depth=0):
     if kind is int and -INT_LIMIT < value < INT_LIMIT:
         return value
     if kind is float:
-        state_float(value)
         return value
     if reading:
         if kind is not list or len(value) != 2 or type(value[1]) is not list:
@@ -145,7 +226,7 @@ def restore_state(data, scope):
                 if type(row) is not list or len(row) != 2:
                     raise ValueError("Invalid definition")
                 name, segment = row
-                if (not state_name(name) or name in scope or name in segments
+                if (not state_name(name) or name in segments
                         or type(segment) is not str):
                     raise ValueError("Invalid or conflicting definition")
                 segments[name] = segment
@@ -161,45 +242,30 @@ def restore_state(data, scope):
             continue
         if type(entry) is not list or len(entry) != 2:
             raise ValueError("Expected state entry")
+        state_row(entry, line)
         name, value = entry
-        if not state_name(name) or name in scope or name in result:
+        if not state_name(name) or name in result:
             raise ValueError("Invalid or conflicting state name")
         result[name] = state_value(value, nodes, True)
-        # MicroPython's parser accepts missing separators. Require compact
-        # records and refuse numbers whose spelling changed on import.
-        if encode(entry) != line:
-            raise ValueError("Non-canonical state entry")
         start = end + 1
     return result, tracked
 
 
-# The session owns this loop. Keep the factory stable across blocks: guest
-# code can save an alias, and gather and Loop use the core entry point.
-_create_task = core.create_task
-_children = None
-
-
-def create_task(coro):
-    task = _create_task(coro)
-    if _children is not None:
-        _children.append(task)
-    return task
-
-
-asyncio.create_task = core.create_task = create_task
+# Leave room for the reply within the gateway's 250 ms interrupt grace.
+_DRAIN_MS = 200
 
 
 async def drain(children):
-    # A finally clause can spawn more work or suppress cancellation. Never
-    # return a reusable worker if cleanup does not converge.
-    for _ in range(32):
-        children[:] = [task for task in children if not task.done()]
-        if not children and not _vis_block.threads_active():
-            return
+    # A finally clause can spawn more work or suppress cancellation. Cancelling
+    # a to_thread waiter does not stop its native worker. Keep pumping the wire
+    # until both are idle and never reuse a worker if cleanup does not converge.
+    start = core.ticks()
+    while children or _vis_block.threads_active():
+        if core.ticks_diff(core.ticks(), start) >= _DRAIN_MS:
+            raise SystemExit("Guest tasks refused cancellation")
         for task in children:
             task.cancel()
         await asyncio.sleep_ms(1)
-    raise SystemExit("Guest tasks refused cancellation")
 
 
 class Peer:
@@ -207,6 +273,7 @@ class Peer:
         self.wire = wire
         self.scope = {}
         self.tracked = {}
+        self.shadowed = {}
         self.injected = {}
         self.limits = None
         self.revision = self.sent = self.active = 0
@@ -237,6 +304,9 @@ class Peer:
         for key, old in self.injected.items():
             if self.scope.get(key) is old:
                 self.scope.pop(key, None)
+        for key in list(self.shadowed):
+            if key not in bindings:
+                self.scope.setdefault(key, self.shadowed.pop(key))
         self.scope.update(bindings)
         self.injected = bindings
         self.revision = revision
@@ -302,7 +372,9 @@ class Peer:
         if frame.get("op") == "interrupt":
             current = asyncio.current_task()
             running = current is not self.reader
-            accepted = frame["eval"] == self.active and (running or not self.task.done())
+            # The evaluation owns its children until cleanup finishes, even
+            # if its top-level task has already returned.
+            accepted = frame["eval"] == self.active
             self.reply(ident, "accepted" if accepted else "already_done")
             if accepted:
                 self.interrupted = True
@@ -311,7 +383,7 @@ class Peer:
                 leaf = self.task
                 while isinstance(leaf.data, core.Task):
                     leaf = leaf.data
-                if current is not leaf:
+                if current is not leaf and not self.task.done():
                     self.task.cancel()
                 if running:
                     raise asyncio.CancelledError()
@@ -347,7 +419,6 @@ class Peer:
         declarations.record(source, self.scope, self.tracked)
 
     async def evaluate(self, frame):
-        global _children
         source = frame["source"]
         if "blob" in source:
             data = self.blob(frame["id"], source["blob"], self.limits["source_bytes"])
@@ -360,9 +431,9 @@ class Peer:
         self.truncated = False
         self.calls_left = self.limits.get("invokes_per_eval", 4096)
         self.remaining = self.limits.get("output_bytes", 8 << 20)
-        self.task = _create_task(self.execute(text))
-        self.reader = _create_task(self.pump())
-        _children = []
+        self.task = core.create_task(self.execute(text))
+        self.reader = core.create_task(self.pump())
+        core._live_tasks = children = set()
         _vis.watch(getattr(self.wire, "control_fd", -1), self.scope, self.poll_control)
         try:
             await self.task
@@ -375,10 +446,10 @@ class Peer:
             result = dict(status="error", fault=fault)
         finally:
             try:
-                await drain(_children)
+                await drain(children)
             finally:
                 _vis.watch(-1, None, None)
-                _children = None
+                core._live_tasks = None
             reader = self.reader
             for call in list(self.pending):
                 self.request("invoke_cancel", None, call=call)
@@ -399,21 +470,29 @@ class Peer:
         metadata = 24
         nodes = [1000000]
         maximum = frame["sink"]["max_bytes"]
-        rows = list(declarations.capture(self.scope, self.injected, self.tracked))
+        scope, injected = self.scope, self.injected
+        if self.shadowed:
+            # Include validated checkpoint names hidden by newly installed tools.
+            scope = self.shadowed.copy()
+            for name, value in self.scope.items():
+                if name not in injected:
+                    scope[name] = value
+            injected = {}
+        rows = list(declarations.capture(scope, injected, self.tracked))
         if rows:
             header = encode(dict(definitions=rows)) + b"\n"
             if len(header) > maximum:
                 raise ValueError("State definitions exceed the capture limit")
             data.extend(header)
         declared = {row[0] for row in rows}
-        for name, value in self.scope.items():
-            if name in self.injected or name in declared or type(name) is str and name.startswith("__"):
+        for name, value in scope.items():
+            if name in injected or name in declared or type(name) is str and name.startswith("__"):
                 continue
             valid = state_name(name)
             try:
                 if not valid:
                     raise ValueError("Invalid state name")
-                row = encode([name, state_value(value, nodes, False)]) + b"\n"
+                row = state_row([name, state_value(value, nodes, False)]) + b"\n"
                 if len(data) + len(row) > maximum:
                     raise ValueError("State value exceeds the capture limit")
                 data.extend(row)
@@ -464,6 +543,8 @@ class Peer:
                 if not self.fresh or frame["codec"] != CODEC:
                     raise ValueError("Expected fresh peer and matching codec")
                 values, self.tracked = restore_state(data, self.scope)
+                # Validate before resolving collisions, including duplicate names.
+                self.shadowed = {key: values.pop(key) for key in self.injected if key in values}
                 self.scope.update(values)
                 self.fresh = False
             except (ValueError, TypeError, OverflowError, RuntimeError) as error:

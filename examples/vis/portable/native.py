@@ -5,6 +5,7 @@ import json
 import select
 import sys
 import _vis
+from package import source_files
 from adapter import Fault, Worker, decode, error, name, number
 
 
@@ -25,8 +26,13 @@ def snapshot(path):
     return read_file(path + "/extension.py", 1 << 20), trusted
 
 
+def gateway(path):
+    source, trusted = snapshot(path)
+    return source, trusted, path + "/src" if source_files(path) else None
+
+
 def pinned(path):
-    files = snapshot(path)
+    files = snapshot(path) + (None,)
 
     def load(directory):
         if directory != path:
@@ -73,13 +79,15 @@ async def main():
     reader, writer = open(incoming, "rb"), open(outgoing, "wb")
     poll = select.poll()
     poll.register(incoming, select.POLLIN)
+    # Never resolve guest dependencies from a user or system module tree.
+    sys.path[:] = [sys.path[0], ".frozen"]
     bindings = None
     if len(sys.argv) == 4 and sys.argv[2] == "--sdk" and sys.argv[3].startswith("/"):
         sys.path.insert(0, sys.argv[3])
         from blockether.vis import _extension_bindings as bindings
     elif len(sys.argv) != 2:
         raise ValueError("Expected DIRECTORY|--gateway [--sdk /absolute/sdk/src]")
-    worker = Worker(snapshot if sys.argv[1] == "--gateway" else pinned(sys.argv[1]), bindings)
+    worker = Worker(gateway if sys.argv[1] == "--gateway" else pinned(sys.argv[1]), bindings)
     while not worker.stopped:
         if worker.active and not poll.poll(0):
             await asyncio.sleep_ms(1)

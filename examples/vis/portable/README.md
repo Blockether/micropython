@@ -35,15 +35,28 @@ validation for two more packages that require host services:
 
 ```sh
 runtime=/path/to/vis-python-runtime
-python3 examples/vis/portable/test_native.py "$mp" "$greeter" "$runtime/sdk/src"
-"$mp" -X heapsize=32m examples/vis/test_sdk.py "$runtime/sdk/src" "$greeter" "$runtime/test/fixtures"
+sdk=/path/to/staged/extension/sdk  # includes blockether/vis/_data/schema
+python3 examples/vis/portable/test_native.py "$mp" "$greeter" "$sdk" "$runtime/test/fixtures"
+"$mp" -X heapsize=32m examples/vis/test_sdk.py "$sdk" "$greeter" "$runtime/test/fixtures"
 ```
 
 Stdin and stdout carry newline-delimited JSON. The worker duplicates them
 before loading the package. Extension stdin reads EOF; stdout goes to stderr.
-The worker reads only `vis-extension.json` (128 KiB) and `extension.py`
-(1 MiB) from the snapshot. It compares the full declaration before executing
-code. Prepared data must be empty. Invalid frame IDs or oversized input close
+Pinned mode reads only `vis-extension.json` (128 KiB) and `extension.py`
+(1 MiB). Gateway snapshots may also include flat `src/*.py` modules. To
+include them, use exactly this `pyproject.toml`:
+
+```toml
+[tool.vis]
+source_paths = ["src"]
+```
+
+Other project metadata, wheels, lock files and compiled modules in `src`
+are rejected. Package inspection still requires an explicit `micropython`
+implementation. Use `-` instead of the SDK path above to test the default
+worker against the same fixtures, including `sdk-greeter`.
+
+The worker compares the full declaration before executing code. Prepared data must be empty. Invalid frame IDs or oversized input close
 the connection. The frame limit is at most 20 MiB, subject to available heap.
 
 ## WebAssembly
@@ -61,10 +74,13 @@ Use an isolated Web Worker and terminate it to interrupt a running call.
 ## Scope
 
 Send `hello`, `bind`, `call` and `stop` as in `test.mjs`. The worker advertises
-no optional capabilities. It supports flat `ext = Extension()` tools
-with `@ext.tool` or `@ext.tool(name="quantity")`. Handlers can be synchronous
-or async. Required parameters and results accept `string`, `integer` and
-`boolean` without coercion. Registration must match the declared tool names
+no optional capabilities. Use `ext = Extension()` with `@ext.tool`,
+`@ext.tool(name="quantity")` or `ext.expose(obj, name="group")` for public
+instance methods. Handlers can be synchronous or async. Parameters accept
+`string`, `integer`, `boolean`, nullable scalars and arrays. The host resolves
+aliases; omitted optional arguments use the handler defaults. Results must be
+non-null scalars or closed records of required non-null scalars, returned as
+dicts or dataclasses. Registration must match the declared tool names
 exactly. Declare `python`, `micropython` or both, each pointing to
 `extension.py`. Neither mode provides discovery, sharing, dependency
 installation, host services or callbacks.

@@ -4,12 +4,13 @@ import copy
 import json
 from pathlib import Path
 import select
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 
-ENGINE = EXAMPLE = SDK = None
+ENGINE = EXAMPLE = SDK = FIXTURES = None
 WORKER = Path(__file__).with_name("native.py").resolve()
 HELLO = dict(op="hello", protocol_version=1, role="extension", limits={"frame_bytes": 8192})
 CALL = dict(op="call", call="one", kind="tool", target="greet", arguments={"name": "Ada"}, context={})
@@ -180,6 +181,56 @@ async def check(count, enabled):
         self.assertNotEqual(self.proc.wait(3), 0)
         self.assertEqual(self.proc.stdout.read(), b"")
 
+    def test_unsupported_dependencies(self):
+        (self.path / "requirements.lock").write_text("native-wheel==1")
+        self.start()
+        self.assertEqual(self.request(self.bind)["error"]["code"], "unsupported")
+        self.assertEqual(self.request(CALL)["error"]["code"], "unsupported")
+
+    def test_discovery_not_advertised(self):
+        self.start()
+        discover = dict(op="discover", package_dir=str(self.path), entry="extension.py")
+        self.assertEqual(self.request(discover)["error"]["code"], "unsupported")
+
+    def grouped_greeter(self, sdk):
+        if FIXTURES is None:
+            self.skipTest("Supply the runtime fixtures path.")
+        fixture = FIXTURES / "sdk-greeter"
+        shutil.copytree(fixture, self.path, dirs_exist_ok=True)
+        self.manifest = json.loads((fixture / "vis-extension.json").read_bytes())
+        self.bind["declaration"] = self.manifest
+        self.start((fixture / "extension.py").read_text(), sdk)
+        self.assertEqual(self.request(self.bind), {"value": {"bound": ["greetings.greet"]}})
+        call = dict(CALL, target="greetings.greet")
+        for extra, expected in [({}, "Hello, Ada!"), ({"prefix": None, "suffix": []}, "Ada"),
+                                ({"suffix": ["?", "!"]}, "Hello, Ada?!")]:
+            reply = self.request(dict(call, arguments=dict(name="Ada", **extra)))
+            self.assertEqual(reply, {"value": {"text": expected, "length": len(expected)}})
+        for args in [{}, {"name": "bad-result"}, {"name": "Ada", "suffix": "!"},
+                     {"name": "Ada", "prefix": False}, {"name": "Ada", "extra": 1}]:
+            self.assertEqual(self.request(dict(call, arguments=args))["error"]["code"],
+                             "extension-error")
+
+    def test_host_packages_fail_closed(self):
+        if FIXTURES is None:
+            self.skipTest("Supply the runtime fixtures path.")
+        for package in ("sdk-async", "sdk-services", "sdk-view"):
+            with self.subTest(package=package):
+                fixture = FIXTURES / package
+                self.manifest = json.loads((fixture / "vis-extension.json").read_bytes())
+                self.bind["declaration"] = self.manifest
+                self.start((fixture / "extension.py").read_text())
+                self.assertEqual(self.request(self.bind)["error"]["code"], "unsupported")
+                self.assertEqual(self.request(CALL)["error"]["code"], "unsupported")
+
+    def test_group_portable(self):
+        self.grouped_greeter(None)
+
+    def test_group_sdk(self):
+        if SDK is None:
+            self.skipTest("Supply the SDK source path.")
+        self.grouped_greeter(SDK)
+
     def test_sdk_greeter(self):
         if SDK is None:
             self.skipTest("Supply the SDK source path.")
@@ -207,6 +258,8 @@ async def check(count, enabled):
 
 if __name__ == "__main__":
     ENGINE, EXAMPLE = map(Path.resolve, map(Path, sys.argv[1:3]))
-    if len(sys.argv) == 4:
+    if len(sys.argv) == 5:
+        FIXTURES = Path(sys.argv[4]).resolve()
+    if len(sys.argv) >= 4 and sys.argv[3] != "-":
         SDK = Path(sys.argv[3]).resolve()
     unittest.main(argv=[sys.argv[0]])

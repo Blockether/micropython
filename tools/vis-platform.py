@@ -10,6 +10,7 @@ CASES = (
     "basics/display_unpack",
     "basics/fun_annotations_star",
     "basics/fun_posonly",
+    "basics/fun_posonly_vis",
     "basics/match_case",
     "basics/set_unpack",
     "basics/with_parens",

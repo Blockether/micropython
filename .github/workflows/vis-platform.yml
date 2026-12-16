@@ -25,10 +25,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libffi-dev pkg-config
-          make -C ports/unix submodules
-          make -C mpy-cross -j2
-          make -C ports/unix -j2 BUILD=build-vis-platform USER_C_MODULES="$PWD/examples/vis/peer"
-      - run: python tools/vis-platform.py ports/unix/build-vis-platform/micropython
+          MAKEFLAGS=-j2 sh build-package linux-x64 "$RUNNER_TEMP/package"
+      - run: python tools/vis-platform.py "$RUNNER_TEMP/package/micropython"
 
   windows:
     runs-on: windows-2022

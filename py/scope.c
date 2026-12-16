@@ -68,20 +68,6 @@ scope_t *scope_new(scope_kind_t kind, mp_parse_node_t pn, mp_uint_t emit_options
     return scope;
 }
 
-// Only keyword-addressable parameters need names in the call prelude.
-// Use the existing free-variable marker for all positional-only slots.
-qstr scope_arg_name(const scope_t *scope, int index) {
-    if (index >= scope->num_posonly_args) {
-        for (int j = 0; j < scope->id_info_len; ++j) {
-            const id_info_t *id = &scope->id_info[j];
-            if ((id->flags & ID_FLAG_IS_PARAM) && id->local_num == index) {
-                return id->qst;
-            }
-        }
-    }
-    return MP_QSTR__star_;
-}
-
 void scope_free(scope_t *scope) {
     m_del(id_info_t, scope->id_info, scope->id_info_alloc);
     m_del(scope_t, scope, 1);

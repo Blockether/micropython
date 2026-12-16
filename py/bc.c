@@ -211,7 +211,7 @@ static void mp_setup_code_state_helper(mp_code_state_t *code_state, size_t n_arg
                 #if MICROPY_EMIT_BYTECODE_USES_QSTR_TABLE
                 arg_qstr = self->context->constants.qstr_table[arg_qstr];
                 #endif
-                if (arg_qstr != MP_QSTR__star_ && wanted_arg_name == MP_OBJ_NEW_QSTR(arg_qstr)) {
+                if (wanted_arg_name == MP_OBJ_NEW_QSTR(arg_qstr)) {
                     if (code_state_state[n_state - 1 - j] != MP_OBJ_NULL) {
                     error_multiple:
                         mp_raise_msg_varg(&mp_type_TypeError,
@@ -244,8 +244,9 @@ static void mp_setup_code_state_helper(mp_code_state_t *code_state, size_t n_arg
 
         // fill in defaults for positional args
         mp_obj_t *d = &code_state_state[n_state - n_pos_args];
-        mp_obj_t *s = &self->extra_args[n_def_pos_args - 1];
-        for (size_t i = n_def_pos_args; i > 0; i--, d++, s--) {
+        mp_obj_t *s = &self->extra_args[n_def_pos_args];
+        for (size_t i = n_def_pos_args; i > 0; i--, d++) {
+            --s;
             if (*d == MP_OBJ_NULL) {
                 *d = *s;
             }

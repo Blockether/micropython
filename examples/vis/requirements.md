@@ -13,7 +13,7 @@ node tools/vis-check.mjs ports/unix/build-standard/micropython ports/webassembly
 
 Against `vis-python-runtime` commit `b4f2ea313c35c9224547609d5ff3f7909ed9df8b`, both ports compiled
 all 131 sources in `resources/vis-python`, `package/session` and `sdk/src`. Both import `blockether.vis`.
-The native SDK probe reaches `_contracts.py` but lacks `functools.cache`. The `ast` module parses
+The native SDK probe reaches `_contracts.py` but lacks `Path.with_name`. The `ast` module parses
 annotations, not arbitrary modules. The [extension worker](portable/README.md) runs the original
 `vis-greeter` through a separate decorator, not the SDK.
 
@@ -28,14 +28,12 @@ dictionary entries retain MicroPython's value-before-key evaluation order.
 
 ## Test fallback with Vis
 
-Use trusted test blocks only. The package is not bundled. On macOS arm64 or Linux x64/arm64,
+Use trusted test blocks only. On macOS arm64 or Linux x64/arm64,
 run from the Vis root with the build tools installed. Use a fresh home:
 
 ```sh
 trial=$(mktemp -d)
-cp contract/engine/runtimes.lock "$trial/lock"
-echo "https://github.com/Blockether/micropython 4493e9dd33d0ba11adb091b5f31e2a8db1d36b84" >> "$trial/lock"
-bin/stage-runtime-packages --lock "$trial/lock" --repository vis-python-runtime \
+bin/stage-runtime-packages --repository vis-python-runtime \
   --repository micropython "$trial/home"
 ```
 

@@ -705,15 +705,16 @@ static void compile_funcdef_lambdef_param(compiler_t *comp, mp_parse_node_t pn) 
     int pn_kind;
     if (MP_PARSE_NODE_IS_ID(pn)) {
         pn_kind = -1;
+    } else if (MP_PARSE_NODE_IS_TOKEN(pn)) {
+        // positional-only "/" marker
+        assert(MP_PARSE_NODE_IS_TOKEN_KIND(pn, MP_TOKEN_OP_SLASH));
+        return;
     } else {
         assert(MP_PARSE_NODE_IS_STRUCT(pn));
         pn_kind = MP_PARSE_NODE_STRUCT_KIND((mp_parse_node_struct_t *)pn);
     }
 
-    if (pn_kind == PN_param_slash) {
-        // The separator does not interrupt the sequence of defaults.
-        return;
-    } else if (pn_kind == PN_typedargslist_star || pn_kind == PN_varargslist_star) {
+    if (pn_kind == PN_typedargslist_star || pn_kind == PN_varargslist_star) {
         comp->have_star = true;
         /* don't need to distinguish bare from named star
         mp_parse_node_struct_t *pns = (mp_parse_node_struct_t*)pn;
@@ -3200,16 +3201,6 @@ static void compile_scope_func_lambda_param(compiler_t *comp, mp_parse_node_t pn
         return;
     }
 
-    if (MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_param_slash)) {
-        scope_t *scope = comp->scope_cur;
-        if (scope->num_pos_args == 0 || scope->num_posonly_args != 0 || comp->have_star) {
-            compile_syntax_error(comp, pn, MP_ERROR_TEXT("invalid syntax"));
-            return;
-        }
-        scope->num_posonly_args = scope->num_pos_args;
-        return;
-    }
-
     qstr param_name = MP_QSTRnull;
     uint param_flag = ID_FLAG_IS_PARAM;
     mp_parse_node_struct_t *pns = NULL;
@@ -3221,6 +3212,15 @@ static void compile_scope_func_lambda_param(compiler_t *comp, mp_parse_node_t pn
         } else {
             // comes before a star, so counts as a positional parameter
             comp->scope_cur->num_pos_args += 1;
+        }
+    } else if (MP_PARSE_NODE_IS_TOKEN(pn)) {
+        // positional-only "/" marker
+        assert(MP_PARSE_NODE_IS_TOKEN_KIND(pn, MP_TOKEN_OP_SLASH));
+        if (comp->have_star || comp->scope_cur->num_pos_args == 0 || comp->scope_cur->num_pos_only_args != 0) {
+            // slash must be before any star, after at least one positional arg, and only once
+            compile_syntax_error(comp, pn, MP_ERROR_TEXT("invalid syntax"));
+        } else {
+            comp->scope_cur->num_pos_only_args = comp->scope_cur->num_pos_args;
         }
     } else {
         assert(MP_PARSE_NODE_IS_STRUCT(pn));
@@ -3809,7 +3809,7 @@ static void scope_compute_things(scope_t *scope) {
                     id->local_num += num_free;
                 }
             }
-            scope->num_posonly_args += num_free;
+            scope->num_pos_only_args += num_free; // free vars come before the params, and are also positional-only
             scope->num_pos_args += num_free; // free vars are counted as params for passing them into the function
             scope->num_locals += num_free;
         }

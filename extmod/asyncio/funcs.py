@@ -32,7 +32,7 @@ async def to_thread(func, *args, **kwargs):
     return result
 
 
-async def _run(waiter, aw):
+async def _run(waiter, aw, /):
     try:
         result = await aw
         status = True
@@ -49,7 +49,7 @@ async def _run(waiter, aw):
             waiter.data = core.CancelledError(status, result)
 
 
-async def wait_for(aw, timeout, sleep=core.sleep):
+async def wait_for(aw, /, timeout, sleep=core.sleep):
     aw = core._promote_to_task(aw)
     if timeout is None:
         return await aw
@@ -73,25 +73,32 @@ async def wait_for(aw, timeout, sleep=core.sleep):
             # aw raised an exception, propagate it out to the caller.
             raise status
 
+    if aw.done():
+        er = aw.data
+        await runner_task
+        if isinstance(er, StopIteration):
+            return er.value
+        raise er
+
     # The sleep finished before aw, so cancel aw and raise TimeoutError.
     runner_task.cancel()
     await runner_task
     raise core.TimeoutError
 
 
-def wait_for_ms(aw, timeout):
+def wait_for_ms(aw, /, timeout):
     return wait_for(aw, timeout, core.sleep_ms)
 
 
 class _Remove:
     @staticmethod
-    def remove(t):
+    def remove(t, /):
         pass
 
 
 # async
 def gather(*aws, return_exceptions=False):
-    def done(t, er):
+    def done(t, er, /):
         # Sub-task "t" has finished, with exception "er".
         nonlocal state
         if gather_task.data is not _Remove:

@@ -143,23 +143,46 @@ void mp_str_print_json(const mp_print_t *print, const byte *str_data, size_t str
     // for JSON spec, see http://www.ietf.org/rfc/rfc4627.txt
     // if we are given a valid utf8-encoded string, we will print it in a JSON-conforming way
     mp_print_str(print, "\"");
-    for (const byte *s = str_data, *top = str_data + str_len; s < top; s++) {
+    const byte *s = str_data;
+    const byte *top = str_data + str_len;
+    #if MICROPY_PY_JSON_SEPARATORS
+    bool ensure_ascii = MP_PRINT_GET_EXT(print)->ensure_ascii;
+    #else
+    bool ensure_ascii = false;
+    #endif
+    #if MICROPY_OPT_JSON_PRINTING
+    const byte *run = str_data; // start of the bytes not yet printed
+    #endif
+    for (; s < top; s++) {
+        #if MICROPY_OPT_JSON_PRINTING
+        if (*s >= 32 && (!ensure_ascii || *s < 0x7f) && *s != '"' && *s != '\\') {
+            // this will handle normal and utf-8 encoded chars: printed as a run
+            continue;
+        }
+        if (s > run) {
+            print->print_strn(print->data, (const char *)run, s - run);
+        }
+        run = s + 1;
+        #endif
         if (*s == '"' || *s == '\\') {
             mp_printf(print, "\\%c", *s);
-        #if MICROPY_PY_JSON_SEPARATORS
-        } else if (*s >= 0x7f && MP_PRINT_GET_EXT(print)->ensure_ascii) {
+        } else if (*s >= 0x7f && ensure_ascii) {
             unichar ch = utf8_get_char(s);
             s = utf8_next_char(s) - 1;
+            #if MICROPY_OPT_JSON_PRINTING
+            run = s + 1;
+            #endif
             if (ch >= 0x10000) {
                 ch -= 0x10000;
                 mp_printf(print, "\\u%04x", 0xd800 + (ch >> 10));
                 ch = 0xdc00 + (ch & 0x3ff);
             }
             mp_printf(print, "\\u%04x", ch);
-        #endif
+        #if !MICROPY_OPT_JSON_PRINTING
         } else if (*s >= 32) {
             // this will handle normal and utf-8 encoded chars
             mp_printf(print, "%c", *s);
+        #endif
         } else if (*s == '\n') {
             mp_print_str(print, "\\n");
         } else if (*s == '\r') {
@@ -171,6 +194,11 @@ void mp_str_print_json(const mp_print_t *print, const byte *str_data, size_t str
             mp_printf(print, "\\u%04x", *s);
         }
     }
+    #if MICROPY_OPT_JSON_PRINTING
+    if (s > run) {
+        print->print_strn(print->data, (const char *)run, s - run);
+    }
+    #endif
     mp_print_str(print, "\"");
 }
 #endif
@@ -369,7 +397,8 @@ static mp_obj_t bytes_make_new(const mp_obj_type_t *type_in, size_t n_args, size
         return args[0];
     }
 
-    if (mp_obj_is_str(args[0])) {
+    mp_obj_t str_in = mp_obj_cast_to_native_base(args[0], MP_OBJ_FROM_PTR(&mp_type_str));
+    if (str_in != MP_OBJ_NULL) {
         if (n_args < 2 || n_args > 3) {
             #if MICROPY_ERROR_REPORTING <= MICROPY_ERROR_REPORTING_TERSE
             goto wrong_args;
@@ -378,8 +407,8 @@ static mp_obj_t bytes_make_new(const mp_obj_type_t *type_in, size_t n_args, size
             #endif
         }
 
-        GET_STR_DATA_LEN(args[0], str_data, str_len);
-        GET_STR_HASH(args[0], str_hash);
+        GET_STR_DATA_LEN(str_in, str_data, str_len);
+        GET_STR_HASH(str_in, str_hash);
         if (str_hash == 0) {
             str_hash = qstr_compute_hash(str_data, str_len);
         }
@@ -973,12 +1002,14 @@ static mp_obj_t str_startendswith(size_t n_args, const mp_obj_t *args, bool ends
     if (mp_obj_is_type(args[1], &mp_type_tuple)) {
         mp_obj_tuple_get(args[1], &n_prefixes, &prefixes);
     }
-    size_t prefix_len;
     for (size_t i = 0; i < n_prefixes; i++) {
+        size_t prefix_len;
         const char *prefix = mp_obj_str_get_data(prefixes[i], &prefix_len);
-        const byte *s = str + (ends_with ? str_len - prefix_len : 0);
-        if (prefix_len <= str_len && memcmp(s, prefix, prefix_len) == 0) {
-            return mp_const_true;
+        if (prefix_len <= str_len) {
+            const byte *s = str + (ends_with ? str_len - prefix_len : 0);
+            if (memcmp(s, prefix, prefix_len) == 0) {
+                return mp_const_true;
+            }
         }
     }
     return mp_const_false;
@@ -1970,7 +2001,7 @@ static mp_obj_t str_count(size_t n_args, const mp_obj_t *args) {
     }
 
     // if needle_len is zero then we count each gap between characters as an occurrence
-    if (needle_len == 0) {
+    if (needle_len == 0 && end >= start) {
         return MP_OBJ_NEW_SMALL_INT(utf8_charlen(start, end - start) + 1);
     }
 
@@ -2389,7 +2420,7 @@ mp_obj_t mp_obj_new_str_copy(const mp_obj_type_t *type, const byte *data, size_t
     o->len = len;
     if (data) {
         o->hash = qstr_compute_hash(data, len);
-        byte *p = m_new(byte, len + 1);
+        byte *p = m_new_with_no_gc_pointers(byte, len + 1);
         o->data = p;
         memcpy(p, data, len * sizeof(byte));
         p[len] = '\0'; // for now we add null for compatibility with C ASCIIZ strings

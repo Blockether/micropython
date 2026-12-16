@@ -1,4 +1,4 @@
-"""One reviewed package, no host services. The host must isolate the VM."""
+"""One reviewed package, optional SDK services. The host must isolate the VM."""
 
 import json
 import sys
@@ -37,7 +37,7 @@ def same(a, b):
     return a == b
 
 
-def check_declaration(declaration):
+def check_declaration(declaration, backend=None):
     if (
         not isinstance(declaration, dict)
         or declaration.get("implementations") not in (
@@ -47,10 +47,13 @@ def check_declaration(declaration):
         )
     ):
         raise Fault("unsupported", "Expected a Python tools package.")
-    return check_tools(declaration)
+    if backend is not None:
+        backend.check_declaration(declaration)
+    return check_tools(declaration, backend is not None)
 
 
-def check_tools(declaration):
+def check_tools(declaration, services=False):
+    extra = ("settings", "permissions", "apps", "app_actions") if services else ()
     if (
         not same(declaration.get("contract_version"), 2)
         or not name(declaration.get("name"))
@@ -58,7 +61,7 @@ def check_tools(declaration):
         or not isinstance(declaration.get("tools"), list)
         or not isinstance(declaration.get("groups", []), list)
         or any(k not in ("contract_version", "name", "version", "description", "category",
-                         "alias", "tools", "groups", "implementations", "prompt") for k in declaration)
+                         "alias", "tools", "groups", "implementations", "prompt") + extra for k in declaration)
     ):
         raise Fault("unsupported", "Expected a Python tools package.")
     groups = {None: declaration["tools"]}
@@ -82,7 +85,7 @@ def check_tools(declaration):
                 target = namespace + "." + target
             if target in tools:
                 raise Fault("unsupported", "Duplicate tool.")
-            tools[target] = parameters(tool["parameters"]), result_type(tool.get("result"))
+            tools[target] = parameters(tool["parameters"]), result_type(tool.get("result"), services)
     if not 1 <= len(tools) <= 4096:
         raise Fault("unsupported", "Expected 1 to 4096 tools.")
     return tools
@@ -118,7 +121,9 @@ def parameters(rows):
     return params
 
 
-def result_type(schema):
+def result_type(schema, services=False):
+    if services and schema == {"type": "object"}:
+        return dict
     if isinstance(schema, dict):
         if len(schema) == 1 and schema.get("type") in tuple(SCALARS):
             return SCALARS[schema["type"]]
@@ -177,12 +182,16 @@ def ordered_parameters(rows):
     return [p for p in rows if p["required"]] + [p for p in rows if not p["required"]]
 
 
-def bind(source, declaration, bindings, source_dir):
+def bind(source, declaration, bindings, source_dir, backend=None):
     from blockether.vis import Extension
 
-    tools = check_declaration(declaration)
+    tools = check_declaration(declaration, backend)
+    views = None
+    if "apps" in declaration or "app_actions" in declaration:
+        from views import Digest, Views, require_sync
+        views = Views(declaration, tools, backend)
     if source_dir is not None:
-        sys.path.append(source_dir)
+        sys.path.extend(source_dir)
     scope = {"__name__": "__vis_extension__"}
     if bindings is not None:
         # The SDK looks up the Python entry. Only project the exact entry
@@ -198,6 +207,11 @@ def bind(source, declaration, bindings, source_dir):
                     row.pop("aliases", None)
         order = bindings._ordered_parameters
         token = None
+        if views is not None:
+            digest = bindings.sha256
+            sync = bindings._require_sync
+            bindings.sha256 = Digest
+            bindings._require_sync = require_sync
         try:
             bindings._ordered_parameters = ordered_parameters
             package = bindings.PackageBindings(declaration)
@@ -213,10 +227,16 @@ def bind(source, declaration, bindings, source_dir):
             package.finish(ext._methods)
         finally:
             bindings._ordered_parameters = order
+            if views is not None:
+                bindings.sha256 = digest
+                bindings._require_sync = sync
             if token is not None:
                 bindings.current.reset(token)
         if set(package.tool_targets()) != set(tools):
             raise Fault("missing-tool", "Register exactly the declared tools on ext.")
+        if views is not None:
+            views.bind(package)
+            backend.views = views
         return tools, package.invoke_tool
 
     exec(source, scope)
@@ -260,6 +280,8 @@ def error(code, message):
 class Worker:
     def __init__(self, load, bindings=None):
         self.bindings = bindings
+        self.backend = None
+        self.views = None
         self.load = load
         self.ready = False
         self.tools = None
@@ -300,8 +322,13 @@ class Worker:
                 raise Fault("invalid-declaration", "Declaration differs from the reviewed package.")
             # Never reuse a VM after guest imports, even if registration fails.
             self.load = None
-            self.tools, self.invoke = bind(source, trusted, self.bindings, source_dir)
-            return {"bound": sorted(self.tools)}
+            backend = self.backend if self.bindings is not None else None
+            self.tools, self.invoke = bind(source, trusted, self.bindings, source_dir, backend)
+            self.views = getattr(backend, "views", None)
+            targets = list(self.tools)
+            if self.views is not None:
+                targets.extend(self.views.targets)
+            return {"bound": sorted(targets)}
         if self.tools is not None and op in ("call", "cancel"):
             call = request["call"]
             if not (name(call) or number(call)):
@@ -312,7 +339,8 @@ class Worker:
                     task.cancel()
                 return None
             target = request["target"]
-            if request["kind"] != "tool" or not name(target) or target not in self.tools:
+            callback = request["kind"] == "callback" and self.views is not None
+            if not name(target) or not (callback or request["kind"] == "tool" and target in self.tools):
                 raise Fault("unknown-target", "Select a bound tool.")
             context = request["context"]
             if (not isinstance(context, dict)
@@ -323,8 +351,12 @@ class Worker:
                 session = context["session"]
                 if not isinstance(session, dict) or len(session) != 1 or not name(session.get("id")):
                     raise Fault("invalid-call", "Expected a session id.")
-            parameters, expected = self.tools[target]
             args = request["arguments"]
+            if self.views is not None:
+                self.views.check_session(context)
+                if callback:
+                    return self.views.dispatch(target, args, context["session"]["id"])
+            parameters, expected = self.tools[target]
             if (not isinstance(args, dict) or any(k not in parameters for k in args)
                     or any((type(args[k]) not in kinds if k in args else required)
                            for k, (kinds, required) in parameters.items())):

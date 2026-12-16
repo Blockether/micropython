@@ -39,6 +39,9 @@
 #include <signal.h>
 #include <sched.h>
 #include <semaphore.h>
+#if defined(__APPLE__)
+#include <unistd.h>
+#endif
 
 #include "shared/runtime/gchelper.h"
 
@@ -78,7 +81,6 @@ static mp_thread_t *thread;
 // this is used to synchronise the signal handler of the thread
 // it's needed because we can't use any pthread calls in a signal handler
 #if defined(__APPLE__)
-static char thread_signal_done_name[25];
 static sem_t *thread_signal_done_p;
 #else
 static sem_t thread_signal_done;
@@ -142,8 +144,18 @@ void mp_thread_init(void) {
     thread->next = NULL;
 
     #if defined(__APPLE__)
-    snprintf(thread_signal_done_name, sizeof(thread_signal_done_name), "micropython_sem_%ld", (long)thread->id);
-    thread_signal_done_p = sem_open(thread_signal_done_name, O_CREAT | O_EXCL, 0666, 0);
+    // pthread IDs repeat across processes. Unlink the private semaphore
+    // immediately so it also disappears if the process is killed.
+    char name[32];
+    do {
+        snprintf(name, sizeof(name), "/mp_gc_%d_%08x", getpid(), arc4random());
+        thread_signal_done_p = sem_open(name, O_CREAT | O_EXCL, 0600, 0);
+    } while (thread_signal_done_p == SEM_FAILED && errno == EEXIST);
+    if (thread_signal_done_p == SEM_FAILED) {
+        perror("sem_open");
+        exit(1);
+    }
+    sem_unlink(name);
     #else
     sem_init(&thread_signal_done, 0, 0);
     #endif
@@ -179,7 +191,6 @@ void mp_thread_deinit(void) {
     mp_thread_unix_end_atomic_section();
     #if defined(__APPLE__)
     sem_close(thread_signal_done_p);
-    sem_unlink(thread_signal_done_name);
     #endif
     assert(thread->id == pthread_self());
     free(thread);

@@ -24,7 +24,7 @@ if __name__ == "__main__":
     probe = Path(__file__).with_name("test_threads.py")
     result = subprocess.run([sys.argv[1], probe], capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "native threads unavailable\n", result.stdout
+    assert result.stdout == "native threads ok\n", result.stdout
 
     data = bytes(range(256))
     result = subprocess.run([sys.argv[1], "-c", PROBE], input=data, capture_output=True, timeout=10)

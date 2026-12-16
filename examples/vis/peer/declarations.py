@@ -4,6 +4,11 @@ import json
 import math
 import re
 
+try:
+    from uweakref import ref
+except ImportError:
+    from weakref import ref
+
 TRACKED = 512
 _MODULES = {"math": math, "json": json, "re": re}
 _MATH = {name: getattr(math, name) for name in dir(math) if not name.startswith("_")}
@@ -185,9 +190,25 @@ def parse(source, scope, imports):
     return name, value
 
 
+def entry(segment, value):
+    # A function can keep all constants from its block alive after deletion.
+    # Keep identity for aliases without owning the function or its code.
+    if segment.startswith("def"):
+        value = ref(value)
+    return segment, value
+
+
 def capture(scope, injected, tracked):
-    current = {name: held for name, (_, held) in tracked.items()
-               if name not in injected and name in scope and scope[name] is held}
+    current = {}
+    for name, (segment, held) in tracked.items():
+        if name in injected or name not in scope:
+            continue
+        if segment.startswith("def"):
+            held = held()
+            if held is None:
+                continue
+        if scope[name] is held:
+            current[name] = held
     for name in current:
         segment = tracked[name][0]
         if segment.startswith("def"):
@@ -235,7 +256,7 @@ def assignment(segment, pending):
 
 def record(source, scope, tracked):
     """Keep top-level declarations among simple assignments, never the assignments."""
-    if len(source) > 65536:
+    if len(source) > 65536 or ("def" not in source and "import" not in source):
         return
     segments = []
     for line in code_lines(source):
@@ -267,6 +288,6 @@ def record(source, scope, tracked):
             continue
         pending[name] = (segment, value)
     for name in pending:
-        tracked[name] = pending[name]
+        tracked[name] = entry(*pending[name])
         if len(tracked) > TRACKED:
             tracked.pop(next(iter(tracked)))

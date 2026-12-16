@@ -6,7 +6,7 @@ import os
 import select
 import sys
 import _vis
-from package import source_files
+from package import source_dirs, source_files
 from adapter import FIELDS, Fault, Worker, check_tools, decode, error, name, number, register, same
 
 
@@ -33,7 +33,7 @@ def snapshot(path):
 
 def gateway(path):
     source, trusted = snapshot(path)
-    return source, trusted, path + "/src" if source_files(path) else None
+    return source, trusted, source_dirs(path)
 
 
 class GatewayWorker(Worker):
@@ -51,11 +51,10 @@ class GatewayWorker(Worker):
             raise Fault("invalid-entry", "Use a regular snapshot entry.")
         if origin != root:
             source_files(root, loose=True)
-        modules = source_files(origin, loose=True)
+        modules = source_dirs(origin, loose=True)
         source = read_file(root + "/" + entry, 1 << 20)
         self.load = None
-        if modules:
-            sys.path.append(origin + "/src")
+        sys.path.extend(modules)
         scope = {"__name__": "__vis_extension__", "__file__": origin + "/" + entry}
         exec(source, scope)
         metadata = getattr(scope.get("ext"), "declaration", None)
@@ -143,10 +142,64 @@ def send(writer, line):
         raise OSError("Short control write")
 
 
+class Exchange:
+    """The synchronous SDK owns the pipes until its matching reply arrives."""
+
+    def __init__(self, reader, writer, worker):
+        self.reader = reader
+        self.writer = writer
+        self.worker = worker
+        self.seq = 0
+
+    def __call__(self, call, service, payload):
+        worker = self.worker
+        self.seq += 1
+        line = json.dumps(dict(id=self.seq, op="host_call", call=call, service=service, payload=payload))
+        if len(line.encode()) > worker.maximum:
+            raise Fault("frame-limit", "Host call exceeds the frame limit.")
+        send(self.writer, line)
+        while True:
+            frame = receive(self.reader, worker.maximum)
+            if frame is None:
+                worker.stopped = True
+                raise EOFError("Host closed the connection.")
+            ident = frame["id"]
+            if "op" not in frame:
+                # A cancelled service may finish while another call is waiting.
+                if ident < self.seq:
+                    continue
+                if ident != self.seq or len(frame) != 2:
+                    break
+                if "value" in frame:
+                    return frame["value"]
+                failure = frame.get("error")
+                if (isinstance(failure, dict) and name(failure.get("code"))
+                        and isinstance(failure.get("message"), str)):
+                    raise Fault(failure["code"], failure["message"])
+                break
+            target = frame.get("call")
+            if frame["op"] == "cancel" and len(frame) == 3 and (name(target) or number(target)):
+                send(self.writer, worker.encode(ident, {"value": None}))
+                if target == call:
+                    raise asyncio.CancelledError
+                if target in worker.active:
+                    worker.active[target].cancel()
+            elif frame["op"] == "stop" and len(frame) == 2:
+                worker.stopped = True
+                send(self.writer, worker.encode(ident, {"value": None}))
+                raise asyncio.CancelledError
+            else:
+                send(self.writer, worker.encode(ident, error("busy", "Waiting for a host reply.")))
+        raise Fault("protocol-mismatch", "Expected the matching host service reply.")
+
+
 async def invoke(worker, writer, request):
     try:
         try:
-            reply = await worker.respond(request)
+            if worker.bindings is None:
+                reply = await worker.respond(request)
+            else:
+                reply = await worker.backend.respond(worker, request)
         except asyncio.CancelledError:
             reply = worker.encode(request["id"], error("cancelled", "Tool call cancelled."))
         send(writer, reply)
@@ -171,6 +224,10 @@ async def main():
         worker = GatewayWorker(gateway)
     else:
         worker = Worker(gateway if sys.argv[1] == "--gateway" else pinned(sys.argv[1]), bindings)
+    if bindings is not None:
+        from services import Backend
+        exchange = Exchange(reader, writer, worker)
+        worker.backend = Backend(exchange)
     while not worker.stopped:
         if worker.active and not poll.poll(0):
             await asyncio.sleep_ms(1)
@@ -178,6 +235,9 @@ async def main():
         request = receive(reader, worker.maximum)
         if request is None:
             return
+        # No service is waiting here. Never answer a late host reply.
+        if bindings is not None and "op" not in request and request["id"] <= exchange.seq:
+            continue
         call = request.get("call")
         if (worker.tools is not None and request.get("op") == "call"
                 and (name(call) or number(call))):

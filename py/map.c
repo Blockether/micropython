@@ -30,6 +30,7 @@
 #include <assert.h>
 
 #include "py/mpconfig.h"
+#include "py/gc.h"
 #include "py/misc.h"
 #include "py/runtime.h"
 
@@ -154,6 +155,30 @@ void mp_map_init_dict(mp_map_t *map, size_t n) {
     }
 }
 
+#if MICROPY_ENABLE_GC
+// Stage a smaller index in unused entry slots. Keep the old index intact
+// until the GC releases the tail in place.
+static void dict_shrink(mp_map_t *map) {
+    mp_map_t smaller = *map;
+    smaller.alloc = get_hash_alloc_greater_or_equal_to(MAX(12, 2 * map->used));
+    size_t size = mp_map_table_size(&smaller);
+    if (size > map->alloc * sizeof(*map->table)) {
+        return;
+    }
+    dict_index_t *index = dict_index(map);
+    dict_index_t *staged = dict_index(&smaller);
+    memset(staged, 0, smaller.alloc * sizeof(*staged));
+    for (size_t i = 0; i < map->used; ++i) {
+        dict_link(&smaller, i, index[i].hash);
+    }
+    if (m_renew_maybe(byte, map->table, mp_map_table_size(map), size, false)) {
+        map->alloc = smaller.alloc;
+    } else {
+        memset(staged, 0, smaller.alloc * sizeof(*staged));
+    }
+}
+#endif
+
 // Keep the removed value just beyond the end, as for linear ordered maps.
 mp_map_elem_t *mp_map_dict_remove(mp_map_t *map, size_t pos) {
     assert(map->is_indexed && !map->is_fixed && pos < map->used);
@@ -165,8 +190,16 @@ mp_map_elem_t *mp_map_dict_remove(mp_map_t *map, size_t pos) {
     if (!dict_linear(map)) {
         dict_index_t *index = dict_index(map);
         if (pos == last) {
-            // The latest entry always heads its chain. popitem() stays O(1).
+            // The latest entry always heads its chain.
             index[index[pos].hash % map->alloc].head = index[pos].next;
+        } else if (last - pos <= last / 2) {
+            // Unlink newest first, then relink only the shifted suffix.
+            for (size_t i = last + 1; i > pos; --i) {
+                index[index[i - 1].hash % map->alloc].head = index[i - 1].next;
+            }
+            for (size_t i = pos; i < last; ++i) {
+                dict_link(map, i, index[i + 1].hash);
+            }
         } else {
             for (size_t i = 0; i < map->alloc; ++i) {
                 index[i].head = 0;
@@ -175,6 +208,12 @@ mp_map_elem_t *mp_map_dict_remove(mp_map_t *map, size_t pos) {
                 dict_link(map, i, index[i + (i >= pos)].hash);
             }
         }
+        #if MICROPY_ENABLE_GC
+        // Leave small tables alone and keep room to grow after a burst.
+        if (map->alloc >= 47 && last <= map->alloc / 8 && !gc_is_locked()) {
+            dict_shrink(map);
+        }
+        #endif
     }
     map->table[last].key = MP_OBJ_NULL;
     map->table[last].value = value;
@@ -202,10 +241,12 @@ restart:
                     continue;
                 }
                 size_t used = map->used;
+                size_t alloc = map->alloc;
                 mp_obj_t head_key = map->table[head - 1].key;
                 bool equal = mp_obj_equal(existing, key);
                 // __eq__ can even replace the head in place with a pop and insert.
-                if (map->used != used || map->table != table || map->table[i].key != existing
+                if (map->used != used || map->table != table || map->alloc != alloc
+                    || map->table[i].key != existing
                     || (index && index[bucket].head != head) || map->table[head - 1].key != head_key) {
                     goto restart;
                 }

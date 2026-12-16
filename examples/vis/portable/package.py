@@ -5,25 +5,31 @@ import sys
 from adapter import Fault, check_declaration
 
 
-def check_modules(path, depth=0):
+def check_modules(path, names, depth=0):
     if depth > 16:
         raise Fault("unsupported", "Use at most 16 nested packages.")
     initialized = False
     for item in os.ilistdir(path):
         filename, mode = item[:2]
         if mode == 0x4000 and filename.isidentifier():
-            check_modules(path + "/" + filename, depth + 1)
+            name = filename
+            check_modules(path + "/" + filename, set(), depth + 1)
         elif mode == 0x8000 and filename.endswith(".py") and filename[:-3].isidentifier():
+            name = filename[:-3]
             if filename == "__init__.py":
                 initialized = True
         else:
-            raise Fault("unsupported", "Use only Python modules and packages under src.")
+            raise Fault("unsupported", "Use only Python modules and packages in source directories.")
+        # Avoid platform-dependent package/module shadowing, including across source roots.
+        if name.lower() in names:
+            raise Fault("unsupported", "Use distinct module and package names.")
+        names.add(name.lower())
     if depth and not initialized:
         raise Fault("unsupported", "Include __init__.py in each package.")
 
 
 def source_files(root, loose=False):
-    # Accept only this small, dependency-free TOML subset. Never evaluate TOML as Python.
+    # Accept only literal local layouts. Never evaluate TOML as Python.
     if not isinstance(root, str) or not root.startswith("/"):
         raise Fault("invalid-entry", "Expected an absolute package directory.")
     files = {item[0]: item[1] for item in os.ilistdir(root)}
@@ -34,16 +40,28 @@ def source_files(root, loose=False):
         raise Fault("unsupported", "This worker cannot install dependencies.")
     if "pyproject.toml" not in files:
         return []
-    if files["pyproject.toml"] != 0x8000 or files.get("src") != 0x4000:
-        raise Fault("unsupported", "Use a regular project file and src directory.")
+    if files["pyproject.toml"] != 0x8000:
+        raise Fault("unsupported", "Use a regular project file.")
     with open(root + "/pyproject.toml", "rb") as file:
         data = file.read(4097)
-    if len(data) > 4096 or data.decode().replace("\r\n", "\n").strip() != (
-        '[tool.vis]\nsource_paths = ["src"]'
-    ):
-        raise Fault("unsupported", "Only a dependency-free tool.vis src directory is supported.")
-    check_modules(root + "/src")
-    return ["pyproject.toml", "src"]
+    layouts = {
+        '[tool.vis]\nsource_paths = ["src"]': ["src"],
+        '[tool.vis]\nsource_paths = ["vendor"]': ["vendor"],
+        '[tool.vis]\nsource_paths = ["src", "vendor"]': ["src", "vendor"],
+    }
+    paths = layouts.get(data.decode().replace("\r\n", "\n").strip())
+    if len(data) > 4096 or not paths:
+        raise Fault("unsupported", "Use only tool.vis source_paths with src, vendor or both.")
+    names = set()
+    for path in paths:
+        if files.get(path) != 0x4000:
+            raise Fault("unsupported", "Use regular source directories.")
+        check_modules(root + "/" + path, names)
+    return ["pyproject.toml"] + paths
+
+
+def source_dirs(root, loose=False):
+    return [root + "/" + path for path in source_files(root, loose)[1:]]
 
 
 def package(op, request):

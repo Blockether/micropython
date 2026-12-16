@@ -71,7 +71,7 @@ def main(exe):
     check(exe, "", "examples/vis/peer/test_declarations.py")
     if sys.platform == "win32":
         check(sys.executable, "", "ports/windows/test_vis_pipes.py", exe)
-        check(exe, "native threads unavailable\n", "ports/windows/test_threads.py")
+        check(exe, "native threads ok\n", "ports/windows/test_threads.py")
     else:
         check(sys.executable, "", "examples/vis/peer/test_drain.py", exe)
         check(sys.executable, "", "examples/vis/peer/test_task_lifetime.py", exe)

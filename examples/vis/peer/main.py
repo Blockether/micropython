@@ -43,14 +43,22 @@ class Pipes:
 
     def receive_idle(self):
         _vis.check_owner()
-        line = bytearray()
-        while len(line) < self.maximum:
-            part = self.reader.readline(min(4096, self.maximum - len(line)))
+        remaining = self.maximum
+        parts = None
+        while remaining > 0:
+            # readline reserves the whole limit, even for a short control frame.
+            part = self.reader.readline(min(256 if parts is None else 4096, remaining))
             if not part:
                 raise EOFError("Missing frame")
-            line.extend(part)
             if part.endswith(b"\n"):
-                return json.loads(line)
+                if parts is None:
+                    return json.loads(part)
+                parts.append(part)
+                return json.loads(b"".join(parts))
+            if parts is None:
+                parts = []
+            parts.append(part)
+            remaining -= len(part)
         raise ValueError("Frame too large")
 
     async def receive(self):
@@ -60,23 +68,37 @@ class Pipes:
 
     def send_bulk(self, ident, data):
         _vis.check_owner()
+        view = memoryview(data)
         for start in range(0, len(data), CHUNK):
-            part = data[start:start + CHUNK]
-            self.writer.write(b"\0" + struct.pack(">QI", ident, len(part)) + part)
-        self.writer.write(b"\0" + struct.pack(">QI", ident, 0))
+            part = view[start:start + CHUNK]
+            self.writer.write(struct.pack(">BQI", 0, ident, len(part)))
+            self.writer.write(part)
+        self.writer.write(struct.pack(">BQI", 0, ident, 0))
 
     def read_bulk(self, ident, size):
         _vis.check_owner()
-        data = bytearray()
+        offset = 0
         while True:
             if self.reader.read(1) != b"\0":
                 raise ValueError("Missing bulk header")
             target, length = struct.unpack(">QI", self.reader.read(12))
-            if target != ident or length > min(CHUNK, size - len(data)):
+            if target != ident or length > min(CHUNK, size - offset):
                 raise ValueError("Invalid chunk")
             if not length:
-                return bytes(data)
-            data.extend(self.reader.read(length))
+                if offset != size:
+                    raise ValueError("Incomplete blob")
+                return bytes(data) if size else b""
+            if length == size:
+                data = self.reader.read(length)
+                if len(data) != length:
+                    raise EOFError("Incomplete blob")
+            else:
+                if not offset:
+                    data = bytearray(size)
+                    view = memoryview(data)
+                if self.reader.readinto(view[offset:offset + length]) != length:
+                    raise EOFError("Incomplete blob")
+            offset += length
 
 
 async def main():

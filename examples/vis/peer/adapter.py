@@ -236,7 +236,7 @@ def restore_state(data, scope):
                 bound, value = declarations.parse(segment, scope, result)
                 if name != bound:
                     raise ValueError("Mismatched definition")
-                tracked[name] = (segment, value)
+                tracked[name] = declarations.entry(segment, value)
                 result[name] = value
             start = end + 1
             continue

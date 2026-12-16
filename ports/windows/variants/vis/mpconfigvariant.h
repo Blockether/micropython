@@ -6,12 +6,14 @@
 #define MICROPY_PY_WEAKREF (1)
 #define MICROPY_PYEXEC_ASYNCIO (1)
 
-// Windows has no mpthreadport or GC scan for other workers' stacks.
-#define MICROPY_PY_THREAD (0)
+#define MICROPY_PY_THREAD (1)
+#define MICROPY_PY_THREAD_GIL (1)
+// Use native stacks, not modthread's 128-slot experimental Python stack.
+#define MICROPY_ENABLE_PYSTACK (0)
+// Save all nonvolatile registers for the Windows calling convention.
+#define MICROPY_GCREGS_SETJMP (1)
 
 #if defined(__aarch64__)
-// Windows long is too small to save ARM64 pointers in the generic GC helper.
-#define MICROPY_GCREGS_SETJMP (1)
 // Use the portable half decoder: Clang diagnoses the implicit _Float16 promotion.
 #define MICROPY_FLOAT_USE_NATIVE_FLT16 (0)
 #endif

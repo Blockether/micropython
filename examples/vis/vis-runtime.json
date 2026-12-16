@@ -1,7 +1,7 @@
 {
   "descriptor_version": 3,
   "id": "micropython",
-  "version": "1.30.0-preview.2",
+  "version": "1.30.0-preview.3",
   "display_name": "MicroPython (experimental)",
   "language": "python",
   "roles": ["session", "extension"],
@@ -11,7 +11,7 @@
     "session": ["micropython", "-X", "heapsize=32m", "${runtime_dir}/main.py"]
   },
   "sandbox": {
-    "boot_read": ["micropython", "main.py", "adapter.py", "declarations.py", "portable", "session.py", "vis-runtime.json"],
+    "boot_read": ["micropython", "main.py", "portable", "vis-runtime.json"],
     "allocations": ["scratch"],
     "network": {"session": "none", "extension": "none", "prepare": "none"}
   },

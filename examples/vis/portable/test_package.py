@@ -44,4 +44,51 @@ with tempfile.TemporaryDirectory() as root:
         project.write_text(metadata)
         assert not ask("files", root=root)["ok"]
         assert not ask("prepare", snapshot=root)["ok"]
+
+with tempfile.TemporaryDirectory() as root:
+    project = Path(root) / "pyproject.toml"
+    vendor = Path(root) / "vendor"
+    dep = vendor / "local_dep"
+    dep.mkdir(parents=True)
+    (dep / "__init__.py").write_text('raise RuntimeError("never import during inspection")\n')
+    (dep / "helper.py").write_text("value = 42\n")
+    project.write_text('[tool.vis]\nsource_paths = ["vendor"]\n')
+    assert ask("files", root=root) == {"ok": True, "paths": ["extension.py", "pyproject.toml", "vendor"]}
+    src = Path(root) / "src"
+    src.mkdir()
+    project.write_text('[tool.vis]\nsource_paths = ["src", "vendor"]\n')
+    assert ask("inspect", root=root, declaration=declaration)["ok"]
+    assert ask("files", root=root)["paths"] == ["extension.py", "pyproject.toml", "src", "vendor"]
+    assert ask("prepare", snapshot=root) == {"ok": True, "artifacts": [], "prepared": {}}
+
+    (dep / "__init__.py").write_text("from .helper import value\n")
+    (src / "consumer.py").write_text("from local_dep import value\n")
+    probe = (
+        "import sys; sys.path[:] = [sys.argv[1], '.frozen']; "
+        "from package import source_dirs; sys.path.extend(source_dirs(sys.argv[2])); "
+        "import consumer; print(consumer.value)"
+    )
+    args = [*cmd[:-1], "-c", probe, str(Path(cmd[-1]).parent), root]
+    assert subprocess.check_output(args, timeout=10).strip() == b"42"
+
+    def rejected():
+        assert not ask("inspect", root=root, declaration=declaration)["ok"]
+        assert not ask("files", root=root)["ok"]
+        assert not ask("prepare", snapshot=root)["ok"]
+
+    for item in (src / "local_dep.py", vendor / "local_dep.py", dep / "native.so",
+                 dep / "bytecode.mpy", vendor / "binary.whl", Path(root) / "requirements.lock",
+                 Path(root) / "requirements.txt"):
+        item.write_text("https://example.invalid/dep.whl")
+        rejected()
+        item.unlink()
+    link = vendor / "outside.py"
+    link.symlink_to(project)
+    rejected()
+    link.unlink()
+    (dep / "__init__.py").unlink()
+    rejected()
+    (dep / "__init__.py").touch()
+    project.write_text('[tool.vis]\nsource_paths = ["src", "https://example.invalid"]\n')
+    rejected()
 print("package ok")

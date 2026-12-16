@@ -1,6 +1,7 @@
 """Build the Windows session package using native MinGW and MSYS2 make."""
 
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,7 +13,7 @@ def build(target, output):
     if sys.platform != "win32" or target not in machines:
         raise SystemExit("Expected Windows and a windows-x64 or windows-arm64 target")
     root = Path(__file__).resolve().parent
-    bash = Path("C:/msys64/usr/bin/bash.exe")
+    bash = Path(os.environ.get("MSYS2_ROOT", "C:/msys64")) / "usr/bin/bash.exe"
     subprocess.run([bash, "--noprofile", "--norc", "-ec", """
         flags=()
         if [[ $1 == windows-arm64 ]]; then
@@ -25,7 +26,7 @@ def build(target, output):
         fi
         git submodule update --init --checkout -- lib/micropython-lib
         make -C mpy-cross -j2 PYTHON=python "${flags[@]}"
-        make -C ports/windows -j2 PYTHON=python VARIANT=vis "${flags[@]}"
+        make -C ports/windows -j2 PYTHON=python VARIANT=vis FROZEN_MANIFEST=../../examples/vis/manifest.py "${flags[@]}"
     """, "build-package", target], cwd=root, check=True)
     exe = root / "ports/windows/build-vis/micropython.exe"
     # Windows on ARM can run x64 binaries under emulation. Check the PE machine.
@@ -53,8 +54,7 @@ def build(target, output):
         shutil.copyfile(files / "notices" / name, licenses / name)
     shutil.copyfile(root / "lib/micropython-lib/LICENSE", licenses / "micropython-lib.txt")
     shutil.copyfile(exe, output / "micropython.exe")
-    for path in ("session.py", "peer/adapter.py", "peer/declarations.py", "peer/main.py"):
-        shutil.copyfile(files / path, output / Path(path).name)
+    shutil.copyfile(files / "peer/main.py", output / "main.py")
     (output / "vis-runtime.json").write_text(json.dumps(descriptor, indent=2), encoding="utf-8")
 
 

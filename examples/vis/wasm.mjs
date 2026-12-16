@@ -115,3 +115,81 @@ export async function openWorkerSession(runtime, send, sendBulk, graceMs = 250) 
     await dispatch({ runtime: String(runtime) });
     return { post: (frame, bulk) => dispatch({ frame, bulk }), close };
 }
+
+// Opt in by supplying fresh hello/configure frames (handled privately). Await
+// post(eval) for the checkpoint acknowledgement, not just the eval reply. Save
+// session.checkpoint on the host; pass it here on explicit restart. Only use
+// trusted snapshots: the seal checks corruption, not provenance. Check omissions
+// and eval ID: a failed capture leaves the previous snapshot, and a killed block
+// loses its changes. Never replay calls or forward replies from an old worker.
+export async function openCheckpointedWorker(runtime, send, sendBulk, {
+    hello, configure, checkpoint, graceMs,
+}) {
+    if (hello.op !== "hello" || configure.op !== "configure") throw Error("Expected hello/configure");
+    let control, evaluating;
+    const worker = await openWorkerSession(runtime, frame => {
+        if (control && frame.id === control.id && !frame.op) {
+            control.reply = frame;
+            return;
+        }
+        if (evaluating && frame.id === evaluating.id && frame.value?.status) {
+            evaluating.reusable = frame.value.reusable;
+        }
+        send(frame);
+    }, (id, text) => {
+        if (control && id === control.id) control.text = text;
+        else sendBulk(id, text);
+    }, graceMs);
+
+    async function internal(frame, bulk) {
+        control = { id: frame.id };
+        try {
+            await worker.post(frame, bulk);
+            if (control.reply.error) throw Error(control.reply.error.message);
+            return { ...control.reply.value, text: control.text };
+        } finally {
+            control = undefined;
+        }
+    }
+
+    let codec, sink;
+    try {
+        const welcome = await internal(hello);
+        codec = welcome.codec;
+        sink = { max_bytes: welcome.limits.state_bytes ?? 1 << 20 };
+        await internal(configure);
+        if (checkpoint) {
+            const { codec, source, text } = checkpoint;
+            await internal({ id: 0, op: "restore", codec, source }, text);
+        }
+    } catch (error) {
+        worker.close();
+        throw error;
+    }
+
+    async function post(frame, bulk) {
+        if (evaluating && frame.op && frame.op !== "interrupt") throw Error("Session busy");
+        if (frame.op !== "eval") return worker.post(frame, bulk);
+        evaluating = { id: frame.id };
+        try {
+            await worker.post(frame, bulk);
+            if (evaluating.reusable === undefined) return; // Rejected before evaluation.
+            if (!evaluating.reusable) return { checkpointError: Error("Session not reusable") };
+            try {
+                const { text, omissions } = await internal({ id: 0, op: "capture", sink });
+                const bytes = new TextEncoder().encode(text);
+                const hash = await crypto.subtle.digest("SHA-256", bytes);
+                const sha256 = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+                const source = { bytes: bytes.length, sha256 };
+                checkpoint = { eval: evaluating.id, codec, source, text, omissions };
+                return { checkpoint };
+            } catch (checkpointError) {
+                if (checkpointError.stateLost) throw checkpointError;
+                return { checkpointError };
+            }
+        } finally {
+            evaluating = undefined;
+        }
+    }
+    return { post, close: worker.close, get checkpoint() { return checkpoint; } };
+}

@@ -67,6 +67,13 @@ stat_result = namedtuple(
     ),
 )
 
+_listdir = listdir
+
+
+def listdir(path="."):
+    return _listdir(fspath(path))
+
+
 _stat = stat
 
 

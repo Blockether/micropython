@@ -200,6 +200,9 @@ static void *thread_entry(void *args_in) {
 
     // signal that we are finished
     mp_thread_finish();
+    #ifdef MICROPY_THREAD_FINISHED
+    MICROPY_THREAD_FINISHED(NULL);
+    #endif
 
     MP_THREAD_GIL_EXIT();
 
@@ -255,7 +258,17 @@ static mp_obj_t mod_thread_start_new_thread(size_t n_args, const mp_obj_t *args)
     th_args->fun = args[0];
 
     // spawn the thread!
-    return mp_obj_new_int_from_uint(mp_thread_create(thread_entry, th_args, &th_args->stack_size));
+    #ifdef MICROPY_THREAD_STARTING
+    // Undo the reservation if the port raises before creating the thread.
+    nlr_jump_callback_node_t rollback;
+    MICROPY_THREAD_STARTING();
+    nlr_push_jump_callback(&rollback, MICROPY_THREAD_FINISHED);
+    #endif
+    mp_uint_t id = mp_thread_create(thread_entry, th_args, &th_args->stack_size);
+    #ifdef MICROPY_THREAD_STARTING
+    nlr_pop_jump_callback(false);
+    #endif
+    return mp_obj_new_int_from_uint(id);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_thread_start_new_thread_obj, 2, 3, mod_thread_start_new_thread);
 

@@ -68,6 +68,44 @@ class Protocol(unittest.TestCase):
         self.assertEqual(response.pop("id"), ident)
         return response
 
+    def test_inventory(self):
+        self.manifest["tools"] = [
+            dict(id="quantity", parameters=[dict(name="part", type="string", required=True)],
+                 result={"type": "integer"}),
+            dict(id="available", parameters=[dict(name="count", type="integer", required=True),
+                                             dict(name="enabled", type="boolean", required=True)],
+                 result={"type": "boolean"}),
+        ]
+        self.start("""from blockether.vis import Extension
+
+ext = Extension()
+
+@ext.tool
+def quantity(part: str) -> int:
+    return {"gear": 12}.get(part, 0)
+
+@ext.tool(name="available")
+async def check(count, enabled):
+    return enabled and count > 0
+""")
+        self.assertEqual(self.request(self.bind), {"value": {"bound": ["available", "quantity"]}})
+        for part, count in [("gear", 12), ("spring", 0)]:
+            frame = dict(CALL, target="quantity", arguments={"part": part})
+            self.assertEqual(self.request(frame), {"value": count})
+        for count, enabled in [(1, True), (0, True), (1, False), (True, True), (1, 1), ("1", False)]:
+            frame = dict(CALL, target="available", arguments=dict(count=count, enabled=enabled))
+            reply = self.request(frame)
+            if type(count) is int and type(enabled) is bool:
+                self.assertIs(reply["value"], enabled and count > 0)
+            else:
+                self.assertEqual(reply["error"]["code"], "extension-error")
+
+    def test_bool_is_not_integer_result(self):
+        self.manifest["tools"][0]["result"] = {"type": "integer"}
+        self.start(SOURCE.replace("return name", "return True"))
+        self.assertEqual(self.request(self.bind), {"value": {"bound": ["greet"]}})
+        self.assertEqual(self.request(CALL)["error"]["code"], "extension-error")
+
     def test_control_and_cancel(self):
         self.start()
         self.assertEqual(self.request(self.bind), {"value": {"bound": ["greet"]}})

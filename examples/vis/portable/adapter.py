@@ -4,6 +4,7 @@ import json
 from blockether.vis import Extension
 
 FRAME_BYTES = 20 << 20
+SCALARS = {"string": str, "integer": int, "boolean": bool}
 FIELDS = {
     "hello": ("protocol_version", "role", "limits"),
     "bind": ("implementation", "package_dir", "prepared", "declaration"),
@@ -53,26 +54,28 @@ def check_declaration(declaration):
         if not isinstance(tool, dict):
             raise Fault("unsupported", "Expected a tool object.")
         target = tool.get("id")
+        result = tool.get("result")
         if (
             not name(target) or target in tools
             or any(k not in ("id", "doc", "parameters", "result") for k in tool)
-            or tool.get("result") != {"type": "string"}
+            or not isinstance(result, dict) or len(result) != 1
+            or result.get("type") not in tuple(SCALARS)
             or not isinstance(tool.get("parameters"), list)
         ):
-            raise Fault("unsupported", "Expected unique tools with string results.")
-        keys = []
+            raise Fault("unsupported", "Expected unique tools with scalar results.")
+        parameters = {}
         for row in tool["parameters"]:
             if not isinstance(row, dict):
                 raise Fault("unsupported", "Expected a parameter object.")
             key = row.get("name")
             if (
-                not name(key) or key in keys or row.get("type") != "string"
+                not name(key) or key in parameters or row.get("type") not in tuple(SCALARS)
                 or row.get("required") is not True
                 or any(k not in ("name", "doc", "type", "required") for k in row)
             ):
-                raise Fault("unsupported", "Expected unique required string parameters.")
-            keys.append(key)
-        tools[target] = keys
+                raise Fault("unsupported", "Expected unique required scalar parameters.")
+            parameters[key] = SCALARS[row["type"]]
+        tools[target] = parameters, SCALARS[result["type"]]
     return tools
 
 
@@ -162,15 +165,18 @@ class Worker:
                 session = context["session"]
                 if not isinstance(session, dict) or len(session) != 1 or not name(session.get("id")):
                     raise Fault("invalid-call", "Expected a session id.")
-            handler, keys = self.tools[target]
+            handler, (parameters, expected) = self.tools[target]
             args = request["arguments"]
-            if not isinstance(args, dict) or len(args) != len(keys) or any(
-                not isinstance(args.get(key), str) for key in keys
+            if not isinstance(args, dict) or len(args) != len(parameters) or any(
+                type(args.get(key)) is not kind for key, kind in parameters.items()
             ):
-                raise TypeError("Expected the declared string arguments.")
-            result = await handler(**args)
-            if not isinstance(result, str):
-                raise TypeError("Expected a string result.")
+                raise TypeError("Expected the declared arguments.")
+            result = handler(**args)
+            # MicroPython implements coroutines as generators.
+            if hasattr(result, "send"):
+                result = await result
+            if type(result) is not expected:
+                raise TypeError("Expected the declared result type.")
             return result
         raise Fault("unsupported", "Operation not available in this worker state.")
 

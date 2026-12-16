@@ -49,9 +49,10 @@ Use an isolated Web Worker and terminate it to interrupt a running call.
 ## Scope
 
 Send `hello`, `bind`, `call` and `stop` as in `test.mjs`. The worker advertises
-no optional capabilities. It supports flat `ext = Extension()` async tools
-with required string parameters and string results. Calls use keyword
-arguments. Registration must match the declared tool names exactly. There
+no optional capabilities. It supports flat `ext = Extension()` tools
+with `@ext.tool` or `@ext.tool(name="quantity")`. Handlers can be synchronous
+or async. Required parameters and results accept `string`, `integer` and
+`boolean` without coercion. Calls use keyword arguments. Registration must match the declared tool names exactly. There
 is no discovery, sharing, dependency installation, host service or callback.
 
 Unix accepts up to 64 concurrent calls and `cancel` for cooperative async

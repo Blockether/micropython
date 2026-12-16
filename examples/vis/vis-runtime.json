@@ -19,7 +19,7 @@
       "source_parameter": "code",
       "description": "Run MicroPython. Await Vis tools and print results."
     },
-    "state": {"format_id": "vis-micropython-json", "format_version": 1},
+    "state": {"format_id": "vis-python-data", "format_version": 1},
     "prompts": {"core": "Run MicroPython in py3. Use await for tools. Print results.", "capabilities": "Checkpoints store JSON data only."}
   },
   "protocols": {"session": 2}

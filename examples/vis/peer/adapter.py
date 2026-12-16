@@ -11,7 +11,7 @@ import _vis
 import _vis_block
 import session
 
-CODEC = {"id": "vis-micropython-json", "version": 1}
+CODEC = {"id": "vis-python-data", "version": 1}
 CHUNK = 65536
 
 
@@ -42,6 +42,112 @@ def check_json(value, depth=32):
         raise TypeError("Not JSON data")
 
 
+# Data-only subset of the Python session codec. Never execute declarations.
+INT_LIMIT = 1 << 4096
+
+
+def state_name(name):
+    if type(name) is not str or not name or len(name.encode()) > 1024 or name.startswith("__"):
+        return False
+    # The peer has no Unicode identifier tables.
+    return not "0" <= name[0] <= "9" and all(
+        c == "_" or "a" <= c <= "z" or "A" <= c <= "Z" or "0" <= c <= "9" for c in name
+    )
+
+
+def state_float(value):
+    if not math.isfinite(value):
+        raise ValueError("Non-finite float")
+    if not value:
+        return
+    # The two engines do not always round decimal floats the same way.
+    # Accept only decimals strictly within half an ulp of this binary64.
+    text = str(abs(value)).split("e")
+    exponent = int(text[1]) if len(text) > 1 else 0
+    digits = text[0].split(".")
+    if len(digits) > 1:
+        exponent -= len(digits[1])
+    numerator = int("".join(digits)) * 10 ** max(exponent, 0)
+    denominator = 10 ** max(-exponent, 0)
+    fraction, power = math.frexp(abs(value))
+    mantissa = int(fraction * (1 << 53))
+    numerator <<= max(53 - power, 0)
+    denominator <<= max(power - 53, 0)
+    delta = numerator - mantissa * denominator
+    scale = 4 if delta < 0 and mantissa == 1 << 52 else 2
+    if abs(delta) * scale >= denominator or float(str(value)) != value:
+        raise ValueError("Inexact checkpoint float")
+
+
+def state_value(value, nodes, reading, depth=0):
+    nodes[0] -= 1
+    if nodes[0] < 0 or depth > 24:
+        raise ValueError("State value is too complex")
+    kind = type(value)
+    if value is None or kind is bool:
+        return value
+    if kind is str:
+        value.encode().decode("utf-8", "strict")
+        return value
+    if kind is int and -INT_LIMIT < value < INT_LIMIT:
+        return value
+    if kind is float:
+        state_float(value)
+        return value
+    if reading:
+        if kind is not list or len(value) != 2 or type(value[1]) is not list:
+            raise ValueError("Invalid state collection")
+        tag, items = value
+        if tag == "list":
+            return [state_value(item, nodes, True, depth + 1) for item in items]
+        if tag == "dict":
+            result = {}
+            for pair in items:
+                if type(pair) is not list or len(pair) != 2 or type(pair[0]) is not str:
+                    raise ValueError("Invalid state pair")
+                key = state_value(pair[0], nodes, True, depth + 1)
+                if key in result:
+                    raise ValueError("Duplicate state key")
+                result[key] = state_value(pair[1], nodes, True, depth + 1)
+            return result
+    elif kind is list:
+        return ["list", [state_value(item, nodes, False, depth + 1) for item in value]]
+    elif kind is dict:
+        pairs = []
+        for key, item in value.items():
+            if type(key) is not str:
+                raise ValueError("Non-string key")
+            pairs.append([state_value(key, nodes, False, depth + 1),
+                          state_value(item, nodes, False, depth + 1)])
+        return ["dict", pairs]
+    raise ValueError("Unsupported checkpoint value")
+
+
+def restore_state(data, reserved):
+    result = {}
+    nodes = [1000000]
+    header = b'{"definitions":[]}\n'
+    start = len(header) if data.startswith(header) else 0
+    while start < len(data):
+        end = data.find(b"\n", start)
+        if end < 0:
+            raise ValueError("Incomplete state entry")
+        line = data[start:end]
+        entry = json.loads(line.decode("utf-8", "strict"))
+        if type(entry) is not list or len(entry) != 2:
+            raise ValueError("Expected data only, no declarations")
+        name, value = entry
+        if not state_name(name) or name in reserved or name in result:
+            raise ValueError("Invalid or conflicting state name")
+        result[name] = state_value(value, nodes, True)
+        # MicroPython's parser accepts missing separators. Require compact
+        # records and refuse numbers whose spelling changed on import.
+        if encode(entry) != line:
+            raise ValueError("Non-canonical state entry")
+        start = end + 1
+    return result
+
+
 # The session owns this loop. Keep the factory stable across blocks: guest
 # code can save an alias, and gather and Loop use the core entry point.
 _create_task = core.create_task
@@ -63,7 +169,7 @@ async def drain(children):
     # return a reusable worker if cleanup does not converge.
     for _ in range(32):
         children[:] = [task for task in children if not task.done()]
-        if not children:
+        if not children and not _vis_block.threads_active():
             return
         for task in children:
             task.cancel()
@@ -261,19 +367,28 @@ class Peer:
         return dict(status="interrupted") if self.interrupted else result
 
     def capture(self, frame):
-        state = {}
+        data = bytearray()
         omissions = []
+        metadata = 24
+        nodes = [1000000]
+        maximum = frame["sink"]["max_bytes"]
         for name, value in self.scope.items():
-            if name in self.injected:
+            if name in self.injected or type(name) is str and name.startswith("__"):
                 continue
+            valid = state_name(name)
             try:
-                check_json(value)
-                state[name] = value
-            except (TypeError, ValueError) as error:
-                omissions.append(dict(name=name, reason=str(error)))
-        data = encode(state)
-        if len(data) > frame["sink"]["max_bytes"]:
-            raise ValueError("State too large")
+                if not valid:
+                    raise ValueError("Invalid state name")
+                row = encode([name, state_value(value, nodes, False)]) + b"\n"
+                if len(data) + len(row) > maximum:
+                    raise ValueError("State value exceeds the capture limit")
+                data.extend(row)
+            except (TypeError, ValueError, OverflowError) as error:
+                omission = dict(name=name if valid else "<invalid>", reason=str(error))
+                metadata += len(encode(omission)) + 1
+                if metadata > self.limits.get("metadata_bytes", 1 << 20):
+                    raise ValueError("State omissions exceed the metadata limit")
+                omissions.append(omission)
         self.wire.send_bulk(frame["id"], data)
         return dict(omissions=omissions)
 
@@ -314,13 +429,9 @@ class Peer:
                 data = self.blob(ident, frame["source"], self.limits.get("state_bytes", 1 << 20))
                 if not self.fresh or frame["codec"] != CODEC:
                     raise ValueError("Expected fresh peer and matching codec")
-                state = json.loads(data)
-                check_json(state)
-                if type(state) is not dict or any(name in self.scope for name in state):
-                    raise ValueError("Invalid state")
-                self.scope.update(state)
+                self.scope.update(restore_state(data, self.scope))
                 self.fresh = False
-            except ValueError as error:
+            except (ValueError, TypeError, OverflowError, RuntimeError) as error:
                 return self.reject(ident, "codec", str(error))
         else:
             return self.reject(ident, "state", "Unexpected operation")

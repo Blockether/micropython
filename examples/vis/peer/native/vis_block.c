@@ -1,7 +1,26 @@
 // Compile a module with Unix REPL await semantics, without executing guest
 // code while the compiler flag is set. One peer owns the interpreter.
+#include <stdatomic.h>
 #include "py/compile.h"
 #include "py/runtime.h"
+
+// Unix can run without the GIL. Count pending starts too, so no worker
+// can outlive the peer's last check, even when it spawns another worker.
+static atomic_uint workers;
+
+void vis_thread_starting(void) {
+    atomic_fetch_add(&workers, 1);
+}
+
+void vis_thread_finished(void *ctx) {
+    (void)ctx;
+    atomic_fetch_sub(&workers, 1);
+}
+
+static mp_obj_t block_threads_active(void) {
+    return mp_obj_new_bool(atomic_load(&workers) != 0);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(block_threads_active_obj, block_threads_active);
 
 static mp_obj_t block_compile(mp_obj_t source, mp_obj_t scope) {
     if (!mp_obj_is_type(scope, &mp_type_dict)) {
@@ -42,6 +61,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(block_swap_locals_obj, block_swap_locals);
 
 static const mp_rom_map_elem_t block_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__vis_block) },
+    { MP_ROM_QSTR(MP_QSTR_threads_active), MP_ROM_PTR(&block_threads_active_obj) },
     { MP_ROM_QSTR(MP_QSTR_compile), MP_ROM_PTR(&block_compile_obj) },
     { MP_ROM_QSTR(MP_QSTR_swap_locals), MP_ROM_PTR(&block_swap_locals_obj) },
 };

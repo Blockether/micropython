@@ -50,9 +50,10 @@ def main(exe):
         else:
             expected = run(sys.executable, "-X", "utf8", path)
         check(exe, expected, path)
-    # The peer's native control channel requires POSIX file descriptors.
-    if sys.platform != "win32":
-        check_peer(exe)
+    check_peer(exe)
+    if sys.platform == "win32":
+        check(sys.executable, "", "ports/windows/test_vis_pipes.py", exe)
+    else:
         for case in ("ast_vis", "collections_abc_vis", "contextvars_vis", "dataclasses_runtime",
                      "threading_vis", "typing_records", "weakref_vis"):
             path = f"tests/extmod/{case}.py"

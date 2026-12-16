@@ -1,8 +1,7 @@
-"""Vis Unix entry point. The launcher must isolate this process."""
+"""Vis native entry point. The launcher must isolate this process."""
 
 import asyncio
 import json
-import select
 import struct
 import sys
 import _vis
@@ -18,8 +17,7 @@ class Pipes:
     def __init__(self, reader, writer):
         self.reader = reader
         self.writer = writer
-        self.poll = select.poll()
-        self.poll.register(reader, select.POLLIN)
+        self.control_fd = reader.fileno()
         self.maximum = 20 << 20
 
     def send(self, frame):
@@ -40,7 +38,7 @@ class Pipes:
         raise ValueError("Frame too large")
 
     async def receive(self):
-        while not self.poll.poll(0):
+        while not _vis.ready(self.control_fd):
             await asyncio.sleep_ms(1)
         return self.receive_idle()
 
@@ -66,7 +64,6 @@ class Pipes:
 async def main():
     reader, writer = _vis.control_pipes()
     wire = Pipes(open(reader, "rb"), open(writer, "wb"))
-    wire.control_fd = reader
     peer = Peer(wire)
     while await peer.dispatch(wire.receive_idle()) is not False:
         wire.maximum = peer.limits["frame_bytes"]

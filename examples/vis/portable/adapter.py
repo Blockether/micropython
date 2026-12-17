@@ -182,6 +182,17 @@ def ordered_parameters(rows):
     return [p for p in rows if p["required"]] + [p for p in rows if not p["required"]]
 
 
+def finish_sdk(ext, package, declaration, tools):
+    for group in declaration.get("groups", []):
+        namespace = group["namespace"]
+        if namespace in package.exposed:
+            package.exposed[namespace] = BoundGroup(package.exposed[namespace], group["methods"])
+    package.finish(ext._methods)
+    if set(package.tool_targets()) != set(tools):
+        raise Fault("missing-tool", "Register exactly the declared tools on ext.")
+    return tools, package.invoke_tool
+
+
 def bind(source, declaration, bindings, source_dir, backend=None):
     from blockether.vis import Extension
 
@@ -220,11 +231,7 @@ def bind(source, declaration, bindings, source_dir, backend=None):
             ext = scope.get("ext")
             if not isinstance(ext, Extension) or ext._package is not package:
                 raise Fault("missing-tool", "Register the package on ext.")
-            for group in declaration.get("groups", []):
-                namespace = group["namespace"]
-                if namespace in package.exposed:
-                    package.exposed[namespace] = BoundGroup(package.exposed[namespace], group["methods"])
-            package.finish(ext._methods)
+            bound = finish_sdk(ext, package, declaration, tools)
         finally:
             bindings._ordered_parameters = order
             if views is not None:
@@ -232,12 +239,10 @@ def bind(source, declaration, bindings, source_dir, backend=None):
                 bindings._require_sync = sync
             if token is not None:
                 bindings.current.reset(token)
-        if set(package.tool_targets()) != set(tools):
-            raise Fault("missing-tool", "Register exactly the declared tools on ext.")
         if views is not None:
             views.bind(package)
             backend.views = views
-        return tools, package.invoke_tool
+        return bound
 
     exec(source, scope)
     return register(scope.get("ext"), declaration, tools)

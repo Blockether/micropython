@@ -179,20 +179,51 @@ static void dict_shrink(mp_map_t *map) {
 }
 #endif
 
-// Keep the removed value just beyond the end, as for linear ordered maps.
+// Entries are contiguous but may have a free prefix after FIFO deletes.
+// Slot zero never links to an older entry, so its next field is available
+// for the start offset. Copies preserve it along with the rest of the index.
+size_t mp_map_dict_start(mp_map_t *map);
+size_t mp_map_dict_start(mp_map_t *map) {
+    return map->is_indexed && map->alloc && !dict_linear(map) ? dict_index(map)[0].next : 0;
+}
+
+static void dict_compact(mp_map_t *map, size_t start) {
+    dict_index_t *index = dict_index(map);
+    memmove(map->table, map->table + start, map->used * sizeof(*map->table));
+    memset(map->table + map->used, 0, start * sizeof(*map->table));
+    for (size_t i = 0; i < map->alloc; ++i) {
+        index[i].head = 0;
+    }
+    for (size_t i = 0; i < map->used; ++i) {
+        dict_link(map, i, index[start + i].hash);
+    }
+}
+
+// Return the removed value in a free slot for the caller to clear.
 mp_map_elem_t *mp_map_dict_remove(mp_map_t *map, size_t pos) {
-    assert(map->is_indexed && !map->is_fixed && pos < map->used);
+    size_t start = mp_map_dict_start(map);
+    assert(map->is_indexed && !map->is_fixed && pos >= start && pos < start + map->used);
     mp_obj_t value = map->table[pos].value;
-    size_t last = --map->used;
-    if (pos != last) {
+    size_t last = start + --map->used;
+    bool front = pos == start && pos != last && !dict_linear(map);
+    if (!front && pos != last) {
         memmove(map->table + pos, map->table + pos + 1, (last - pos) * sizeof(*map->table));
     }
     if (!dict_linear(map)) {
         dict_index_t *index = dict_index(map);
-        if (pos == last) {
+        if (front) {
+            // The oldest entry is always at the end of its chain.
+            uint32_t *link = &index[index[pos].hash % map->alloc].head;
+            while (*link != pos + 1) {
+                link = &index[*link - 1].next;
+            }
+            *link = 0;
+            index[0].next = ++start;
+            last = pos;
+        } else if (pos == last) {
             // The latest entry always heads its chain.
             index[index[pos].hash % map->alloc].head = index[pos].next;
-        } else if (last - pos <= last / 2) {
+        } else if (last - pos <= map->used / 2) {
             // Unlink newest first, then relink only the shifted suffix.
             for (size_t i = last + 1; i > pos; --i) {
                 index[index[i - 1].hash % map->alloc].head = index[i - 1].next;
@@ -204,13 +235,23 @@ mp_map_elem_t *mp_map_dict_remove(mp_map_t *map, size_t pos) {
             for (size_t i = 0; i < map->alloc; ++i) {
                 index[i].head = 0;
             }
-            for (size_t i = 0; i < last; ++i) {
+            for (size_t i = start; i < last; ++i) {
                 dict_link(map, i, index[i + (i >= pos)].hash);
             }
         }
+        if (!map->used) {
+            index[0].next = 0;
+        }
         #if MICROPY_ENABLE_GC
         // Leave small tables alone and keep room to grow after a burst.
-        if (map->alloc >= 47 && last <= map->alloc / 8 && !gc_is_locked()) {
+        if (map->alloc >= 47 && map->used <= map->alloc / 8 && !gc_is_locked()) {
+            if (start) {
+                map->table[last] = (mp_map_elem_t){MP_OBJ_NULL, MP_OBJ_NULL};
+                if (map->used) {
+                    dict_compact(map, start);
+                }
+                last = map->used;
+            }
             dict_shrink(map);
         }
         #endif
@@ -271,7 +312,12 @@ restart:
         dict_resize(map, map->alloc, false);
     }
     map->all_keys_are_qstrs = all_qstrs;
-    size_t i = map->used++;
+    size_t start = mp_map_dict_start(map);
+    if (start && start + map->used == map->alloc) {
+        dict_compact(map, start);
+        start = 0;
+    }
+    size_t i = start + map->used++;
     if (!dict_linear(map)) {
         dict_link(map, i, hash);
     }

@@ -1,7 +1,8 @@
-"""Run with the packaged interpreter or CPython."""
+"""Run standalone or compare: python3 test_declarations.py MICROPYTHON VIS_PYTHON_DIRECTORY."""
 
 import json
 import re
+import sys
 
 import declarations
 
@@ -38,6 +39,65 @@ def test_helper():
     assert name == "shift" and helper(3) == 10 and helper(3, n=4) == 14
 
 
+SOURCE = ("from math import sqrt as root\n"
+          "def norm(x, offset=2): return root(x) + offset\n"
+          "answer = norm(9)")
+
+
+def test_math_alias():
+    rows = recorded(SOURCE)
+    assert set(rows) == {"root", "norm"}, rows
+    restored = {}
+    for key in ("root", "norm"):
+        name, restored[key] = declarations.parse(rows[key], restored, restored)
+        assert name == key
+    assert restored["norm"](9) == 5
+    # A later rebind must not turn a restored math call into an arbitrary call.
+    restored["root"] = lambda x: 42
+    try:
+        restored["norm"](9)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("rebound root was called")
+
+
+def peer_capture():
+    from adapter import Peer
+
+    class Wire:
+        def send_bulk(self, ident, data):
+            self.data = bytes(data)
+
+    peer = Peer(Wire())
+    peer.limits = {}
+    exec(SOURCE, peer.scope)
+    declarations.record(SOURCE, peer.scope, peer.tracked)
+    peer.scope["untracked"] = lambda: 0
+    result = peer.capture(dict(id=1, sink=dict(max_bytes=4096)))
+    print(json.dumps([peer.wire.data.decode(), [row["name"] for row in result["omissions"]]]))
+
+
+def cross_test(binary, runtime):
+    import ast
+    import subprocess
+
+    sys.path.insert(0, runtime)
+    import session_eval
+    import session_state
+
+    scope = {}
+    tracked = {}
+    exec(compile(SOURCE, "<test>", "exec"), scope)
+    session_eval.record(scope, tracked, ast.parse(SOURCE), SOURCE, "<test>", set())
+    scope["untracked"] = lambda: 0
+    omissions = []
+    payload = b"".join(session_state.capture(scope, set(), 4096, omissions, 4096, tracked))
+    actual, skipped = json.loads(subprocess.check_output([binary, __file__, "--capture"]))
+    assert skipped == [row["name"] for row in omissions] == ["untracked"], skipped
+    assert session_state.restore(actual.encode(), set()) == session_state.restore(payload, set())
+
+
 def test_provenance():
     assert not recorded("def f(): return 1\nold = f\ndef f(): return 2\n"
                         "ignored = globals().update({'f': old})")
@@ -63,3 +123,9 @@ if __name__ == "__main__":
     test_imports()
     test_helper()
     test_provenance()
+    if sys.argv[1:] == ["--capture"]:
+        peer_capture()
+    else:
+        if len(sys.argv) == 3:
+            cross_test(*sys.argv[1:])
+        test_math_alias()

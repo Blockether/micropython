@@ -49,6 +49,7 @@ const mp_obj_dict_t mp_const_empty_dict_obj = {
     }
 };
 
+size_t mp_map_dict_start(mp_map_t *map);
 static mp_obj_t dict_update(size_t n_args, const mp_obj_t *args, mp_map_t *kwargs);
 
 // This is a helper function to iterate through a dictionary.  The state of
@@ -58,7 +59,7 @@ static mp_map_elem_t *dict_iter_next(mp_obj_dict_t *dict, size_t *cur) {
     size_t max = dict->map.alloc;
     mp_map_t *map = &dict->map;
 
-    size_t i = *cur;
+    size_t i = *cur ? *cur : mp_map_dict_start(map);
     for (; i < max; i++) {
         if (mp_map_slot_is_filled(map, i)) {
             *cur = i + 1;
@@ -373,7 +374,7 @@ static mp_obj_t dict_popitem(mp_obj_t self_in) {
         mp_raise_msg(&mp_type_KeyError, MP_ERROR_TEXT("popitem(): dictionary is empty"));
     }
     if (self->map.is_indexed) {
-        size_t last = self->map.used - 1;
+        size_t last = mp_map_dict_start(&self->map) + self->map.used - 1;
         mp_obj_t items[] = {self->map.table[last].key, self->map.table[last].value};
         mp_map_dict_remove(&self->map, last)->value = MP_OBJ_NULL;
         return mp_obj_new_tuple(2, items);

@@ -7,7 +7,8 @@ import select
 import sys
 import _vis
 from package import source_dirs, source_files
-from adapter import FIELDS, Fault, Worker, check_tools, decode, error, name, number, register, same
+from adapter import (FIELDS, Fault, Worker, check_tools, decode, error, finish_sdk, name,
+                     number, ordered_parameters, register, same)
 
 
 def read_file(path, maximum):
@@ -36,6 +37,41 @@ def gateway(path):
     return source, trusted, source_dirs(path)
 
 
+def discover_sdk(source, scope, bindings, entry):
+    from blockether import vis
+
+    # Loose files declare metadata inline. Validate the portable subset before
+    # supplying the selected entry to the SDK, without running the source twice.
+    original = vis.Extension
+
+    class Extension(original):
+        def __init__(self, *, declaration):
+            if not isinstance(declaration, dict) or "implementations" in declaration:
+                raise Fault("unsupported", "Expected inline tool metadata.")
+            check_tools(declaration)
+            package = bindings.PackageBindings(dict(declaration, implementations={"python": entry}))
+            token = bindings.current.set(package)
+            try:
+                super().__init__()
+            finally:
+                bindings.current.reset(token)
+
+    order = bindings._ordered_parameters
+    try:
+        vis.Extension = Extension
+        bindings._ordered_parameters = ordered_parameters
+        exec(source, scope)
+        ext = scope.get("ext")
+        if not isinstance(ext, Extension):
+            raise Fault("missing-tool", "Register the package on ext.")
+        metadata = bindings.to_wire(ext._package.declaration)
+        del metadata["implementations"]
+        return metadata, finish_sdk(ext, ext._package, metadata, check_tools(metadata))
+    finally:
+        vis.Extension = original
+        bindings._ordered_parameters = order
+
+
 class GatewayWorker(Worker):
     # The gateway discovers in a disposable jail, then binds in a fresh one.
     discovered = None
@@ -56,16 +92,19 @@ class GatewayWorker(Worker):
         self.load = None
         sys.path.extend(modules)
         scope = {"__name__": "__vis_extension__", "__file__": origin + "/" + entry}
-        exec(source, scope)
-        metadata = getattr(scope.get("ext"), "declaration", None)
+        if self.bindings is None:
+            exec(source, scope)
+            metadata = getattr(scope.get("ext"), "declaration", None)
+        else:
+            metadata, bound = discover_sdk(source, scope, self.bindings, entry)
         if (not isinstance(metadata, dict) or not name(metadata.get("description"))
                 or "implementations" in metadata or "runtime" in metadata):
             raise Fault("unsupported", "Supply tool metadata with Extension(declaration=...).")
         declaration = json.loads(json.dumps(metadata))
-        tools = check_tools(declaration)
+        if self.bindings is None:
+            bound = register(scope["ext"], declaration, check_tools(declaration))
         declaration["implementations"] = {"micropython": entry}
         declaration["runtime"] = "micropython"
-        bound = register(scope["ext"], declaration, tools)
         return declaration, bound
 
     async def dispatch(self, request):
@@ -106,6 +145,7 @@ class GatewayWorker(Worker):
                 raise Fault("discovery-changed", "Discovery source changed.")
         if not same(declaration, request["declaration"]):
             raise Fault("discovery-changed", "Discovery declaration changed.")
+        self.backend = None  # Discovery does not grant host services.
         self.tools, self.invoke = bound
         return {"bound": sorted(self.tools)}
 
@@ -143,21 +183,54 @@ def send(writer, line):
 
 
 class Exchange:
-    """The synchronous SDK owns the pipes until its matching reply arrives."""
+    """Route host replies while synchronous services or the main loop own the pipes."""
 
     def __init__(self, reader, writer, worker):
         self.reader = reader
         self.writer = writer
         self.worker = worker
         self.seq = 0
+        self.pending = {}
 
-    def __call__(self, call, service, payload):
+    def start(self, call, service, payload):
         worker = self.worker
         self.seq += 1
         line = json.dumps(dict(id=self.seq, op="host_call", call=call, service=service, payload=payload))
         if len(line.encode()) > worker.maximum:
             raise Fault("frame-limit", "Host call exceeds the frame limit.")
         send(self.writer, line)
+        return self.seq
+
+    async def tool(self, call, payload):
+        # Yield the pipes to the main loop so the host can dispatch a nested call.
+        ident = self.start(call, "tool-call", payload)
+        event = asyncio.Event()
+        self.pending[ident] = [event, None]
+        try:
+            await event.wait()
+            return self.result(self.pending[ident][1])
+        finally:
+            del self.pending[ident]
+
+    def deliver(self, frame):
+        slot = self.pending.get(frame["id"])
+        if slot is not None and slot[1] is None:
+            slot[1] = frame
+            slot[0].set()
+
+    def result(self, frame):
+        if len(frame) == 2:
+            if "value" in frame:
+                return frame["value"]
+            failure = frame.get("error")
+            if (isinstance(failure, dict) and name(failure.get("code"))
+                    and isinstance(failure.get("message"), str)):
+                raise Fault(failure["code"], failure["message"])
+        raise Fault("protocol-mismatch", "Expected the matching host service reply.")
+
+    def __call__(self, call, service, payload):
+        worker = self.worker
+        self.start(call, service, payload)
         while True:
             frame = receive(self.reader, worker.maximum)
             if frame is None:
@@ -167,16 +240,11 @@ class Exchange:
             if "op" not in frame:
                 # A cancelled service may finish while another call is waiting.
                 if ident < self.seq:
+                    self.deliver(frame)
                     continue
-                if ident != self.seq or len(frame) != 2:
+                if ident != self.seq:
                     break
-                if "value" in frame:
-                    return frame["value"]
-                failure = frame.get("error")
-                if (isinstance(failure, dict) and name(failure.get("code"))
-                        and isinstance(failure.get("message"), str)):
-                    raise Fault(failure["code"], failure["message"])
-                break
+                return self.result(frame)
             target = frame.get("call")
             if frame["op"] == "cancel" and len(frame) == 3 and (name(target) or number(target)):
                 send(self.writer, worker.encode(ident, {"value": None}))
@@ -196,7 +264,7 @@ class Exchange:
 async def invoke(worker, writer, request):
     try:
         try:
-            if worker.bindings is None:
+            if worker.backend is None:
                 reply = await worker.respond(request)
             else:
                 reply = await worker.backend.respond(worker, request)
@@ -213,17 +281,20 @@ async def main():
     poll = select.poll()
     poll.register(incoming, select.POLLIN)
     # Never resolve guest dependencies from a user or system module tree.
-    sys.path[:] = [sys.path[0], ".frozen"]
+    worker_dir = sys.path[0]
+    sys.path[:] = [worker_dir, ".frozen"]
     bindings = None
     if len(sys.argv) == 4 and sys.argv[2] == "--sdk" and sys.argv[3].startswith("/"):
-        sys.path.insert(0, sys.argv[3])
+        check_path(sys.argv[3])
+        sys.path[:] = [sys.argv[3], ".frozen"]
         from blockether.vis import _extension_bindings as bindings
+        sys.path.append(worker_dir)
     elif len(sys.argv) != 2:
         raise ValueError("Expected DIRECTORY|--gateway [--sdk /absolute/sdk/src]")
-    if sys.argv[1] == "--gateway" and bindings is None:
-        worker = GatewayWorker(gateway)
+    if sys.argv[1] == "--gateway":
+        worker = GatewayWorker(gateway, bindings)
     else:
-        worker = Worker(gateway if sys.argv[1] == "--gateway" else pinned(sys.argv[1]), bindings)
+        worker = Worker(pinned(sys.argv[1]), bindings)
     if bindings is not None:
         from services import Backend
         exchange = Exchange(reader, writer, worker)
@@ -235,8 +306,10 @@ async def main():
         request = receive(reader, worker.maximum)
         if request is None:
             return
-        # No service is waiting here. Never answer a late host reply.
-        if bindings is not None and "op" not in request and request["id"] <= exchange.seq:
+        if bindings is not None and "op" not in request:
+            if request["id"] > exchange.seq:
+                raise ValueError("Unknown host reply")
+            exchange.deliver(request)
             continue
         call = request.get("call")
         if (worker.tools is not None and request.get("op") == "call"

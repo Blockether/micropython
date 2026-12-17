@@ -48,13 +48,17 @@ def lookup(name, args, scope):
     return scope[name]
 
 
+def math_function(value):
+    return callable(value) and any(value is item for item in _MATH.values())
+
+
 def math_call(module, member, arg, args, scope):
     target = lookup(module, args, scope)
     if member:
         require(target is math)
         target = _MATH[member]
     else:
-        require(any(target is item for item in _MATH.values()))
+        require(math_function(target))
     return target(arg(args))
 
 
@@ -94,7 +98,7 @@ def expression(tokens, scope, imports, depth=0):
         require(imports.get(name) is math and callable(_MATH.get(member)))
         tokens = tokens[2:]
     else:
-        require(any(imports.get(name) is item for item in _MATH.values() if callable(item)))
+        require(math_function(imports.get(name)))
     require(len(tokens) > 2 and tokens[1] == "(")
     arg = expression(tokens[2:-1], scope, imports, depth + 1)
     return lambda args: math_call(name, member, arg, args, scope)
@@ -236,7 +240,9 @@ def helper_call(rhs, pending):
             continue
         if tokens[i - 1] == ".":
             continue  # parse already checked the math member
-        require(token in pending and pending[token][1] is math)
+        require(token in pending)
+        target = pending[token][1]
+        require(target is math or (tokens[i + 1:i + 2] == ["("] and math_function(target)))
 
 
 def assignment(segment, pending):

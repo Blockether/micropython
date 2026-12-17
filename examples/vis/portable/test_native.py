@@ -54,7 +54,7 @@ class Protocol(unittest.TestCase):
         )
         self.addCleanup(self.proc.communicate)
         self.addCleanup(self.proc.kill)
-        self.assertEqual(self.request(HELLO)["value"]["capabilities"], [] if sdk else ["discover"])
+        self.assertEqual(self.request(HELLO)["value"]["capabilities"], ["discover"])
 
     def send(self, frame):
         self.seq += 1
@@ -205,9 +205,9 @@ async def check(count, enabled):
         self.start(source)
         self.assertEqual(self.request(self.bind)["error"]["code"], "unsupported")
 
-    def loose(self):
+    def loose(self, sdk=None):
         entry = "hello.py"
-        self.start()
+        self.start(sdk=sdk)
         (self.path / "vis-extension.json").unlink()
         declaration = dict(self.manifest, implementations={"micropython": entry}, runtime="micropython")
         metadata = dict(self.manifest)
@@ -298,6 +298,81 @@ async def check(count, enabled):
                 self.start((fixture / "extension.py").read_text())
                 self.assertEqual(self.request(self.bind)["error"]["code"], "unsupported")
                 self.assertEqual(self.request(CALL)["error"]["code"], "unsupported")
+
+    def test_missing_sdk_fails_closed(self):
+        result = subprocess.run([ENGINE, "-X", "heapsize=64m", WORKER, "--gateway",
+                                 "--sdk", self.path / "absent"], cwd=self.path,
+                                input=b'{"id":1,"op":"stop"}\n', capture_output=True, timeout=5)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, b"")
+
+    def test_sdk_discover(self):
+        if SDK is None:
+            self.skipTest("Supply the SDK source path.")
+        discover, bind = self.loose(SDK)
+        origin = Path(bind["source_dir"])
+        (origin / "pyproject.toml").write_text('[tool.vis]\nsource_paths = ["src"]\n')
+        (origin / "src").mkdir()
+        (origin / "src" / "support.py").write_text("def hello(name): return 'Hi ' + name")
+        entry = self.path / discover["entry"]
+        entry.write_text("from support import hello\n" + entry.read_text().replace("return name", "return hello(name)"))
+        self.assertEqual(self.request(discover), {"value": {"declaration": bind["declaration"]}})
+        self.assertEqual(self.request(bind), {"value": {"bound": ["greet"]}})
+        self.assertEqual(self.request(CALL), {"value": "Hi Ada"})
+
+    def test_sdk_fresh_discovered_bind(self):
+        if SDK is None:
+            self.skipTest("Supply the SDK source path.")
+        _, bind = self.loose(SDK)
+        self.assertEqual(self.request(bind), {"value": {"bound": ["greet"]}})
+        self.assertEqual(self.request(CALL), {"value": "Ada"})
+
+    def test_sdk_discovered_bind_rejects_permissions(self):
+        if SDK is None:
+            self.skipTest("Supply the SDK source path.")
+        self.manifest["permissions"] = {"env": ["TOKEN"]}
+        _, bind = self.loose(SDK)
+        self.assertEqual(self.request(bind)["error"]["code"], "unsupported")
+
+    def test_sdk_async_nested(self):
+        if SDK is None or FIXTURES is None:
+            self.skipTest("Supply the SDK and runtime fixtures paths.")
+        fixture = FIXTURES / "sdk-async"
+        self.manifest = json.loads((fixture / "vis-extension.json").read_bytes())
+        self.bind["declaration"] = self.manifest
+        self.start((fixture / "extension.py").read_text(), SDK)
+        self.assertEqual(self.request(self.bind), {"value": {"bound": ["deferred", "inner", "outer", "task"]}})
+
+        def host(call, service, payload):
+            frame = self.receive()
+            ident = frame.pop("id")
+            self.assertEqual(frame, dict(op="host_call", call=call, service=service, payload=payload))
+            return ident
+
+        def reply(ident, value=None):
+            self.proc.stdin.write(json.dumps(dict(id=ident, value=value)).encode() + b"\n")
+
+        call = dict(CALL, target="outer", arguments={}, context={"session": {"id": "S"}})
+        outer = self.send(call)
+        reply(host("one", "state-set", {"key": "label", "value": "before"}))
+        nested = host("one", "tool-call", ["asyncpkg/inner", [], {}])
+        inner = self.send(dict(call, call="two", target="inner"))
+        reply(host("two", "state-get", {"key": "label"}), "before")
+        reply(host("two", "state-set", {"key": "label", "value": "after"}))
+        self.assertEqual(self.receive(), dict(id=inner, value="before"))
+        reply(nested, "before")
+        reply(host("one", "state-get", {"key": "label"}), "after")
+        self.assertEqual(self.receive(), dict(id=outer, value=dict(nested="before", after="after")))
+
+        outer = self.send(call)
+        reply(host("one", "state-set", {"key": "label", "value": "before"}))
+        nested = host("one", "tool-call", ["asyncpkg/inner", [], {}])
+        self.assertEqual(self.request(dict(op="cancel", call="one")), {"value": None})
+        cancelled = self.receive()
+        self.assertEqual(cancelled["id"], outer)
+        self.assertEqual(cancelled["error"]["code"], "cancelled")
+        reply(nested, "late")
+        self.assertEqual(self.request(dict(op="stop")), {"value": None})
 
     def test_group_portable(self):
         self.grouped_greeter(None)

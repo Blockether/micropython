@@ -1,13 +1,13 @@
 {
   "descriptor_version": 3,
   "id": "micropython",
-  "version": "1.30.0-preview.4",
+  "version": "1.30.0-preview.5",
   "display_name": "MicroPython (experimental)",
   "language": "python",
   "roles": ["session", "extension"],
   "commands": {
     "package": ["micropython", "-X", "heapsize=32m", "${runtime_dir}/portable/package.py"],
-    "extension": ["micropython", "-X", "heapsize=32m", "${runtime_dir}/portable/native.py", "--gateway"],
+    "extension": ["micropython", "-X", "heapsize=32m", "${runtime_dir}/portable/native.py", "--gateway", "--sdk", "${runtime_dir}/portable/sdk"],
     "session": ["micropython", "-X", "heapsize=32m", "${runtime_dir}/main.py"]
   },
   "sandbox": {

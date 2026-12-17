@@ -12,9 +12,8 @@ cp lib/micropython-lib/LICENSE "$out/licenses/micropython-lib.txt"
 cp lib/mbedtls/LICENSE "$out/licenses/mbedtls.txt"
 cp ports/unix/build-vis-package/micropython examples/vis/vis-runtime.json \
     examples/vis/peer/main.py "$out/"
-mkdir -p "$out/portable/blockether"
+mkdir "$out/portable"
 for module in examples/vis/portable/*.py; do
     case "$module" in */test_*) continue ;; esac
     cp "$module" "$out/portable/"
 done
-cp examples/vis/portable/blockether/*.py "$out/portable/blockether/"

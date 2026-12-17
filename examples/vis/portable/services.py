@@ -17,6 +17,7 @@ class Backend:
         vis.Session = Session
         vis.context = Context()
         aio.state = AsyncState()
+        aio.tools = AsyncTools(self)
 
     def check_declaration(self, declaration):
         permissions = declaration.get("permissions", {})
@@ -55,11 +56,14 @@ class Backend:
             _binding.current.reset(token)
             del self.active[task]
 
-    def _invoke(self, service, payload=None):
+    def active_call(self):
         binding = _binding.current.get()
         if binding is None or self.active.get(asyncio.current_task()) is not binding:
             raise errors.NoCall("Host services require the active tool task.")
-        return self.exchange(binding.call["id"], service, payload)
+        return binding.call["id"]
+
+    def _invoke(self, service, payload=None):
+        return self.exchange(self.active_call(), service, payload)
 
     def call(self, op, args, binding):
         if op.startswith("state."):
@@ -72,6 +76,15 @@ class Backend:
                 raise errors.PermissionDenied("Expected a setting of this extension.")
             return self._invoke("setting", setting["name"])
         raise errors.NotSupported(op)
+
+
+class AsyncTools:
+    def __init__(self, backend):
+        self.backend = backend
+
+    async def call(self, name, args, kwargs):
+        # The host resolves the target and checks access, even within a package.
+        return await self.backend.exchange.tool(self.backend.active_call(), [name, args, kwargs])
 
 
 class AsyncState:

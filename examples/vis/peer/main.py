@@ -104,7 +104,8 @@ class Pipes:
 
 async def main():
     # Collect short-lived block data before it touches the whole reserved heap.
-    gc.threshold(1024 * 1024)
+    # Leave room for the allocation that crosses the threshold.
+    gc.threshold(2 * 1024 * 1024 - 64 * 1024)
     reader, writer = _vis.control_pipes()
     wire = Pipes(open(reader, "rb"), open(writer, "wb"))
     peer = NativePeer(wire)

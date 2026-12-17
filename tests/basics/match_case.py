@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Structural pattern matching: order, guards, captures and contextual names.
 match = lambda x: x
 case = 42

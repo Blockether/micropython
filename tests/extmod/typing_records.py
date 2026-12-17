@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 from typing import (Annotated, Generic, Literal, NamedTuple, Optional, TypeVar, TypedDict,
                     Union, get_args, get_origin, get_overloads, get_type_hints, overload)
 

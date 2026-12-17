@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 from collections.abc import Callable, Mapping, MutableMapping, Sequence, Iterable, Iterator
 from typing import get_args, get_origin
 

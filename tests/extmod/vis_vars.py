@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 import sys
 from dataclasses import dataclass
 from typing import Annotated, get_args

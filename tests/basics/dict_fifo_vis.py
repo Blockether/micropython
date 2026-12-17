@@ -1,3 +1,4 @@
+# requires: vis-profile
 # FIFO deletes must leave the same order in every view of the remaining entries.
 def check(n, start):
     d = {i: -i for i in range(n)}

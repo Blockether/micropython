@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Dictionary displays and comprehensions evaluate each key before its value.
 a = [1, 2]
 print({a.pop(): a.pop()})

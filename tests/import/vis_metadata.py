@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 from importlib import metadata
 
 assert metadata.version("vis-probe") == "1.2.3"

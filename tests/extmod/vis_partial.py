@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 import functools
 
 def f(a, b, c=0):

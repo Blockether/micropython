@@ -1,3 +1,4 @@
+# requires: vis-profile
 # gather schedules its children immediately and joins their cancellation cleanup.
 # requires: async
 

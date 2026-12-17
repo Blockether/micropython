@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Vis: float repr/str/json must match CPython 3.12 (shortest round-trip).
 try:
     import struct

@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Two-character keys look like valid pairs if a mapping is treated as an iterable.
 class Record(dict):
     pass

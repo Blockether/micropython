@@ -735,6 +735,10 @@ def run_tests(pyb, tests, args, result_dir, num_threads=1):
         output = run_feature_check(pyb, args, "complex.py")
         target_capabilities["complex"] = output == b"complex\n"
 
+        # Check if the Vis language profile is enabled (MICROPY_VIS_PROFILE).
+        output = run_feature_check(pyb, args, "vis_profile.py")
+        target_capabilities["vis-profile"] = output == b"vis\n"
+
         # Check if emacs repl is supported, and skip such tests if it's not
         t = run_feature_check(pyb, args, "repl_emacs_check.py")
         if "True" not in str(t, "ascii"):

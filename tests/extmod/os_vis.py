@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 from pathlib import Path
 from os import PathLike, fspath, stat
 from typing import get_args, get_origin

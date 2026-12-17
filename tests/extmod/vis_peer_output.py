@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Native Vis peer: compare captured text with CPython's text streams.
 import asyncio
 import builtins

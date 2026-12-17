@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Concurrent awaits share a gather result, including cancellation.
 # requires: async
 

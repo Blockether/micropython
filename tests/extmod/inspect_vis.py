@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 import inspect
 
 P = inspect.Parameter

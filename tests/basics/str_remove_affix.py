@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 for s, part in (("abcabc", "abc"), ("ść", "ść"), (b"abcabc", b"ab"), ("", "")):
     for value in (part, part + part, s[:0], s + part):
         print(s.removeprefix(value), s.removesuffix(value))

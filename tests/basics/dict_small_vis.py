@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Small interned-key dicts need only the key/value array.
 import sys
 

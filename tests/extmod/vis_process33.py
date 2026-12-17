@@ -1,3 +1,4 @@
+# requires: vis-profile
 # A supervised child emits a prompt and waits for input. No real process runs.
 import asyncio
 import binascii

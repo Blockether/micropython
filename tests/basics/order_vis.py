@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Dict iteration follows insertion order, even after growth and deletion.
 d = {"id": 1, "name": 2, "email": 3, "age": 4}
 assert list(d.values()) == [1, 2, 3, 4]

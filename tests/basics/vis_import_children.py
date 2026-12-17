@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 import sys
 import vis_import_pkg
 

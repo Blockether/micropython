@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Compare repeated atoms and line boundaries with CPython.
 try:
     import re

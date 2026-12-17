@@ -1,4 +1,4 @@
-# requires: float
+# requires: float vis-profile
 
 try:
     import json

@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Parenthesised context managers, including expressions that start with '('.
 class CM:
     def __init__(self, value):

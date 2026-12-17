@@ -250,7 +250,7 @@ mp_map_elem_t *mp_map_dict_remove(mp_map_t *map, size_t pos) {
         // Leave small tables alone and keep room to grow after a burst.
         if (map->alloc >= 47 && map->used <= map->alloc / 8 && !gc_is_locked()) {
             if (start) {
-                map->table[last] = (mp_map_elem_t){MP_OBJ_NULL, MP_OBJ_NULL};
+                map->table[last] = (mp_map_elem_t) {MP_OBJ_NULL, MP_OBJ_NULL};
                 if (map->used) {
                     dict_compact(map, start);
                 }

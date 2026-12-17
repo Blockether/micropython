@@ -37,7 +37,7 @@
         MP_THREAD_GIL_EXIT(); \
         msec_sleep(MAX(1.0, (double)(TIMEOUT_MS))); \
         MP_THREAD_GIL_ENTER(); \
-    } while (0)
+} while (0)
 #else
 #define MICROPY_INTERNAL_WFE(TIMEOUT_MS) /* No-op */
 #endif

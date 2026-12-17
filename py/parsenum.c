@@ -493,7 +493,11 @@ const char *mp_parse_float_internal(const char *str, size_t len, mp_float_t *res
         for (int i = 0; i < abs((int)exp_val); ++i) {
             scale *= 10;
         }
-        *res = exp_val < 0 ? mantissa / scale : mantissa * scale;
+        if (exp_val < 0) {
+            *res = mantissa / scale;
+        } else {
+            *res = mantissa * scale;
+        }
     } else {
         // accept_digit adjusts the exponent for all omitted digits. Recover
         // the position of the leading digit before rereading the full input.

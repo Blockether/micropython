@@ -297,7 +297,7 @@ static void instance_print(const mp_print_t *print, mp_obj_t self_in, mp_print_k
     // A native print slot need not provide a distinct __str__. In that case
     // look for an inherited __repr__ before falling back to the native slot.
     if (kind == PRINT_STR && (member[0] == MP_OBJ_NULL
-        || (member[0] == MP_OBJ_SENTINEL && !native_has_distinct_str(self->subobj[0])))) {
+                              || (member[0] == MP_OBJ_SENTINEL && !native_has_distinct_str(self->subobj[0])))) {
         member[0] = MP_OBJ_NULL;
         lookup.attr = MP_QSTR___repr__;
         mp_obj_class_lookup(&lookup, self->base.type);
@@ -1233,9 +1233,9 @@ static mp_obj_t type_binary_op(mp_binary_op_t op, mp_obj_t lhs, mp_obj_t rhs) {
 
 static mp_obj_t type_subscr(mp_obj_t self, mp_obj_t index, mp_obj_t value) {
     if (value == MP_OBJ_SENTINEL && (self == MP_OBJ_FROM_PTR(&mp_type_list)
-        || self == MP_OBJ_FROM_PTR(&mp_type_tuple) || self == MP_OBJ_FROM_PTR(&mp_type_dict)
-        || self == MP_OBJ_FROM_PTR(&mp_type_type) || self == MP_OBJ_FROM_PTR(&mp_type_set)
-        || self == MP_OBJ_FROM_PTR(&mp_type_frozenset))) {
+                                     || self == MP_OBJ_FROM_PTR(&mp_type_tuple) || self == MP_OBJ_FROM_PTR(&mp_type_dict)
+                                     || self == MP_OBJ_FROM_PTR(&mp_type_type) || self == MP_OBJ_FROM_PTR(&mp_type_set)
+                                     || self == MP_OBJ_FROM_PTR(&mp_type_frozenset))) {
         return type_alias(MP_QSTR__generic, self, index);
     }
     return MP_OBJ_NULL;

@@ -1027,7 +1027,7 @@ static void c_del_stmt(compiler_t *comp, mp_parse_node_t pn) {
         }
 
     } else if (MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_atom_paren)
-        || (MICROPY_VIS_PROFILE && MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_atom_bracket))) {
+               || (MICROPY_VIS_PROFILE && MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_atom_bracket))) {
         pn = ((mp_parse_node_struct_t *)pn)->nodes[0];
         if (MP_PARSE_NODE_IS_NULL(pn)) {
             if (!MICROPY_VIS_PROFILE) {
@@ -1647,8 +1647,8 @@ static bool compile_pattern(compiler_t *comp, mp_parse_node_t pn, pattern_bindin
     } else if (MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_star_pattern)) {
         compile_syntax_error(comp, pn, MP_ERROR_TEXT("star outside sequence"));
     } else if (MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_seq_pattern) || MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_group_pattern)
-        || MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_patterns) || MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_name_pattern)
-        || MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_map_pattern)) {
+               || MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_patterns) || MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_name_pattern)
+               || MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_map_pattern)) {
         pattern_structure(comp, pn, bindings, fail);
     } else {
         EMIT(dup_top);

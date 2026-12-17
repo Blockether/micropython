@@ -34,7 +34,9 @@
 #include "py/runtime.h"
 #include "py/cstack.h"
 #include "py/objtuple.h"
+#if MICROPY_VIS_PROFILE
 #include "py/objtype.h"
+#endif
 
 #if MICROPY_PY_BUILTINS_STR_OP_MODULO
 static mp_obj_t str_modulo_format(mp_obj_t pattern, size_t n_args, const mp_obj_t *args, mp_obj_t dict);
@@ -146,17 +148,23 @@ void mp_str_print_json(const mp_print_t *print, const byte *str_data, size_t str
     mp_print_str(print, "\"");
     const byte *s = str_data;
     const byte *top = str_data + str_len;
+    #if MICROPY_VIS_PROFILE
     #if MICROPY_PY_JSON_SEPARATORS
     bool ensure_ascii = MP_PRINT_GET_EXT(print)->ensure_ascii;
     #else
     bool ensure_ascii = false;
+    #endif
     #endif
     #if MICROPY_OPT_JSON_PRINTING
     const byte *run = str_data; // start of the bytes not yet printed
     #endif
     for (; s < top; s++) {
         #if MICROPY_OPT_JSON_PRINTING
+        #if MICROPY_VIS_PROFILE
         if (*s >= 32 && (!ensure_ascii || *s < 0x7f) && *s != '"' && *s != '\\') {
+        #else
+        if (*s >= 32 && *s != '"' && *s != '\\') {
+            #endif
             // this will handle normal and utf-8 encoded chars: printed as a run
             continue;
         }
@@ -167,6 +175,7 @@ void mp_str_print_json(const mp_print_t *print, const byte *str_data, size_t str
         #endif
         if (*s == '"' || *s == '\\') {
             mp_printf(print, "\\%c", *s);
+        #if MICROPY_VIS_PROFILE
         } else if (*s >= 0x7f && ensure_ascii) {
             unichar ch = utf8_get_char(s);
             s = utf8_next_char(s) - 1;
@@ -179,6 +188,7 @@ void mp_str_print_json(const mp_print_t *print, const byte *str_data, size_t str
                 ch = 0xdc00 + (ch & 0x3ff);
             }
             mp_printf(print, "\\u%04x", ch);
+        #endif
         #if !MICROPY_OPT_JSON_PRINTING
         } else if (*s >= 32) {
             // this will handle normal and utf-8 encoded chars
@@ -190,10 +200,12 @@ void mp_str_print_json(const mp_print_t *print, const byte *str_data, size_t str
             mp_print_str(print, "\\r");
         } else if (*s == '\t') {
             mp_print_str(print, "\\t");
+        #if MICROPY_VIS_PROFILE
         } else if (*s == '\b') {
             mp_print_str(print, "\\b");
         } else if (*s == '\f') {
             mp_print_str(print, "\\f");
+        #endif
         } else {
             // this will handle control chars
             mp_printf(print, "\\u%04x", *s);
@@ -1030,6 +1042,7 @@ static mp_obj_t str_endswith(size_t n_args, const mp_obj_t *args) {
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(str_endswith_obj, 2, 4, str_endswith);
 
+#if MICROPY_VIS_PROFILE
 static mp_obj_t str_remove_affix(mp_obj_t self, mp_obj_t part, bool suffix) {
     check_is_str_or_bytes(self);
     const mp_obj_type_t *type = mp_obj_get_type(self);
@@ -1051,6 +1064,7 @@ static mp_obj_t str_removesuffix(mp_obj_t self, mp_obj_t suffix) {
     return str_remove_affix(self, suffix, true);
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(str_removesuffix_obj, str_removesuffix);
+#endif
 
 enum { LSTRIP, RSTRIP, STRIP };
 
@@ -1311,8 +1325,17 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
 
         if (str < top && *str == ':') {
             str++;
+            #if MICROPY_VIS_PROFILE
             // Both {:} and {} pass an empty spec to __format__.
             if (str < top && *str != '}') {
+            #else
+            // {:} is the same as {}, which is the same as {!s}
+            // This makes a difference when passing in a True or False
+            // '{}'.format(True) returns 'True'
+            // '{:d}'.format(True) returns '1'
+            // So we treat {:} as {} and this later gets treated to be {!s}
+            if (*str != '}') {
+                #endif
                 format_spec = str;
                 for (int nest = 1; str < top;) {
                     if (*str == '{') {
@@ -1390,6 +1413,7 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
             arg = args[(*arg_i) + 1];
             (*arg_i)++;
         }
+        #if MICROPY_VIS_PROFILE
         if (!conversion && mp_obj_is_instance_type(mp_obj_get_type(arg))) {
             // Look on the class first so __getattr__ can't invent a formatter.
             mp_obj_t method[3];
@@ -1415,6 +1439,7 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
                 continue;
             }
         }
+        #endif
         if (!format_spec && !conversion) {
             conversion = 's';
         }
@@ -2183,6 +2208,7 @@ static mp_obj_t str_isspace(mp_obj_t self_in) {
 }
 MP_DEFINE_CONST_FUN_OBJ_1(str_isspace_obj, str_isspace);
 
+#if MICROPY_VIS_PROFILE
 static mp_obj_t str_as_str(mp_obj_t self) {
     mp_obj_t base = mp_obj_cast_to_native_base(self, MP_OBJ_FROM_PTR(&mp_type_str));
     if (base == MP_OBJ_NULL || !mp_obj_is_str(base)) {
@@ -2207,6 +2233,7 @@ static mp_obj_t str_isidentifier(mp_obj_t self) {
     return mp_obj_new_bool(len != 0);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(str_isidentifier_obj, str_isidentifier);
+#endif
 
 static mp_obj_t str_isalpha(mp_obj_t self_in) {
     return str_uni_istype(unichar_isalpha, self_in);
@@ -2374,8 +2401,10 @@ static const mp_rom_map_elem_t array_bytearray_str_bytes_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_splitlines), MP_ROM_PTR(&str_splitlines_obj) },
     #endif
     { MP_ROM_QSTR(MP_QSTR_rsplit), MP_ROM_PTR(&str_rsplit_obj) },
+    #if MICROPY_VIS_PROFILE
     { MP_ROM_QSTR(MP_QSTR_removeprefix), MP_ROM_PTR(&str_removeprefix_obj) },
     { MP_ROM_QSTR(MP_QSTR_removesuffix), MP_ROM_PTR(&str_removesuffix_obj) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR_startswith), MP_ROM_PTR(&str_startswith_obj) },
     { MP_ROM_QSTR(MP_QSTR_endswith), MP_ROM_PTR(&str_endswith_obj) },
     { MP_ROM_QSTR(MP_QSTR_strip), MP_ROM_PTR(&str_strip_obj) },
@@ -2403,10 +2432,18 @@ static const mp_rom_map_elem_t array_bytearray_str_bytes_locals_table[] = {
     #if MICROPY_CPYTHON_COMPAT
     { MP_ROM_QSTR(MP_QSTR_encode), MP_ROM_PTR(&str_encode_obj) },
     #endif
+    #if MICROPY_VIS_PROFILE
     { MP_ROM_QSTR(MP_QSTR_isidentifier), MP_ROM_PTR(&str_isidentifier_obj) },
     { MP_ROM_QSTR(MP_QSTR___str__), MP_ROM_PTR(&str_as_str_obj) },
+    #endif
 };
+
+// Number of trailing entries that only str has.
+#if MICROPY_VIS_PROFILE
 #define TABLE_ENTRIES_STR_ONLY (TABLE_ENTRIES_COMPAT + 2)
+#else
+#define TABLE_ENTRIES_STR_ONLY TABLE_ENTRIES_COMPAT
+#endif
 
 #if MICROPY_CPYTHON_COMPAT
 #define TABLE_ENTRIES_COMPAT 1
@@ -2430,9 +2467,13 @@ MP_DEFINE_CONST_DICT_WITH_SIZE(mp_obj_str_locals_dict,
     array_bytearray_str_bytes_locals_table + TABLE_ENTRIES_ARRAY + TABLE_ENTRIES_HEX + TABLE_ENTRIES_COMPAT,
     MP_ARRAY_SIZE(array_bytearray_str_bytes_locals_table) - (TABLE_ENTRIES_ARRAY + TABLE_ENTRIES_HEX + TABLE_ENTRIES_COMPAT));
 
+#if !MICROPY_VIS_PROFILE && TABLE_ENTRIES_COMPAT == 0
+#define mp_obj_bytes_locals_dict mp_obj_str_locals_dict
+#else
 MP_DEFINE_CONST_DICT_WITH_SIZE(mp_obj_bytes_locals_dict,
     array_bytearray_str_bytes_locals_table + TABLE_ENTRIES_ARRAY,
     MP_ARRAY_SIZE(array_bytearray_str_bytes_locals_table) - (TABLE_ENTRIES_ARRAY + TABLE_ENTRIES_STR_ONLY));
+#endif
 
 #if MICROPY_PY_BUILTINS_BYTEARRAY
 MP_DEFINE_CONST_DICT_WITH_SIZE(mp_obj_bytearray_locals_dict,

@@ -103,6 +103,7 @@ static mp_obj_t mp_jsffi_mem_info(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mp_jsffi_mem_info_obj, mp_jsffi_mem_info);
 
+#if MICROPY_VIS_PROFILE
 // marshal saves only heap bytecode. Defaults live on the function, not in its code.
 static mp_obj_t mp_jsffi_worker_code(mp_obj_t arg) {
     if (!mp_obj_is_type(arg, &mp_type_fun_bc)) {
@@ -117,6 +118,7 @@ static mp_obj_t mp_jsffi_worker_code(mp_obj_t arg) {
     return mp_load_attr(arg, MP_QSTR___code__);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mp_jsffi_worker_code_obj, mp_jsffi_worker_code);
+#endif
 
 /******************************************************************************/
 // jsffi.run_sync / jsffi.can_run_sync
@@ -263,7 +265,9 @@ static mp_obj_t mp_jsffi_can_run_sync(void) {
 static MP_DEFINE_CONST_FUN_OBJ_0(mp_jsffi_can_run_sync_obj, mp_jsffi_can_run_sync);
 
 static const mp_rom_map_elem_t mp_module_jsffi_globals_table[] = {
+    #if MICROPY_VIS_PROFILE
     { MP_ROM_QSTR(MP_QSTR__worker_code), MP_ROM_PTR(&mp_jsffi_worker_code_obj) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_jsffi) },
 
     { MP_ROM_QSTR(MP_QSTR_JsProxy), MP_ROM_PTR(&mp_type_jsproxy) },

@@ -269,7 +269,7 @@ static int mp_format_mantissa(mp_large_float_uint_t mantissa, mp_large_float_uin
     return s - buf;
 }
 
-#if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
+#if MICROPY_VIS_PROFILE && MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
 
 // Shortest round-trip repr for doubles, as CPython's repr (David Gay's mode 0).
 // Burger & Dybvig free-format digit generation with exact big integers.
@@ -580,7 +580,7 @@ int mp_format_float(mp_float_t f_entry, char *buf_entry, size_t buf_size, char f
         fmt_flags |= FMT_MODE_E;
     }
 
-    #if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
+    #if MICROPY_VIS_PROFILE && MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
     if (prec == MP_FLOAT_REPR_PREC && lofmt == 'g') {
         return buf + repr_format_double(f, buf) - buf_entry;
     }

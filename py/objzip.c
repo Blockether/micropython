@@ -33,11 +33,14 @@
 typedef struct _mp_obj_zip_t {
     mp_obj_base_t base;
     size_t n_iters;
+    #if MICROPY_VIS_PROFILE
     bool strict;
+    #endif
     mp_obj_t iters[];
 } mp_obj_zip_t;
 
 static mp_obj_t zip_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
+    #if MICROPY_VIS_PROFILE
     bool strict = false;
     if (n_kw) {
         static const mp_arg_t allowed[] = {
@@ -51,6 +54,12 @@ static mp_obj_t zip_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_
     mp_obj_zip_t *o = mp_obj_malloc_var(mp_obj_zip_t, iters, mp_obj_t, n_args, type);
     o->n_iters = n_args;
     o->strict = strict;
+    #else
+    mp_arg_check_num(n_args, n_kw, 0, MP_OBJ_FUN_ARGS_MAX, false);
+
+    mp_obj_zip_t *o = mp_obj_malloc_var(mp_obj_zip_t, iters, mp_obj_t, n_args, type);
+    o->n_iters = n_args;
+    #endif
     for (size_t i = 0; i < n_args; i++) {
         o->iters[i] = mp_getiter(args[i], NULL);
     }
@@ -64,6 +73,7 @@ static mp_obj_t zip_iternext(mp_obj_t self_in) {
     for (size_t i = 0; i < self->n_iters; i++) {
         mp_obj_t next = mp_iternext(self->iters[i]);
         if (next == MP_OBJ_STOP_ITERATION) {
+            #if MICROPY_VIS_PROFILE
             if (self->strict) {
                 if (i != 0) {
                     mp_raise_ValueError(MP_ERROR_TEXT("zip argument is shorter"));
@@ -74,6 +84,7 @@ static mp_obj_t zip_iternext(mp_obj_t self_in) {
                     }
                 }
             }
+            #endif
             return MP_OBJ_STOP_ITERATION;
         }
         if (tuple == NULL) {

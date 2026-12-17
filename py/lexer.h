@@ -153,8 +153,10 @@ typedef enum _mp_token_kind_t {
     MP_TOKEN_DEL_EQUAL,
     MP_TOKEN_DEL_MINUS_MORE,
 
+    #if MICROPY_VIS_PROFILE
     MP_TOKEN_SOFT_MATCH,
     MP_TOKEN_SOFT_CASE,
+    #endif
     MP_TOKEN_NUMBER_OF,
 } mp_token_kind_t;
 

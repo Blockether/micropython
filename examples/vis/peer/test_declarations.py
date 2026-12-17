@@ -16,18 +16,23 @@ def recorded(source):
 
 
 def test_mixed():
-    rows = recorded("# source\ncount = 7\nimport math  # dependency\n"
-                    "def norm(x):  # helper\n    # body\n\n    return math.sqrt(x) # result\n"
-                    "answer = norm(9)\n")
+    rows = recorded(
+        "# source\ncount = 7\nimport math  # dependency\n"
+        "def norm(x):  # helper\n    # body\n\n    return math.sqrt(x) # result\n"
+        "answer = norm(9)\n"
+    )
     assert rows == {"math": "import math", "norm": "def norm(x):\n    return math.sqrt(x)"}, rows
     assert recorded('import re\npattern = "[a-z]"') == {"re": "import re"}
     assert len(recorded("import math\ndef norm(x): return math.sqrt(x)\ncount = 7")) == 2
 
 
 def test_imports():
-    for source, name, value in (("import re", "re", re), ("import re as rx", "rx", re),
-                                ("from re import search as find", "find", re.search),
-                                ("from json import loads", "loads", json.loads)):
+    for source, name, value in (
+        ("import re", "re", re),
+        ("import re as rx", "rx", re),
+        ("from re import search as find", "find", re.search),
+        ("from json import loads", "loads", json.loads),
+    ):
         assert recorded(source) == {name: source}
         bound, actual = declarations.parse(source, {}, {})
         assert bound == name and actual is value
@@ -59,9 +64,11 @@ def test_helper():
     assert name == "shift" and helper(3) == 10 and helper(3, n=4) == 14
 
 
-SOURCE = ("from math import sqrt as root\n"
-          "def norm(x, offset=2): return root(x) + offset\n"
-          "answer = norm(9)")
+SOURCE = (
+    "from math import sqrt as root\n"
+    "def norm(x, offset=2): return root(x) + offset\n"
+    "answer = norm(9)"
+)
 
 
 def test_math_alias():
@@ -119,8 +126,9 @@ def cross_test(binary, runtime):
 
 
 def test_provenance():
-    assert not recorded("def f(): return 1\nold = f\ndef f(): return 2\n"
-                        "ignored = globals().update({'f': old})")
+    assert not recorded(
+        "def f(): return 1\nold = f\ndef f(): return 2\nignored = globals().update({'f': old})"
+    )
     assert not recorded("offset = 1\ndef f(x): return x + offset\nanswer = f(2)")
     assert not recorded("import math\nmath = 0")
     assert not recorded("def f(): return 1\nold = f\ndef f(): return 2\nf = old\n")
@@ -128,10 +136,15 @@ def test_provenance():
     assert not recorded("def f(): return 1\nf = lambda: 2")
     assert not recorded('text = """\ndef f(): return 1\n"""\nf = 5')
     assert not recorded("@staticmethod\ndef f(): return 1")
-    for source in ("import os", "from re import __dict__", "import re # comment\nprint(0)",
-                   "def f(x): return len(x)",
-                   "def f(): # comment\n    return open(1)", "def f(x=print(1)): return x",
-                   "def f(): return 1 # comment\n    print(0)"):
+    for source in (
+        "import os",
+        "from re import __dict__",
+        "import re # comment\nprint(0)",
+        "def f(x): return len(x)",
+        "def f(): # comment\n    return open(1)",
+        "def f(x=print(1)): return x",
+        "def f(): return 1 # comment\n    print(0)",
+    ):
         try:
             declarations.parse(source, {}, {})
         except ValueError:

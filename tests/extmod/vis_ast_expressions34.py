@@ -22,10 +22,19 @@ assert parse("data[i := .5, (j := 2):, ...]").slice.elts[0].value.value == 0.5
 assert parse("....attr").value.value is Ellipsis
 
 for source in (
-    "f(x := .)", "f(. for x in xs)", "[x for x in .]", "a[.:.]", "..attr",
-    "f(k=1, *xs, y := 2)", "f(**kw, *xs)", "f(x := y for y in ys, z)",
-    "f(k=y := x)", "[x for y := x in xs]", "[x for x in xs if ok := x]",
-    "{k := x: y for x in xs}", "a[i := 1:2]",
+    "f(x := .)",
+    "f(. for x in xs)",
+    "[x for x in .]",
+    "a[.:.]",
+    "..attr",
+    "f(k=1, *xs, y := 2)",
+    "f(**kw, *xs)",
+    "f(x := y for y in ys, z)",
+    "f(k=y := x)",
+    "[x for y := x in xs]",
+    "[x for x in xs if ok := x]",
+    "{k := x: y for x in xs}",
+    "a[i := 1:2]",
 ):
     try:
         parse(source)

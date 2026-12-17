@@ -28,8 +28,12 @@ assert is_dataclass(one) and is_dataclass(Child) and not is_dataclass(object)
 assert [f.name for f in fields(one)] == ["name", "data", "tag", "count"]
 assert fields(Child)[1].default is MISSING and fields(one)[1].default_factory is dict
 assert replace(one, count=3) == Child("abc", tag="x", count=3)
-for make in (lambda: Record("a"), lambda: Record("a", {}, "x"),
-             lambda: Record("a", name="b", tag="x"), lambda: replace(one, bad=True)):
+for make in (
+    lambda: Record("a"),
+    lambda: Record("a", {}, "x"),
+    lambda: Record("a", name="b", tag="x"),
+    lambda: replace(one, bad=True),
+):
     try:
         make()
     except TypeError:

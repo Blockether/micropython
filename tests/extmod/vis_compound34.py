@@ -14,9 +14,23 @@ def pattern(text):
 
 
 for text in (
-    "True.foo", "False()", "None[0]", "-True", "-'s'", "1j+2j", "1+(2j)",
-    "'x'+1j", "{(1): x}", "{foo().bar: x}", "{1 .bar: x}", "{(A.B): x}",
-    "{False.attr: x}", "_()", "_.a", "{**x, **y}", "C(x=a, b)",
+    "True.foo",
+    "False()",
+    "None[0]",
+    "-True",
+    "-'s'",
+    "1j+2j",
+    "1+(2j)",
+    "'x'+1j",
+    "{(1): x}",
+    "{foo().bar: x}",
+    "{1 .bar: x}",
+    "{(A.B): x}",
+    "{False.attr: x}",
+    "_()",
+    "_.a",
+    "{**x, **y}",
+    "C(x=a, b)",
 ):
     reject("match x:\n case " + text + ": pass")
 

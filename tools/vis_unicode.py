@@ -51,7 +51,11 @@ def tables():
 
 
 def main():
-    if sys.implementation.name != "cpython" or sys.version_info[:2] != (3, 12) or ud.unidata_version != "15.0.0":
+    if (
+        sys.implementation.name != "cpython"
+        or sys.version_info[:2] != (3, 12)
+        or ud.unidata_version != "15.0.0"
+    ):
         sys.exit("Requires CPython 3.12 and Unicode 15.0.0")
     path = Path(__file__).resolve().parents[1] / "py/vis_unicode_data.h"
     with path.open("w", encoding="ascii", newline="\n") as out:

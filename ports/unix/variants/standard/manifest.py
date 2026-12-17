@@ -22,7 +22,9 @@ require("__future__")
 require("base64")
 require("ucontextlib")
 require("collections")
-module("contextlib.py", base_path="$(MPY_LIB_DIR)/python-stdlib/contextlib", target="_contextlib.py")
+module(
+    "contextlib.py", base_path="$(MPY_LIB_DIR)/python-stdlib/contextlib", target="_contextlib.py"
+)
 module("contextlib.py", base_path="$(MPY_DIR)/extmod")
 module("functools.py", base_path="$(MPY_LIB_DIR)/python-stdlib/functools", target="_functools.py")
 module("functools.py", base_path="$(MPY_DIR)/extmod")

@@ -14,7 +14,13 @@ def build(target, output):
         raise SystemExit("Expected Windows and a windows-x64 or windows-arm64 target")
     root = Path(__file__).resolve().parent
     bash = Path(os.environ.get("MSYS2_ROOT", "C:/msys64")) / "usr/bin/bash.exe"
-    subprocess.run([bash, "--noprofile", "--norc", "-ec", """
+    subprocess.run(
+        [
+            bash,
+            "--noprofile",
+            "--norc",
+            "-ec",
+            """
         export CFLAGS_EXTRA="-DMICROPY_VIS_PROFILE=1"
         flags=()
         if [[ $1 == windows-arm64 ]]; then
@@ -28,7 +34,14 @@ def build(target, output):
         git submodule update --init --checkout -- lib/micropython-lib
         make -C mpy-cross -j2 PYTHON=python "${flags[@]}"
         make -C ports/windows -j2 PYTHON=python VARIANT=vis FROZEN_MANIFEST=../../examples/vis/manifest.py "${flags[@]}"
-    """, "build-package", target], cwd=root, check=True, stdin=subprocess.DEVNULL)
+    """,
+            "build-package",
+            target,
+        ],
+        cwd=root,
+        check=True,
+        stdin=subprocess.DEVNULL,
+    )
     exe = root / "ports/windows/build-vis/micropython.exe"
     # Windows on ARM can run x64 binaries under emulation. Check the PE machine.
     with exe.open("rb") as stream:

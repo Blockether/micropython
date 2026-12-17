@@ -24,8 +24,11 @@ class _Alias:
         self.__args__ = args
 
     def __eq__(self, other):
-        return (isinstance(other, _Alias) and self.__origin__ is other.__origin__
-                and self.__args__ == other.__args__)
+        return (
+            isinstance(other, _Alias)
+            and self.__origin__ is other.__origin__
+            and self.__args__ == other.__args__
+        )
 
     def __hash__(self):
         return hash((self.__origin__, self.__args__))
@@ -186,6 +189,7 @@ class TypedDict(dict):
 def _module(cls):
     if cls.__module__ == "__main__":
         import __main__
+
         return __main__
     return sys.modules[cls.__module__]
 
@@ -278,7 +282,9 @@ def get_type_hints(obj, globalns=None, localns=None, *, include_extras=False):
     if isinstance(obj, type):
         for base in obj.__bases__:
             if base is not object and hasattr(base, "__annotations__"):
-                hints.update(get_type_hints(base, globalns, localns, include_extras=include_extras))
+                hints.update(
+                    get_type_hints(base, globalns, localns, include_extras=include_extras)
+                )
         annotations = _annotations(obj)
     else:
         annotations = getattr(obj, "__annotations__", {})
@@ -298,7 +304,7 @@ class NamedTuple:
         if "_record" not in cls.__dict__:
             cls._record = namedtuple(cls.__name__, tuple(_annotations(cls)))
         values = list(args)
-        for key in tuple(cls.__annotations__)[len(args):]:
+        for key in tuple(cls.__annotations__)[len(args) :]:
             if key in kwargs:
                 values.append(kwargs.pop(key))
             elif key in cls.__dict__:

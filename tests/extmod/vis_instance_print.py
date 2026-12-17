@@ -14,6 +14,7 @@ for base, arg in (
     (str, "text"),
     (Exception, "message"),
 ):
+
     class Masked(base):
         def __repr__(self):
             return "<masked>"

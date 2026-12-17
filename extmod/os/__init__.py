@@ -86,6 +86,7 @@ try:
 except ImportError:
     pass
 else:
+
     def _env_string(value):
         if not isinstance(value, str):
             raise TypeError("expected str")

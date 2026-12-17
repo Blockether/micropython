@@ -28,16 +28,34 @@ class Host:
             assert args["handles"] == [self.handle]
             if self.pending:
                 return {"finished": []}
-            row = dict(status="finished", exit=self.exit, stdout="tail", stdout_omitted_chars=1,
-                       stderr="oops", out=self.merged)
+            row = dict(
+                status="finished",
+                exit=self.exit,
+                stdout="tail",
+                stdout_omitted_chars=1,
+                stderr="oops",
+                out=self.merged,
+            )
             return {"finished": [{"snapshot": row}]}
         assert tool == "session.shell_operation" and args["handle"] == self.handle
         if args["operation"] == "snapshot":
-            snapshot = dict(pid=43, status="running", out="partial", waiting_for_input=True,
-                            uptime_ms=123, token="private")
+            snapshot = dict(
+                pid=43,
+                status="running",
+                out="partial",
+                waiting_for_input=True,
+                uptime_ms=123,
+                token="private",
+            )
             if not self.pending:
-                snapshot.update(status="finished", exit=self.exit, stdout="tail",
-                                stdout_omitted_chars=1, stderr="error", duration_ms=345)
+                snapshot.update(
+                    status="finished",
+                    exit=self.exit,
+                    stdout="tail",
+                    stdout_omitted_chars=1,
+                    stderr="error",
+                    duration_ms=345,
+                )
             return {"snapshot": snapshot}
         if args["operation"] == "read_bytes":
             options = args["options"]
@@ -106,6 +124,7 @@ fos = fake("os", setsid=lambda: 0, setpgrp=lambda: 0, umask=lambda m: 0, nice=la
 fres = fake("resource", setrlimit=lambda r, l: 0, RLIMIT_NOFILE=8, RLIMIT_CORE=4, RLIM_INFINITY=-1)
 fsig = fake("signal", signal=lambda s, h: 0, SIG_DFL=0, SIG_IGN=1)
 try:
+
     def launched(**kwargs):
         host.calls.clear()
         sp.run("x", capture_output=True, **kwargs)
@@ -114,17 +133,27 @@ try:
     assert launched(preexec_fn=fos.setsid) == {"argv": ["x"], "start_new_session": True}
     assert launched(preexec_fn=fos.setpgrp)["launch_ops"] == [{"op": "setpgid"}]
     assert launched(preexec_fn=Partial(fos.umask, 0o27))["launch_ops"] == [
-        {"op": "umask", "value": 0o27}]
+        {"op": "umask", "value": 0o27}
+    ]
     assert launched(preexec_fn=Partial(fos.nice, 5))["launch_ops"] == [{"op": "nice", "value": 5}]
     assert launched(preexec_fn=Partial(fres.setrlimit, 8, (64, -1)))["launch_ops"] == [
-        {"op": "setrlimit", "resource": "nofile", "soft": 64, "hard": None}]
+        {"op": "setrlimit", "resource": "nofile", "soft": 64, "hard": None}
+    ]
     assert launched(preexec_fn=Partial(fsig.signal, 13, fsig.SIG_DFL))["launch_ops"] == [
-        {"op": "reset_signal", "signal": 13}]
+        {"op": "reset_signal", "signal": 13}
+    ]
     assert launched(process_group=0, umask=0o22)["launch_ops"] == [
-        {"op": "setpgid"}, {"op": "umask", "value": 0o22}]
+        {"op": "setpgid"},
+        {"op": "umask", "value": 0o22},
+    ]
     host.calls.clear()
-    for bad in (lambda: 0, Partial(fsig.signal, 13, fsig.SIG_IGN), Partial(fos.nice, -1),
-                Partial(fos.umask, 0o1000), Partial(fres.setrlimit, 99, (1, 1))):
+    for bad in (
+        lambda: 0,
+        Partial(fsig.signal, 13, fsig.SIG_IGN),
+        Partial(fos.nice, -1),
+        Partial(fos.umask, 0o1000),
+        Partial(fres.setrlimit, 99, (1, 1)),
+    ):
         raises((ValueError, TypeError), sp.run, "x", preexec_fn=bad)
     raises(ValueError, sp.run, "x", process_group=7)
     assert not host.calls
@@ -183,6 +212,7 @@ class StartupInfo:
 sp._bind(host.call)
 sp._WINDOWS = True
 try:
+
     def launched(**kwargs):
         host.calls.clear()
         sp.run("x", capture_output=True, **kwargs)
@@ -191,16 +221,26 @@ try:
     assert launched(creationflags=0x200) == {"argv": ["x"], "start_new_session": True}
     assert launched(creationflags=0x20) == {"argv": ["x"]}
     assert launched(creationflags=0x4000)["launch_ops"] == [{"op": "nice", "value": 10}]
-    assert launched(creationflags=0x240) == {"argv": ["x"], "start_new_session": True,
-                                             "launch_ops": [{"op": "nice", "value": 19}]}
+    assert launched(creationflags=0x240) == {
+        "argv": ["x"],
+        "start_new_session": True,
+        "launch_ops": [{"op": "nice", "value": 19}],
+    }
     assert launched(startupinfo=StartupInfo([0x2C, 0x14, 0x2C])) == {
-        "argv": ["x"], "pass_fds": [0x14, 0x2C]}
+        "argv": ["x"],
+        "pass_fds": [0x14, 0x2C],
+    }
     assert launched(startupinfo=StartupInfo([])) == {"argv": ["x"]}
     host.calls.clear()
-    for bad in ({"creationflags": 0x80}, {"creationflags": 0x8000},
-                {"creationflags": 0x4040}, {"creationflags": 0x10},
-                {"startupinfo": StartupInfo([4], 1)}, {"startupinfo": StartupInfo([0])},
-                {"startupinfo": StartupInfo(["4"])}):
+    for bad in (
+        {"creationflags": 0x80},
+        {"creationflags": 0x8000},
+        {"creationflags": 0x4040},
+        {"creationflags": 0x10},
+        {"startupinfo": StartupInfo([4], 1)},
+        {"startupinfo": StartupInfo([0])},
+        {"startupinfo": StartupInfo(["4"])},
+    ):
         error = raises(ValueError, sp.run, "x", **bad)
         assert str(error) == "Unsupported subprocess launch options", bad
     error = raises(ValueError, sp.run, "x", preexec_fn=lambda: 0)
@@ -223,9 +263,15 @@ env["VIS_TEST_SUBPROCESS_OVERRIDE"] = "value"
 cmd = [b"x", "a; b"]
 r = sp.run(cmd, input="abc", cwd=".", env=env, text=True, capture_output=True, check=True)
 assert (r.args, r.returncode, r.stdout, r.stderr) == (cmd, 0, "out\n", "oops")
-assert host.calls[0][1] == {"options": {"argv": ["x", "a; b"], "cwd": ".",
-                                       "inherit_env": False, "env": env,
-                                       "is_stdin_open": True}}
+assert host.calls[0][1] == {
+    "options": {
+        "argv": ["x", "a; b"],
+        "cwd": ".",
+        "inherit_env": False,
+        "env": env,
+        "is_stdin_open": True,
+    }
+}
 assert host.calls[1][1]["options"] == dict(is_enter=False, is_last=True, text="abc")
 assert host.calls[2][1]["steerable"] and host.calls[2][1]["timeout"] == 10
 assert sp.check_output("cmd", shell=True, stderr=sp.STDOUT) == b"out\noops"
@@ -277,13 +323,15 @@ async def test_async():
     else:
         raise AssertionError("invalid stdout")
     host.exit = 0
-    p = await asyncio.create_subprocess_shell("x", start_new_session=True,
-                                              stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    p = await asyncio.create_subprocess_shell(
+        "x", start_new_session=True, stdout=sp.DEVNULL, stderr=sp.DEVNULL
+    )
     assert host.calls[-1][1] == {"options": {"command": "x", "start_new_session": True}}
     assert await p.wait() == 0
     p = await asyncio.create_subprocess_exec("x", umask=0o77, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
-    assert host.calls[-1][1] == {"options": {"argv": ["x"],
-                                            "launch_ops": [{"op": "umask", "value": 0o77}]}}
+    assert host.calls[-1][1] == {
+        "options": {"argv": ["x"], "launch_ops": [{"op": "umask", "value": 0o77}]}
+    }
     assert await p.wait() == 0
     count = len(host.calls)
     try:
@@ -293,18 +341,21 @@ async def test_async():
     else:
         raise AssertionError("preexec_fn callable")
     host.pending = True
-    p = await asyncio.create_subprocess_exec("x", "a; b", stdin=sp.PIPE,
-                                             stdout=sp.PIPE, stderr=sp.PIPE)
+    p = await asyncio.create_subprocess_exec(
+        "x", "a; b", stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.PIPE
+    )
     assert p.pid == 42 and p.returncode is None
     p.stdin.write(b"a")
     await p.stdin.drain()
     host.pending = False
     assert await p.communicate(b"b") == (b"out\n", b"oops")
     assert await p.wait() == 0
-    p = await asyncio.create_subprocess_shell("x", stdout=asyncio.subprocess.PIPE,
-                                               stderr=sp.STDOUT, env={b"ONLY": b"value"})
-    assert host.calls[-1][1] == {"options": {"command": "x", "inherit_env": False,
-                                            "env": {"ONLY": "value"}}}
+    p = await asyncio.create_subprocess_shell(
+        "x", stdout=asyncio.subprocess.PIPE, stderr=sp.STDOUT, env={b"ONLY": b"value"}
+    )
+    assert host.calls[-1][1] == {
+        "options": {"command": "x", "inherit_env": False, "env": {"ONLY": "value"}}
+    }
     assert await p.stdout.readline() == b"out\n"
     assert await p.stdout.read() == b"oops"
     host.pending = True
@@ -330,8 +381,9 @@ async def test_async():
         else:
             raise AssertionError("invalid wait timeout")
     assert len(host.calls) == count
-    assert await task.snapshot() == dict(pid=43, status="running", out="partial",
-                                         waiting_for_input=True)
+    assert await task.snapshot() == dict(
+        pid=43, status="running", out="partial", waiting_for_input=True
+    )
     assert task.pid == 43 and task.stdout == "partial" and task.facts()["duration_ms"] == 123
     await task.send(b"answer", eof=True)
     assert host.calls[-1][1]["options"] == dict(data={"base64": "YW5zd2Vy"}, is_last=True)

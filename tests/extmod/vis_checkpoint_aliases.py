@@ -38,7 +38,7 @@ if sys.implementation.name == "micropython":
     assert restored["equal"][0] is not restored["equal"][1]
     for index in (b"true", b"-1", b"0", b"1"):
         try:
-            restore_state(b'["a",["ref",' + index + b']]\n', {})
+            restore_state(b'["a",["ref",' + index + b"]]\n", {})
         except ValueError:
             continue
         raise AssertionError(index)

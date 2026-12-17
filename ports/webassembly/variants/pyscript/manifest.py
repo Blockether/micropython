@@ -23,7 +23,9 @@ require("collections")
 require("collections-defaultdict")
 require("ucontextlib")
 require("collections")
-module("contextlib.py", base_path="$(MPY_LIB_DIR)/python-stdlib/contextlib", target="_contextlib.py")
+module(
+    "contextlib.py", base_path="$(MPY_LIB_DIR)/python-stdlib/contextlib", target="_contextlib.py"
+)
 module("contextlib.py", base_path="$(MPY_DIR)/extmod")
 module("copy.py", base_path="$(MPY_LIB_DIR)/python-stdlib/copy")
 require("datetime")

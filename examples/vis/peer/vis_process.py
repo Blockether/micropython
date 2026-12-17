@@ -42,6 +42,7 @@ def _fd_channel():
     try:
         import os
         import _vis
+
         channel = os.getenv("VIS_FD_CHANNEL")
         send = _vis.send_fds
     except (ImportError, AttributeError):
@@ -126,8 +127,9 @@ def _path(value):
 def _base64(raw):
     # MicroPython's Python encoder grows an integer across the entire input.
     # Split on triples so only the last block can contain padding.
-    return b"".join(binascii.b2a_base64(raw[i:i + 768]).strip()
-                    for i in range(0, len(raw), 768)).decode()
+    return b"".join(
+        binascii.b2a_base64(raw[i : i + 768]).strip() for i in range(0, len(raw), 768)
+    ).decode()
 
 
 def _options(args, shell, cwd, env, stdin, start_new_session):
@@ -191,7 +193,7 @@ def _send_options(data, last):
     # Leave room for both the base64 and the JSON envelope on small heaps.
     size = 16384
     for start in range(0, len(raw) or int(last), size):
-        chunk = raw[start:start + size]
+        chunk = raw[start : start + size]
         encoded = _base64(chunk)
         yield dict(data={"base64": encoded}, is_last=last and start + len(chunk) == len(raw))
 
@@ -337,8 +339,10 @@ class _Process:
             return True
         # Limit the decoder's temporary list of single-byte objects.
         encoded = page["base64"]
-        chunk = b"".join(binascii.a2b_base64(encoded[i:i + 1024].encode())
-                         for i in range(0, len(encoded), 1024))
+        chunk = b"".join(
+            binascii.a2b_base64(encoded[i : i + 1024].encode())
+            for i in range(0, len(encoded), 1024)
+        )
         if page["next"] != offset + len(chunk):
             raise SubprocessError("invalid shell stream offset")
         buf.extend(chunk)
@@ -353,14 +357,20 @@ class _Process:
 
     def _logs_needed(self, snapshot):
         for name, sink, _ in self._streams:
-            if name not in self._raw and sink != DEVNULL and (snapshot.get(name + "_omitted_chars") or (
-                name == "out" and snapshot.get("is_eof") is False
-            )):
+            if (
+                name not in self._raw
+                and sink != DEVNULL
+                and (
+                    snapshot.get(name + "_omitted_chars")
+                    or (name == "out" and snapshot.get("is_eof") is False)
+                )
+            ):
                 yield name
 
     async def _op_async(self, operation, **options):
-        return await _async("session.shell_operation", handle=self._handle,
-                            operation=operation, options=options)
+        return await _async(
+            "session.shell_operation", handle=self._handle, operation=operation, options=options
+        )
 
     async def _read_page_async(self, name):
         offset = len(self._raw[name])
@@ -389,8 +399,9 @@ class _Process:
                 break
             start = time.ticks_ms()
             step = 600 if remaining is None else min(600, max(0, remaining))
-            reply = await _async("session.shell_wait", handles=[self._handle], timeout=step,
-                                 **options)
+            reply = await _async(
+                "session.shell_wait", handles=[self._handle], timeout=step, **options
+            )
             if reply.get("finished"):
                 self._snapshot = reply["finished"][0]["snapshot"]
                 continue
@@ -431,12 +442,15 @@ class _Process:
 def _handle_list(info):
     """Return the sorted handle values of a STARTUPINFO that sets only handle_list."""
     attributes = getattr(info, "lpAttributeList", None) or {}
-    if (getattr(info, "dwFlags", 0) or getattr(info, "wShowWindow", 0)
-            or getattr(info, "hStdInput", None) is not None
-            or getattr(info, "hStdOutput", None) is not None
-            or getattr(info, "hStdError", None) is not None
-            or not isinstance(attributes, dict)
-            or [key for key in attributes if key != "handle_list"]):
+    if (
+        getattr(info, "dwFlags", 0)
+        or getattr(info, "wShowWindow", 0)
+        or getattr(info, "hStdInput", None) is not None
+        or getattr(info, "hStdOutput", None) is not None
+        or getattr(info, "hStdError", None) is not None
+        or not isinstance(attributes, dict)
+        or [key for key in attributes if key != "handle_list"]
+    ):
         raise ValueError(_UNSUPPORTED)
     handles = set()
     for handle in attributes.get("handle_list") or ():
@@ -467,9 +481,19 @@ def _windows_launch(flags, info):
     return ops, extra
 
 
-def _launch_defaults(*, pass_fds=(), restore_signals=True,
-                     creationflags=0, startupinfo=None, group=None, extra_groups=None,
-                     user=None, umask=-1, pipesize=-1, process_group=None):
+def _launch_defaults(
+    *,
+    pass_fds=(),
+    restore_signals=True,
+    creationflags=0,
+    startupinfo=None,
+    group=None,
+    extra_groups=None,
+    user=None,
+    umask=-1,
+    pipesize=-1,
+    process_group=None,
+):
     """Refuse options a shell task cannot honour; return launch ops, pass_fds, extra options."""
     if _WINDOWS and pass_fds:
         raise ValueError("pass_fds not supported on Windows.")
@@ -477,9 +501,16 @@ def _launch_defaults(*, pass_fds=(), restore_signals=True,
     if _WINDOWS:
         ops, extra = _windows_launch(creationflags, startupinfo)
         creationflags, startupinfo = 0, None
-    if (not restore_signals or creationflags
-            or startupinfo is not None or group is not None or extra_groups is not None
-            or user is not None or pipesize != -1 or process_group not in (None, -1, 0)):
+    if (
+        not restore_signals
+        or creationflags
+        or startupinfo is not None
+        or group is not None
+        or extra_groups is not None
+        or user is not None
+        or pipesize != -1
+        or process_group not in (None, -1, 0)
+    ):
         raise ValueError(_UNSUPPORTED)
     if process_group == 0:
         ops.append({"op": "setpgid"})
@@ -501,7 +532,7 @@ def _umask_op(mask):
 
 
 def _pass_fds(fds):
-    targets = sorted(set(_int(fd, 3, 0x7fffffff, "pass_fds entry") for fd in fds))
+    targets = sorted(set(_int(fd, 3, 0x7FFFFFFF, "pass_fds entry") for fd in fds))
     if len(targets) > _MAX_FDS:
         raise ValueError("pass_fds allows at most %d descriptors" % _MAX_FDS)
     return targets
@@ -550,11 +581,12 @@ def _preexec(fn):
             return False, [{"op": "nice", "value": _int(args[0], 1, 19, "nice increment")}]
         if _is("resource", "setrlimit", func) and len(args) == 2:
             return False, [_rlimit_op(args[0], args[1])]
-        if (_is("signal", "signal", func) and len(args) == 2
-                and _is("signal", "SIG_DFL", args[1])):
+        if _is("signal", "signal", func) and len(args) == 2 and _is("signal", "SIG_DFL", args[1]):
             return False, [{"op": "reset_signal", "signal": _int(int(args[0]), 1, 64, "signal")}]
-    raise ValueError("Unsupported preexec_fn: use os.setsid, os.setpgrp or functools.partial "
-                     "of os.umask, os.nice, resource.setrlimit or signal.signal(sig, SIG_DFL)")
+    raise ValueError(
+        "Unsupported preexec_fn: use os.setsid, os.setpgrp or functools.partial "
+        "of os.umask, os.nice, resource.setrlimit or signal.signal(sig, SIG_DFL)"
+    )
 
 
 def _launch(options, launch, preexec_fn):
@@ -585,10 +617,27 @@ def _signal_task(process, sig):
 
 
 class Popen(_Process):
-    def __init__(self, args, bufsize=-1, executable=None, stdin=None, stdout=None, stderr=None,
-                 preexec_fn=None, close_fds=True, shell=False, cwd=None, env=None,
-                 universal_newlines=None, *, text=None, encoding=None, errors=None,
-                 start_new_session=False, **launch):
+    def __init__(
+        self,
+        args,
+        bufsize=-1,
+        executable=None,
+        stdin=None,
+        stdout=None,
+        stderr=None,
+        preexec_fn=None,
+        close_fds=True,
+        shell=False,
+        cwd=None,
+        env=None,
+        universal_newlines=None,
+        *,
+        text=None,
+        encoding=None,
+        errors=None,
+        start_new_session=False,
+        **launch,
+    ):
         extra = {}
         fds = _launch(extra, launch, preexec_fn)
         if _call is None:
@@ -597,7 +646,11 @@ class Popen(_Process):
             raise ValueError("Unsupported subprocess launch options")
         if bufsize is not None and not isinstance(bufsize, int):
             raise TypeError("bufsize must be an integer")
-        if text is not None and universal_newlines is not None and bool(text) != bool(universal_newlines):
+        if (
+            text is not None
+            and universal_newlines is not None
+            and bool(text) != bool(universal_newlines)
+        ):
             raise SubprocessError("text and universal_newlines disagree")
         if encoding and encoding.lower().replace("-", "") != "utf8":
             raise ValueError("Vis shell streams use UTF-8")
@@ -613,8 +666,9 @@ class Popen(_Process):
         self._settle(self._snapshot)
 
     def _operation(self, operation, **options):
-        return _host("session.shell_operation", handle=self._handle, operation=operation,
-                     options=options)
+        return _host(
+            "session.shell_operation", handle=self._handle, operation=operation, options=options
+        )
 
     def _read_page(self, name):
         offset = len(self._raw[name])
@@ -697,7 +751,9 @@ class Popen(_Process):
                         else:
                             exc.stderr = partial
             raise
-        return tuple(pipe.read() if pipe is not None else None for pipe in (self.stdout, self.stderr))
+        return tuple(
+            pipe.read() if pipe is not None else None for pipe in (self.stdout, self.stderr)
+        )
 
     def kill(self):
         if self.returncode is None:
@@ -769,8 +825,18 @@ class ShellTask:
         snapshot = row["snapshot"]
         await self._process._settle_async(snapshot)
         self._finish()
-        keys = ("status", "pid", "exit", "stdout", "stderr", "out", "waiting_for_input",
-                "note", "timed_out", "timeout_secs")
+        keys = (
+            "status",
+            "pid",
+            "exit",
+            "stdout",
+            "stderr",
+            "out",
+            "waiting_for_input",
+            "note",
+            "timed_out",
+            "timeout_secs",
+        )
         return {key: snapshot[key] for key in keys if key in snapshot}
 
     async def send(self, text, *, eof=False):
@@ -779,16 +845,24 @@ class ShellTask:
 
     def facts(self):
         snapshot = self._process._snapshot
-        return dict(status=snapshot.get("status"), pid=self.pid, exit=self.returncode,
-                    duration_ms=snapshot.get("duration_ms") or snapshot.get("uptime_ms"),
-                    timed_out=snapshot.get("timed_out"), note=snapshot.get("note"),
-                    stdout=self.stdout, stderr=self.stderr)
+        return dict(
+            status=snapshot.get("status"),
+            pid=self.pid,
+            exit=self.returncode,
+            duration_ms=snapshot.get("duration_ms") or snapshot.get("uptime_ms"),
+            timed_out=snapshot.get("timed_out"),
+            note=snapshot.get("note"),
+            stdout=self.stdout,
+            stderr=self.stderr,
+        )
 
     async def cancel(self):
         return await self._process._op_async("cancel")
 
     async def logs(self, stream="out", *, offset=0):
-        return await self._process._op_async("logs", stream=stream, offset=offset, max_pages=1000000)
+        return await self._process._op_async(
+            "logs", stream=stream, offset=offset, max_pages=1000000
+        )
 
 
 def _complete(process, timeout, check):
@@ -860,8 +934,16 @@ def check_output(*popenargs, timeout=None, **kwargs):
 
 
 def getstatusoutput(cmd, *, encoding=None, errors=None):
-    result = run(cmd, shell=True, stdout=PIPE, stderr=STDOUT, timeout=None,
-                 text=True, encoding=encoding, errors=errors)
+    result = run(
+        cmd,
+        shell=True,
+        stdout=PIPE,
+        stderr=STDOUT,
+        timeout=None,
+        text=True,
+        encoding=encoding,
+        errors=errors,
+    )
     output = result.stdout
     return result.returncode, output[:-1] if output.endswith("\n") else output
 
@@ -1008,8 +1090,20 @@ class Process(_Process):
         _signal_task(self, sig)
 
 
-async def _create_async(args, stdin, stdout, stderr, limit, *, shell, cwd=None, env=None,
-                        start_new_session=False, preexec_fn=None, **launch):
+async def _create_async(
+    args,
+    stdin,
+    stdout,
+    stderr,
+    limit,
+    *,
+    shell,
+    cwd=None,
+    env=None,
+    start_new_session=False,
+    preexec_fn=None,
+    **launch,
+):
     extra = {}
     fds = _launch(extra, launch, preexec_fn)
     if _call_async is None:
@@ -1025,13 +1119,17 @@ async def _create_async(args, stdin, stdout, stderr, limit, *, shell, cwd=None, 
     return process
 
 
-async def create_subprocess_exec(program, *args, stdin=None, stdout=None, stderr=None,
-                                 limit=65536, **kwargs):
-    return await _create_async((program,) + args, stdin, stdout, stderr, limit,
-                               shell=False, **kwargs)
+async def create_subprocess_exec(
+    program, *args, stdin=None, stdout=None, stderr=None, limit=65536, **kwargs
+):
+    return await _create_async(
+        (program,) + args, stdin, stdout, stderr, limit, shell=False, **kwargs
+    )
 
 
-async def create_subprocess_shell(cmd, stdin=None, stdout=None, stderr=None, limit=65536, **kwargs):
+async def create_subprocess_shell(
+    cmd, stdin=None, stdout=None, stderr=None, limit=65536, **kwargs
+):
     return await _create_async(cmd, stdin, stdout, stderr, limit, shell=True, **kwargs)
 
 

@@ -96,8 +96,15 @@ def read_float(token):
     text = token[1:] if sign < 0 else token
     mantissa, *power = text.split("e")
     whole, *fraction = mantissa.split(".")
-    if (len(power) > 1 or len(fraction) > 1 or not whole.isdigit()
-            or len(whole) > 1 and whole[0] == "0" or fraction and not fraction[0].isdigit()):
+    if (
+        len(power) > 1
+        or len(fraction) > 1
+        or not whole.isdigit()
+        or len(whole) > 1
+        and whole[0] == "0"
+        or fraction
+        and not fraction[0].isdigit()
+    ):
         raise ValueError("Invalid checkpoint float")
     exponent = 0
     if power:
@@ -246,13 +253,20 @@ def state_value(value, nodes, writing=None, depth=0, refs=None):
             return [tag, pending[ident]]
         pending[ident] = len(saved) + len(pending)
         if kind is list or kind is set:
-            return [kind.__name__, [state_value(item, nodes, writing, depth + 1) for item in value]]
+            return [
+                kind.__name__,
+                [state_value(item, nodes, writing, depth + 1) for item in value],
+            ]
         pairs = []
         for key, item in value.items():
             if type(key) is not str:
                 raise ValueError("Non-string key")
-            pairs.append([state_value(key, nodes, writing, depth + 1),
-                          state_value(item, nodes, writing, depth + 1)])
+            pairs.append(
+                [
+                    state_value(key, nodes, writing, depth + 1),
+                    state_value(item, nodes, writing, depth + 1),
+                ]
+            )
         return ["dict", pairs]
     raise ValueError("Unsupported checkpoint value")
 
@@ -269,13 +283,13 @@ def canonical_controls(line):
             out.extend(line[start:])
             return bytes(out)
         out.extend(line[start:pos])
-        token = line[pos:pos + 6]
+        token = line[pos : pos + 6]
         if token in (b"\\u0008", b"\\u000c"):
             out.extend(b"\\b" if token == b"\\u0008" else b"\\f")
             start = pos + 6
         else:
             # Skip the entire escape, including a literal backslash.
-            out.extend(line[pos:pos + 2])
+            out.extend(line[pos : pos + 2])
             start = pos + 2
 
 
@@ -293,16 +307,19 @@ def restore_state(data, scope):
         entry = json.loads(line.decode("utf-8", "strict"))
         if not start and type(entry) is dict:
             rows = entry.get("definitions")
-            if (len(entry) != 1 or type(rows) is not list or len(rows) > declarations.TRACKED
-                    or encode(entry) != line):
+            if (
+                len(entry) != 1
+                or type(rows) is not list
+                or len(rows) > declarations.TRACKED
+                or encode(entry) != line
+            ):
                 raise ValueError("Invalid state header")
             segments = {}
             for row in rows:
                 if type(row) is not list or len(row) != 2:
                     raise ValueError("Invalid definition")
                 name, segment = row
-                if (not state_name(name) or name in segments
-                        or type(segment) is not str):
+                if not state_name(name) or name in segments or type(segment) is not str:
                     raise ValueError("Invalid or conflicting definition")
                 segments[name] = segment
             # Resolve math imports before helpers regardless of declaration order.
@@ -386,8 +403,11 @@ class Peer:
             name = ".".join(tool["path"])
             if name in tools:
                 raise ValueError("Duplicate binding")
-            params = [p["name"] for p in tool["params"]
-                      if p["kind"] in ("positional_only", "positional_or_keyword")]
+            params = [
+                p["name"]
+                for p in tool["params"]
+                if p["kind"] in ("positional_only", "positional_or_keyword")
+            ]
             tools[name] = (tool["id"], params)
         bindings = dict(__name__="__vis_session__", print=self.output, asyncio=asyncio, json=json)
         session.bind(bindings, frame["context"], tools, revision, self.invoke)
@@ -435,13 +455,15 @@ class Peer:
             size = min(self.remaining, self.limits.get("output_event_bytes", 16384))
             chunk = text[:size]
             while len(chunk.encode()) > size:
-                chunk = chunk[:len(chunk) // 2]
+                chunk = chunk[: len(chunk) // 2]
             if not chunk:
                 break
             self.seq += 1
             self.remaining -= len(chunk.encode())
-            self.wire.send(dict(event="output", eval=self.active, seq=self.seq, stream=stream, text=chunk))
-            text = text[len(chunk):]
+            self.wire.send(
+                dict(event="output", eval=self.active, seq=self.seq, stream=stream, text=chunk)
+            )
+            text = text[len(chunk) :]
         if text:
             self.truncated = True
 
@@ -452,8 +474,12 @@ class Peer:
         return self.sent
 
     def start_call(self, revision, tool, args, cleanup=False):
-        if (revision != self.revision or not self.active or self.task.done()
-                or (self.interrupted and not cleanup)):
+        if (
+            revision != self.revision
+            or not self.active
+            or self.task.done()
+            or (self.interrupted and not cleanup)
+        ):
             raise RuntimeError("Stale tool call")
         if len(self.pending) >= self.limits.get("pending_invokes", 16) or not self.calls_left:
             raise ValueError("Too many calls")
@@ -464,7 +490,9 @@ class Peer:
         self.calls_left -= 1
         slot = [asyncio.Event()]
         if len(data) > CHUNK or len(data) + 512 > self.limits.get("frame_bytes", 2 << 20):
-            ident = self.request("invoke", slot, revision=revision, tool=tool, args_blob=seal(data))
+            ident = self.request(
+                "invoke", slot, revision=revision, tool=tool, args_blob=seal(data)
+            )
             self.wire.send_bulk(ident, data)
         else:
             self.request("invoke", slot, revision=revision, tool=tool, args=args)
@@ -653,7 +681,9 @@ class Peer:
             if op != "hello" or frame["protocol_version"] != 2 or frame["role"] != "session":
                 raise ValueError("Expected session hello")
             self.limits = frame["limits"].copy()
-            value = dict(protocol_version=2, role="session", features=[], limits=self.limits, codec=CODEC)
+            value = dict(
+                protocol_version=2, role="session", features=[], limits=self.limits, codec=CODEC
+            )
         elif op == "shutdown":
             self.reply(ident, {})
             return False

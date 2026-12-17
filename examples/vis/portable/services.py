@@ -21,19 +21,27 @@ class Backend:
 
     def check_declaration(self, declaration):
         permissions = declaration.get("permissions", {})
-        if (not isinstance(permissions, dict) or any(k != "env" for k in permissions)
-                or not isinstance(permissions.get("env", []), list)
-                or not all(name(k) for k in permissions.get("env", []))):
+        if (
+            not isinstance(permissions, dict)
+            or any(k != "env" for k in permissions)
+            or not isinstance(permissions.get("env", []), list)
+            or not all(name(k) for k in permissions.get("env", []))
+        ):
             raise Fault("unsupported", "Expected environment permissions only.")
         settings = declaration.get("settings", [])
         if not isinstance(settings, list):
             raise Fault("unsupported", "Expected settings.")
         keys = set()
         for row in settings:
-            if (not isinstance(row, dict) or not name(row.get("id")) or row["id"] in keys
-                    or not name(row.get("label")) or row.get("type") != "boolean"
-                    or type(row.get("default")) is not bool
-                    or any(k not in ("id", "type", "label", "default") for k in row)):
+            if (
+                not isinstance(row, dict)
+                or not name(row.get("id"))
+                or row["id"] in keys
+                or not name(row.get("label"))
+                or row.get("type") != "boolean"
+                or type(row.get("default")) is not bool
+                or any(k not in ("id", "type", "label", "default") for k in row)
+            ):
                 raise Fault("unsupported", "Expected distinct boolean settings.")
             keys.add(row["id"])
         self.owner = declaration["name"]
@@ -44,9 +52,13 @@ class Backend:
         if not isinstance(context, dict):
             return await worker.respond(request)
         session = context.get("session")
-        binding = _binding.Binding(self, "host", self.owner,
-                                   session.get("id") if isinstance(session, dict) else None,
-                                   call=dict(context, id=request["call"]))
+        binding = _binding.Binding(
+            self,
+            "host",
+            self.owner,
+            session.get("id") if isinstance(session, dict) else None,
+            call=dict(context, id=request["call"]),
+        )
         task = asyncio.current_task()
         self.active[task] = binding
         token = _binding.current.set(binding)

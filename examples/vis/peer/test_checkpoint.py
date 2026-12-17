@@ -7,6 +7,7 @@ import sys
 class Host:
     def __init__(self):
         from adapter import Peer
+
         self.peer = Peer(self)
 
     def send(self, frame):
@@ -46,12 +47,16 @@ async def exchange():
     scope = host.peer.scope
     assert scope["dist"](9) == 5
     assert scope["root"](16) == 4
-    await host.peer.execute("import math as m\ndef twice(x): return x * 2\ndef obsolete(): return 42")
+    await host.peer.execute(
+        "import math as m\ndef twice(x): return x * 2\ndef obsolete(): return 42"
+    )
     await host.peer.execute("obsolete = 7")
     scope["data"]["items"].append(17)
     cycle = []
     cycle.append(cycle)
-    scope.update(pair=(1,), large=1 << 4096, cycle=cycle, inf=float("inf"), from_peer={"key": [True, -17]})
+    scope.update(
+        pair=(1,), large=1 << 4096, cycle=cycle, inf=float("inf"), from_peer={"key": [True, -17]}
+    )
     result = await host.ask(5, "capture", sink=dict(max_bytes=4096))
     assert sorted(row["name"] for row in result["omissions"]) == ["inf", "large"], result
     fresh = Host()
@@ -79,16 +84,35 @@ async def exchange():
     await limited.peer.dispatch(dict(id=5, op="capture", sink=dict(max_bytes=32)))
     assert limited.reply["error"]["code"] == "blob"
 
-    for row in (b'["x",["tuple",1]]\n', b'["ok",0]\n', b'["__x",1]\n', b'["x",2]',
-                b'["x",["dict",[["a",1],["a",2]]]]\n', b'["x",["dict",[[1,2]]]]\n',
-                b'["x",1e-999]\n', b'["x",1e309]\n', b'["x",1.0 2]\n',
-                b'["x",1e+]\n', b'["x",01.2]\n', b'["x",1.2.3]\n',
-                b'["x" 1]\n', b'["x",1e999]\n', b'["x","\xff"]\n'):
+    for row in (
+        b'["x",["tuple",1]]\n',
+        b'["ok",0]\n',
+        b'["__x",1]\n',
+        b'["x",2]',
+        b'["x",["dict",[["a",1],["a",2]]]]\n',
+        b'["x",["dict",[[1,2]]]]\n',
+        b'["x",1e-999]\n',
+        b'["x",1e309]\n',
+        b'["x",1.0 2]\n',
+        b'["x",1e+]\n',
+        b'["x",01.2]\n',
+        b'["x",1.2.3]\n',
+        b'["x" 1]\n',
+        b'["x",1e999]\n',
+        b'["x","\xff"]\n',
+    ):
         await reject(b'["ok",1]\n' + row)
-    for text in ("import os", "import math; print(0)", "import math as other",
-                 "def math(x=print(1)): return x", "@print\ndef math(): return 1",
-                 "def math(): return 1\nprint(0)", "def math(): return open(1)",
-                 "def math(): return math.__dict__", "def math(): return 1; print(0)"):
+    for text in (
+        "import os",
+        "import math; print(0)",
+        "import math as other",
+        "def math(x=print(1)): return x",
+        "@print\ndef math(): return 1",
+        "def math(): return 1\nprint(0)",
+        "def math(): return open(1)",
+        "def math(): return math.__dict__",
+        "def math(): return 1; print(0)",
+    ):
         await reject(encode_header([["math", text]]))
     row = ["math", "import math"]
     await reject(encode_header([row, row]))
@@ -101,14 +125,16 @@ async def collisions():
 
     header = encode_header([["square", "def square(x): return x * x"]])
     data = header + b'["tool",42]\n["other",17]\n'
-    for suffix in (b'["tool",2]\n', b'["square",2]\n', b'["tool" 42]\n', b''):
+    for suffix in (b'["tool",2]\n', b'["square",2]\n', b'["tool" 42]\n', b""):
         host = Host()
         await host.start()
         tools = [dict(id=i, path=[name], params=[]) for i, name in enumerate(("tool", "square"))]
         await host.ask(3, "configure", revision=2, context={}, tools=tools)
         bindings = host.peer.scope.copy()
         host.data = data + suffix
-        await host.peer.dispatch(dict(id=4, op="restore", codec=host.codec, source=seal(host.data)))
+        await host.peer.dispatch(
+            dict(id=4, op="restore", codec=host.codec, source=seal(host.data))
+        )
         if suffix:
             assert host.reply["error"]["code"] == "codec"
             assert host.peer.scope == bindings
@@ -132,6 +158,7 @@ async def collisions():
 
 def encode_header(rows):
     from adapter import encode
+
     return encode({"definitions": rows}) + b"\n"
 
 
@@ -157,9 +184,19 @@ def cross_test():
     import session_state
     from session_contract import CODEC
 
-    state = dict(data={"items": [None, False, 1.25, 0.1, 3.14, -5, "żółw\n🦋", ["list", []]]}, big=1 << 4095)
-    floats = [1.2345678901234567, -0.0, sys.float_info.max, sys.float_info.min,
-              5e-324, 1e-300, -1.23456789e+90, 9007199254740992.0]
+    state = dict(
+        data={"items": [None, False, 1.25, 0.1, 3.14, -5, "żółw\n🦋", ["list", []]]}, big=1 << 4095
+    )
+    floats = [
+        1.2345678901234567,
+        -0.0,
+        sys.float_info.max,
+        sys.float_info.min,
+        5e-324,
+        1e-300,
+        -1.23456789e90,
+        9007199254740992.0,
+    ]
     state["data"]["floats"] = floats
     loop = ([],)
     loop[0].append(loop)
@@ -169,14 +206,20 @@ def cross_test():
     with tempfile.TemporaryDirectory() as work:
         src, dst = Path(work) / "src", Path(work) / "dst"
         omissions = []
-        source = ("import math\nfrom math import sqrt as root\n"
-                  "def dist(x, y=4):\n    return math.sqrt(x) + y / 2")
+        source = (
+            "import math\nfrom math import sqrt as root\n"
+            "def dist(x, y=4):\n    return math.sqrt(x) + y / 2"
+        )
         tracked = {}
         exec(compile(source, "<test>", "exec"), state)
         session_eval.record(state, tracked, ast.parse(source), source, "<test>", set())
-        src.write_bytes(b''.join(session_state.capture(state, set(), 4096, omissions, 4096, tracked)))
+        src.write_bytes(
+            b"".join(session_state.capture(state, set(), 4096, omissions, 4096, tracked))
+        )
         assert not omissions
-        subprocess.run([sys.argv[1], "-X", "heapsize=32m", __file__, json.dumps(CODEC), src, dst], check=True)
+        subprocess.run(
+            [sys.argv[1], "-X", "heapsize=32m", __file__, json.dumps(CODEC), src, dst], check=True
+        )
         state["data"]["items"].append(17)
         state["from_peer"] = {"key": [True, -17]}
         values, declarations = session_state.restore(dst.read_bytes(), set())
@@ -189,7 +232,9 @@ def cross_test():
         shared = values.pop("shared")
         assert shared[0] is shared[1] and shared[0] == {42}
         assert values.pop("pair") == (1,)
-        assert values == dict(data=state["data"], big=state["big"], from_peer=state["from_peer"], obsolete=7)
+        assert values == dict(
+            data=state["data"], big=state["big"], from_peer=state["from_peer"], obsolete=7
+        )
         assert not session_eval.restore_definitions(values, declarations, set(), {})
         assert values["dist"](16, 6) == 7 and values["root"](9) == 3
         assert values["m"] is state["math"] and values["twice"](5) == 10
@@ -197,6 +242,7 @@ def cross_test():
 
 if sys.implementation.name == "micropython":
     import asyncio
+
     sys.path.append("examples/vis")
     asyncio.run(exchange())
 elif __name__ == "__main__":

@@ -33,24 +33,24 @@ class Wire:
         await asyncio.sleep(10)
 
     def text(self, stream):
-        return ''.join(f['text'] for f in self.frames if f['stream'] == stream)
+        return "".join(f["text"] for f in self.frames if f["stream"] == stream)
 
 
 stdout, stderr, original = sys.stdout, sys.stderr, builtins.print
-if sys.implementation.name == 'micropython':
+if sys.implementation.name == "micropython":
     try:
         from adapter import Peer
     except ImportError:
-        print('SKIP')
+        print("SKIP")
         raise SystemExit
     wire = Wire()
     peer = Peer(wire)
     peer.limits = {}
     peer.configure(dict(revision=1, context={}, tools=[]))
     result = asyncio.run(peer.evaluate(dict(id=1, source=dict(text=code))))
-    assert result['status'] == 'ok', result
+    assert result["status"] == "ok", result
     assert sys.stdout is stdout and sys.stderr is stderr and builtins.print is original
-    print(repr(wire.text('stdout')), repr(wire.text('stderr')))
+    print(repr(wire.text("stdout")), repr(wire.text("stderr")))
 else:
     sys.stdout = out = io.StringIO()
     sys.stderr = err = io.StringIO()

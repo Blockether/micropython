@@ -1,5 +1,18 @@
-from typing import (Annotated, Generic, Literal, NamedTuple, Optional, TypeVar, TypedDict,
-                    Union, get_args, get_origin, get_overloads, get_type_hints, overload)
+from typing import (
+    Annotated,
+    Generic,
+    Literal,
+    NamedTuple,
+    Optional,
+    TypeVar,
+    TypedDict,
+    Union,
+    get_args,
+    get_origin,
+    get_overloads,
+    get_type_hints,
+    overload,
+)
 
 
 T = TypeVar("T", bound=str, covariant=True)
@@ -7,9 +20,7 @@ assert T.__bound__ is str and T.__covariant__
 
 
 class Box(Generic[T]):
-    value: Annotated[
-        str, "a=#("
-    ]
+    value: Annotated[str, "a=#("]
 
 
 class Message(TypedDict):

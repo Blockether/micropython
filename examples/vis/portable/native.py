@@ -7,8 +7,20 @@ import select
 import sys
 import _vis
 from package import source_dirs, source_files
-from adapter import (FIELDS, Fault, Worker, check_tools, decode, error, finish_sdk, name,
-                     number, ordered_parameters, register, same)
+from adapter import (
+    FIELDS,
+    Fault,
+    Worker,
+    check_tools,
+    decode,
+    error,
+    finish_sdk,
+    name,
+    number,
+    ordered_parameters,
+    register,
+    same,
+)
 
 
 def read_file(path, maximum):
@@ -20,9 +32,14 @@ def read_file(path, maximum):
 
 
 def check_path(path):
-    if (not isinstance(path, str) or not path.startswith("/") or len(path) > 4096
-            or any(ord(char) < 32 for char in path)
-            or "\0" in path or any(p in ("", ".", "..") for p in path.split("/")[1:])):
+    if (
+        not isinstance(path, str)
+        or not path.startswith("/")
+        or len(path) > 4096
+        or any(ord(char) < 32 for char in path)
+        or "\0" in path
+        or any(p in ("", ".", "..") for p in path.split("/")[1:])
+    ):
         raise Fault("invalid-entry", "Expected an absolute snapshot path.")
 
 
@@ -49,7 +66,9 @@ def discover_sdk(source, scope, bindings, entry):
             if not isinstance(declaration, dict) or "implementations" in declaration:
                 raise Fault("unsupported", "Expected inline tool metadata.")
             check_tools(declaration)
-            package = bindings.PackageBindings(dict(declaration, implementations={"python": entry}))
+            package = bindings.PackageBindings(
+                dict(declaration, implementations={"python": entry})
+            )
             token = bindings.current.set(package)
             try:
                 super().__init__()
@@ -78,8 +97,12 @@ class GatewayWorker(Worker):
 
     def discover(self, root, entry, source_dir):
         check_path(root)
-        if (not name(entry) or len(entry) > 255 or not entry.endswith(".py")
-                or any(c in "/\\:#" or ord(c) < 32 or ord(c) == 127 for c in entry)):
+        if (
+            not name(entry)
+            or len(entry) > 255
+            or not entry.endswith(".py")
+            or any(c in "/\\:#" or ord(c) < 32 or ord(c) == 127 for c in entry)
+        ):
             raise Fault("invalid-entry", "Give a Python filename.")
         origin = root if source_dir is None else source_dir
         check_path(origin)
@@ -97,8 +120,12 @@ class GatewayWorker(Worker):
             metadata = getattr(scope.get("ext"), "declaration", None)
         else:
             metadata, bound = discover_sdk(source, scope, self.bindings, entry)
-        if (not isinstance(metadata, dict) or not name(metadata.get("description"))
-                or "implementations" in metadata or "runtime" in metadata):
+        if (
+            not isinstance(metadata, dict)
+            or not name(metadata.get("description"))
+            or "implementations" in metadata
+            or "runtime" in metadata
+        ):
             raise Fault("unsupported", "Supply tool metadata with Extension(declaration=...).")
         declaration = json.loads(json.dumps(metadata))
         if self.bindings is None:
@@ -109,8 +136,11 @@ class GatewayWorker(Worker):
 
     async def dispatch(self, request):
         op = request.get("op")
-        if not self.ready or self.stopped or self.tools is not None or not (
-            op == "discover" or (op == "bind" and "origin" in request)
+        if (
+            not self.ready
+            or self.stopped
+            or self.tools is not None
+            or not (op == "discover" or (op == "bind" and "origin" in request))
         ):
             result = await super().dispatch(request)
             if op == "hello":
@@ -120,13 +150,25 @@ class GatewayWorker(Worker):
         allowed = fields + ("op", "id", "source_dir")
         if op == "bind":
             allowed += ("access_requests",)
-        if (any(k not in allowed for k in request) or any(k not in request for k in fields)
-                or ("source_dir" in request and not isinstance(request["source_dir"], str))
-                or (op == "bind" and (request["origin"] != "discovered" or request["prepared"] != {}
-                                     or request.get("access_requests", True) is not True))):
+        if (
+            any(k not in allowed for k in request)
+            or any(k not in request for k in fields)
+            or ("source_dir" in request and not isinstance(request["source_dir"], str))
+            or (
+                op == "bind"
+                and (
+                    request["origin"] != "discovered"
+                    or request["prepared"] != {}
+                    or request.get("access_requests", True) is not True
+                )
+            )
+        ):
             raise Fault("unsupported", "Invalid discovery fields.")
-        key = (request["package_dir"], request["entry" if op == "discover" else "implementation"],
-               request.get("source_dir"))
+        key = (
+            request["package_dir"],
+            request["entry" if op == "discover" else "implementation"],
+            request.get("source_dir"),
+        )
         if self.discovered is None:
             if self.load is None:
                 raise Fault("unsupported", "Start a fresh worker.")
@@ -195,7 +237,9 @@ class Exchange:
     def start(self, call, service, payload):
         worker = self.worker
         self.seq += 1
-        line = json.dumps(dict(id=self.seq, op="host_call", call=call, service=service, payload=payload))
+        line = json.dumps(
+            dict(id=self.seq, op="host_call", call=call, service=service, payload=payload)
+        )
         if len(line.encode()) > worker.maximum:
             raise Fault("frame-limit", "Host call exceeds the frame limit.")
         send(self.writer, line)
@@ -223,8 +267,11 @@ class Exchange:
             if "value" in frame:
                 return frame["value"]
             failure = frame.get("error")
-            if (isinstance(failure, dict) and name(failure.get("code"))
-                    and isinstance(failure.get("message"), str)):
+            if (
+                isinstance(failure, dict)
+                and name(failure.get("code"))
+                and isinstance(failure.get("message"), str)
+            ):
                 raise Fault(failure["code"], failure["message"])
         raise Fault("protocol-mismatch", "Expected the matching host service reply.")
 
@@ -288,6 +335,7 @@ async def main():
         check_path(sys.argv[3])
         sys.path[:] = [sys.argv[3], ".frozen"]
         from blockether.vis import _extension_bindings as bindings
+
         sys.path.append(worker_dir)
     elif len(sys.argv) != 2:
         raise ValueError("Expected DIRECTORY|--gateway [--sdk /absolute/sdk/src]")
@@ -297,6 +345,7 @@ async def main():
         worker = Worker(pinned(sys.argv[1]), bindings)
     if bindings is not None:
         from services import Backend
+
         exchange = Exchange(reader, writer, worker)
         worker.backend = Backend(exchange)
     while not worker.stopped:
@@ -312,8 +361,11 @@ async def main():
             exchange.deliver(request)
             continue
         call = request.get("call")
-        if (worker.tools is not None and request.get("op") == "call"
-                and (name(call) or number(call))):
+        if (
+            worker.tools is not None
+            and request.get("op") == "call"
+            and (name(call) or number(call))
+        ):
             if call in worker.active or len(worker.active) >= 64:
                 send(writer, worker.encode(request["id"], error("busy", "Call not available.")))
                 continue

@@ -14,9 +14,13 @@ def evaluate(text):
         dict(id=3, op="eval", revision=1, source=dict(text=text)),
         dict(id=4, op="shutdown"),
     ]
-    with subprocess.Popen([sys.argv[1], str(Path(__file__).with_name("main.py"))],
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, text=True) as proc:
+    with subprocess.Popen(
+        [sys.argv[1], str(Path(__file__).with_name("main.py"))],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as proc:
         timer = threading.Timer(5, proc.kill)
         timer.start()
         replies = []
@@ -85,4 +89,4 @@ import _thread, time, sys
 sys.atexit(lambda: sys.stderr.write('guest exit'))
 _thread.start_new_thread(time.sleep, (30,))
 """)
-    assert status == 1 and not replies and 'guest exit' not in errors, (replies, errors)
+    assert status == 1 and not replies and "guest exit" not in errors, (replies, errors)

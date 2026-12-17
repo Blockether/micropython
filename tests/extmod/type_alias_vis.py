@@ -14,6 +14,7 @@ except TypeError:
 else:
     raise AssertionError
 from types import MappingProxyType, UnionType
+
 assert isinstance(str | int, UnionType)
 assert not isinstance(list[str], UnionType)
 data = {"a": 1}

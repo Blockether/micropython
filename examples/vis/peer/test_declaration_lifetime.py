@@ -22,7 +22,9 @@ async def test_lifetime():
     # The helper and a large, unrelated literal share a compiled block.
     for i in range(36):
         name = "helper" + str(i)
-        await peer.execute("payload = '" + "x" * 32768 + str(i) + "'\ndef " + name + "(): return 1")
+        await peer.execute(
+            "payload = '" + "x" * 32768 + str(i) + "'\ndef " + name + "(): return 1"
+        )
         assert name in peer.tracked
         await peer.execute("del payload, " + name)
         gc.collect()
@@ -33,7 +35,9 @@ async def test_lifetime():
     assert dict(declarations.capture(peer.scope, {}, peer.tracked)) == {"kept": source}
 
     scope = {}
-    values, tracked = restore_state(b'{"definitions":[["kept","def kept(x): return x + 1"]]}\n', scope)
+    values, tracked = restore_state(
+        b'{"definitions":[["kept","def kept(x): return x + 1"]]}\n', scope
+    )
     scope.update(values)
     gc.collect()
     assert dict(declarations.capture(scope, {}, tracked)) == {"kept": source}

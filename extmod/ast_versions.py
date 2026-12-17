@@ -59,7 +59,7 @@ def _field_keywords(token):
             continue
         row, start = field.location(i)
         end = field.separator(i + 1)
-        tokens = tokenize(b"(" + data[i + 1:end] + b"\n)")
+        tokens = tokenize(b"(" + data[i + 1 : end] + b"\n)")
         # Legacy async lookahead consumes a field-closing brace or colon
         # in 3.12. The last three tokens are the wrapper ')', newline and EOF.
         if tokens[-4][0] == "async" and data[end] in b"}:":
@@ -98,15 +98,15 @@ def _restore_debug(node, lines, original):
     for part in node.values:
         if isinstance(part, a.FormattedValue) and isinstance(previous, a.Constant):
             if (previous.end_lineno, previous.end_col_offset) > (part.lineno, part.col_offset):
-                rows = lines[part.lineno - 1:previous.end_lineno]
-                rows[-1] = rows[-1][:previous.end_col_offset]
-                rows[0] = rows[0][part.col_offset + 1:]
+                rows = lines[part.lineno - 1 : previous.end_lineno]
+                rows[-1] = rows[-1][: previous.end_col_offset]
+                rows[0] = rows[0][part.col_offset + 1 :]
                 suffix = "\n".join(row.decode().split("#", 1)[0] for row in rows)
                 if suffix and previous.value.endswith(suffix):
                     text = suffix
                     for name, word in original.items():
                         text = text.replace(name, word)
-                    previous.value = previous.value[:-len(suffix)] + text
+                    previous.value = previous.value[: -len(suffix)] + text
         previous = part
 
 
@@ -121,7 +121,7 @@ def parse_legacy(source, mode, version, type_comments):
     for word, line, col in _soft_keywords(tokens):
         if lines is None:
             raw = source.encode()
-            used = {raw[i:i + 5] for i, c in enumerate(raw) if c == 95}
+            used = {raw[i : i + 5] for i, c in enumerate(raw) if c == 95}
             lines = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n").split(b"\n")
         if word not in names:
             for i in range(65536):
@@ -134,7 +134,7 @@ def parse_legacy(source, mode, version, type_comments):
                 raise SyntaxError("too many identifiers")
         if not isinstance(lines[line - 1], bytearray):
             lines[line - 1] = bytearray(lines[line - 1])
-        lines[line - 1][col:col + 5] = names[word].encode()
+        lines[line - 1][col : col + 5] = names[word].encode()
     if lines is not None:
         source = b"\n".join(lines).decode()
     tree = a.parse(source, mode=mode, type_comments=type_comments)
@@ -183,7 +183,11 @@ def validate(tree, source, version):
         elif isinstance(node, (a.AsyncFor, a.AsyncWith, a.Await)):
             # Before 3.7 async and await were soft keywords inside async def.
             _require(version, 5 if in_async else 7, "Async statements and await are")
-        elif lines and isinstance(node, a.Constant) and isinstance(node.value, (int, float, complex)):
+        elif (
+            lines
+            and isinstance(node, a.Constant)
+            and isinstance(node.value, (int, float, complex))
+        ):
             literal = lines[node.lineno - 1][node.col_offset : node.end_col_offset]
             if b"_" in literal:
                 _require(version, 6, "Underscores in numeric literals are")

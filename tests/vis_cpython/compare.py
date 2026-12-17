@@ -28,7 +28,11 @@ def main():
     )
     output = subprocess.run(
         [args.exe, "-X", "heapsize=32m", "-c", DRIVER],
-        input=requests, capture_output=True, encoding="utf-8", timeout=120, check=True,
+        input=requests,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=120,
+        check=True,
     )
     failures = Counter()
     for row, line in zip(cases, output.stdout.split("\n")[:-1], strict=True):
@@ -38,11 +42,23 @@ def main():
         if response == [expected]:
             continue
         actual = response[0] if response else "SyntaxError"
-        index = next((i for i, (x, y) in enumerate(zip(expected, actual)) if x != y),
-                     min(len(expected), len(actual)))
-        reason = "dump" if actual.startswith(("Module(", "Expression(", "Interactive(")) else actual.split(":")[0]
+        index = next(
+            (i for i, (x, y) in enumerate(zip(expected, actual)) if x != y),
+            min(len(expected), len(actual)),
+        )
+        reason = (
+            "dump"
+            if actual.startswith(("Module(", "Expression(", "Interactive("))
+            else actual.split(":")[0]
+        )
         failures[row["origin"].split(":")[0], reason] += 1
-        print(row["origin"], repr(row["source"][:72]), expected[index:index+60], "!=", actual[index:index+60])
+        print(
+            row["origin"],
+            repr(row["source"][:72]),
+            expected[index : index + 60],
+            "!=",
+            actual[index : index + 60],
+        )
     for key, count in failures.most_common():
         print(*key, count)
     print(len(cases) - failures.total(), "passed;", failures.total(), "failed")

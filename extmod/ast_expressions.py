@@ -83,7 +83,9 @@ class Actions:
     def NUMBER(self):
         pos = self.pos
         text = self.text[pos]
-        if not text or not ("0" <= text[0] <= "9" or (text[0] == "." and len(text) > 1 and "0" <= text[1] <= "9")):
+        if not text or not (
+            "0" <= text[0] <= "9" or (text[0] == "." and len(text) > 1 and "0" <= text[1] <= "9")
+        ):
             return None
         node = self.numbers.get(pos)
         if node is None:
@@ -254,7 +256,9 @@ class Actions:
         if kwargs is None:
             return self.at(a.Call(_DUMMY, args, []), start)
         starred = self.seq_extract_starred_exprs(kwargs)
-        return self.at(a.Call(_DUMMY, args + starred, self.seq_delete_starred_exprs(kwargs)), start)
+        return self.at(
+            a.Call(_DUMMY, args + starred, self.seq_delete_starred_exprs(kwargs)), start
+        )
 
     def augoperator(self, op):
         return op
@@ -304,10 +308,12 @@ class Actions:
             elif binary != ("b" in prefix):
                 raise SyntaxError("cannot mix bytes and nonbytes literals")
             width = 3 if text[q : q + 3] == text[q] * 3 else 1
-            body = text[q + width:-width]
+            body = text[q + width : -width]
             if "f" in prefix:
                 formatted = True
-                formatter = _FString(body, "r" in prefix, self.tokens[self.pos], q + width, width == 3)
+                formatter = _FString(
+                    body, "r" in prefix, self.tokens[self.pos], q + width, width == 3
+                )
                 parts.extend(formatter.parts(0))
             else:
                 value = _decode(body, "r" in prefix, binary)
@@ -390,7 +396,7 @@ def _decode(text, raw, binary):
                 if len(digits) != width or any(d not in "0123456789abcdefABCDEF" for d in digits):
                     raise SyntaxError("invalid escape")
                 code = int("".join(digits), 16)
-                if code > 0x10ffff:
+                if code > 0x10FFFF:
                     raise SyntaxError("invalid Unicode code point")
                 c = chr(code)
                 i += width
@@ -439,7 +445,7 @@ class _FString:
 
     def location(self, offset):
         # Fields and text are read in source order. Count UTF-8 bytes only once.
-        span = self.data[self.offset:offset]
+        span = self.data[self.offset : offset]
         self.offset = offset
         if b"\n" in span:
             self.line += span.count(b"\n")
@@ -485,7 +491,7 @@ class _FString:
         if depth:
             raise SyntaxError("missing '}' in f-string")
         if start < self.pos:
-            literal = _decode(data[start:self.pos].decode(), self.raw, False)
+            literal = _decode(data[start : self.pos].decode(), self.raw, False)
             result.append(self.mark(a.Constant(literal, None), self.location(start), self.pos))
         return _joined(result)
 
@@ -497,7 +503,7 @@ class _FString:
         while i < self.size:
             c = data[i]
             if c in b"'\"":
-                prefix = data[max(0, i - 2):i].lower()
+                prefix = data[max(0, i - 2) : i].lower()
                 i = _string(data, i, self.size, prefix.endswith(b"f") or prefix == b"fr")
                 continue
             if c == 35:
@@ -506,7 +512,7 @@ class _FString:
                     break
                 continue
             # CPython 3.12 remembers the last field-level bang for debug text.
-            if not depth and data[i:i + 2] == b"!=":
+            if not depth and data[i : i + 2] == b"!=":
                 self.debug_bang = i
             if data[i : i + 2] in (b"!=", b"==", b"<=", b">="):
                 i += 2
@@ -531,7 +537,7 @@ class _FString:
                 i = data.find(b"\n", i)
                 if i < 0:
                     raise SyntaxError("missing '}' in f-string")
-            elif data[i:i + 2] == b"\\\n":
+            elif data[i : i + 2] == b"\\\n":
                 i += 2
             else:
                 return i

@@ -26,7 +26,9 @@ for prefix in ("with ", "async with "):
     assert len(ast.parse(prefix + "(a, b): pass", type_comments=True).body[0].items) == 2
 
 # Interactive simple statements stop at their first logical newline.
-assert ast.parse("x = 1\n# type: T", mode="single", type_comments=True).body[0].type_comment is None
+assert (
+    ast.parse("x = 1\n# type: T", mode="single", type_comments=True).body[0].type_comment is None
+)
 rejects("if x: pass\n# type: T", mode="single")
 rejects("x = 1\n# type: T")
 for src, expected in (("x=1 #type:", None), ("x=1 #type:\n", ""), ("x=1 \\\n # type: T", "T")):

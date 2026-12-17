@@ -17,7 +17,11 @@ for bom, raw in (
     (b"\x00\x00\xfe\xff", b'\x00\x00\x00"\x00\x00\x4e\x00\x00\x01\xf6\x00\x00\x00\x00"'),
 ):
     for data in (raw, bom + raw):
-        for load, arg in ((json.loads, data), (json.loads, bytearray(data)), (json.load, BytesIO(data))):
+        for load, arg in (
+            (json.loads, data),
+            (json.loads, bytearray(data)),
+            (json.load, BytesIO(data)),
+        ):
             try:
                 print(load(arg) == "一😀")
             except ValueError:

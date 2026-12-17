@@ -15,6 +15,7 @@ if mp or sys.platform == "win32":
     assert not PurePosixPath("D:/data").is_absolute()
     assert Path(r"\\host\share\pkg").parent.as_posix() == "//host/share/"
     if mp:
+
         class Package:
             __path__ = str(folder / "import" / "pkg")
 

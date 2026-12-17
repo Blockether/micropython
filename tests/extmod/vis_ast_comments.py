@@ -22,7 +22,11 @@ tree = ast.parse(source, type_comments=True)
 x, y, z, fn = tree.body
 assert x.type_comment == "str  " and x.end_col_offset == len(source.split("\n")[1])
 assert y.type_comment == "int" and z.type_comment is None
-assert [(i.lineno, i.tag) for i in tree.type_ignores] == [(1, "[file]\n"), (7, " # note"), (17, "")]
+assert [(i.lineno, i.tag) for i in tree.type_ignores] == [
+    (1, "[file]\n"),
+    (7, " # note"),
+    (17, ""),
+]
 args = fn.args
 assert [a.type_comment for a in args.args] == ["int", "tuple"]
 assert args.vararg.type_comment == "str" and args.kwarg.type_comment == "object"
@@ -36,11 +40,15 @@ assert g.type_comment == "() -> str"
 assert g.body[0].type_comment is None and g.body[1].type_comment == "ignored"
 assert ast.parse("1 # type: ignore", mode="eval", type_comments=True).body.value == 1
 
-loop = ast.parse("for x in xs: # type: Item\n with obj: # type: Obj\n  pass", type_comments=True).body[0]
+loop = ast.parse(
+    "for x in xs: # type: Item\n with obj: # type: Obj\n  pass", type_comments=True
+).body[0]
 assert loop.type_comment == "Item" and loop.body[0].type_comment == "Obj"
 line = "é = 1 # type: Résultat"
 assert ast.parse(line.encode(), type_comments=True).body[0].end_col_offset == len(line.encode())
-params = ast.parse("def f(x, # type: X\n /, *, y=1 # type: Y\n): pass", type_comments=True).body[0].args
+params = (
+    ast.parse("def f(x, # type: X\n /, *, y=1 # type: Y\n): pass", type_comments=True).body[0].args
+)
 assert params.posonlyargs[0].type_comment == "X" and params.kwonlyargs[0].type_comment == "Y"
 
 for bad in (

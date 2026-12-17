@@ -84,7 +84,9 @@ CASES = (
 
 def run(exe, *args):
     try:
-        return subprocess.check_output([exe, "-X", "heapsize=32m", *args], encoding="utf-8", timeout=20)
+        return subprocess.check_output(
+            [exe, "-X", "heapsize=32m", *args], encoding="utf-8", timeout=20
+        )
     except subprocess.CalledProcessError as error:
         print(error.stdout, file=sys.stderr)
         raise
@@ -132,8 +134,17 @@ def main(exe):
     else:
         check(sys.executable, "", "examples/vis/peer/test_drain.py", exe)
         check(sys.executable, "", "examples/vis/peer/test_task_lifetime.py", exe)
-        for case in ("vis_environ", "vis_thread_shutdown", "ast_vis", "collections_abc_vis", "contextvars_vis", "dataclasses_runtime",
-                     "threading_vis", "typing_records", "weakref_vis"):
+        for case in (
+            "vis_environ",
+            "vis_thread_shutdown",
+            "ast_vis",
+            "collections_abc_vis",
+            "contextvars_vis",
+            "dataclasses_runtime",
+            "threading_vis",
+            "typing_records",
+            "weakref_vis",
+        ):
             path = f"tests/extmod/{case}.py"
             check(exe, run(sys.executable, "-X", "utf8", path), path)
 

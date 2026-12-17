@@ -15,13 +15,20 @@ _MATH = {name: getattr(math, name) for name in dir(math) if not name.startswith(
 _MEMBERS = {
     "math": _MATH,
     "json": {"loads": json.loads, "dumps": json.dumps, "load": json.load, "dump": json.dump},
-    "re": {name: getattr(re, name) for name in ("compile", "match", "search", "sub")
-           if hasattr(re, name)},
+    "re": {
+        name: getattr(re, name)
+        for name in ("compile", "match", "search", "sub")
+        if hasattr(re, name)
+    },
 }
 _KEYWORDS = "False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield".split()
 _TOKEN = re.compile(r"[a-zA-Z_][a-zA-Z_0-9]*|[0-9]+|[()+*/.,=:-]")
-_OPS = {"+": lambda x, y: x + y, "-": lambda x, y: x - y,
-        "*": lambda x, y: x * y, "/": lambda x, y: x / y}
+_OPS = {
+    "+": lambda x, y: x + y,
+    "-": lambda x, y: x - y,
+    "*": lambda x, y: x * y,
+    "/": lambda x, y: x / y,
+}
 
 
 def require(condition):
@@ -30,8 +37,12 @@ def require(condition):
 
 
 def identifier(token):
-    require(token and token not in _KEYWORDS and not token.startswith("__")
-            and (token[0].isalpha() or token[0] == "_"))
+    require(
+        token
+        and token not in _KEYWORDS
+        and not token.startswith("__")
+        and (token[0].isalpha() or token[0] == "_")
+    )
     return token
 
 
@@ -76,14 +87,17 @@ def expression(tokens, scope, imports, depth=0):
         elif token == ")":
             level -= 1
             require(level >= 0)
-        elif not level and token in _OPS and (split is None or token in ("+", "-")
-                                               or tokens[split] in ("*", "/")):
+        elif (
+            not level
+            and token in _OPS
+            and (split is None or token in ("+", "-") or tokens[split] in ("*", "/"))
+        ):
             split = i
     require(not level)
     if split is not None:
         op = _OPS[tokens[split]]
         left = expression(tokens[:split], scope, imports, depth + 1)
-        right = expression(tokens[split + 1:], scope, imports, depth + 1)
+        right = expression(tokens[split + 1 :], scope, imports, depth + 1)
         return lambda args: op(left(args), right(args))
     if len(tokens) == 1:
         if tokens[0].isdigit():
@@ -117,17 +131,17 @@ def function(tokens, scope, imports):
         require(key not in params)
         params.append(key)
         i += 1
-        if tokens[i:i + 1] == ["="]:
+        if tokens[i : i + 1] == ["="]:
             require(i + 1 < len(tokens))
             defaults[key] = number(tokens[i + 1])
             i += 2
         else:
             require(not defaults)
-        if tokens[i:i + 1] != [","]:
+        if tokens[i : i + 1] != [","]:
             break
         i += 1
-    require(tokens[i:i + 3] == [")", ":", "return"])
-    body = expression(tokens[i + 3:], scope, imports)
+    require(tokens[i : i + 3] == [")", ":", "return"])
+    body = expression(tokens[i + 3 :], scope, imports)
 
     def call(*args, **kwargs):
         bound = defaults.copy()
@@ -135,7 +149,7 @@ def function(tokens, scope, imports):
             raise TypeError("Too many arguments")
         bound.update(zip(params, args))
         for key in kwargs:
-            if key not in params[len(args):]:
+            if key not in params[len(args) :]:
                 raise TypeError("Unexpected or duplicate argument")
         bound.update(kwargs)
         if len(bound) != len(params):
@@ -159,8 +173,11 @@ def tokenize(source):
     require(lines and source.startswith(lines[0]))
     source = lines[0]
     if len(lines) > 1:
-        require(len(lines) == 2 and lines[0].rstrip().endswith(":")
-                and lines[1].startswith((" ", "\t")))
+        require(
+            len(lines) == 2
+            and lines[0].rstrip().endswith(":")
+            and lines[1].startswith((" ", "\t"))
+        )
         source = " ".join(lines)
     tokens = []
     while source:
@@ -170,7 +187,7 @@ def tokenize(source):
         token = match.group(0)
         require(len(token) <= 64)
         tokens.append(token)
-        source = source[len(token):].lstrip(" \t")
+        source = source[len(token) :].lstrip(" \t")
     return tokens
 
 
@@ -236,7 +253,7 @@ def helper_call(rhs, pending):
     tokens = tokenize(pending[call[0]][0])
     require(tokens[0] == "def")
     start = tokens.index("return") + 1
-    params = tokens[3:start - 3]
+    params = tokens[3 : start - 3]
     for i in range(start, len(tokens)):
         token = tokens[i]
         if token in params or token.isdigit() or token in _OPS or token in ("(", ")", "."):
@@ -245,7 +262,7 @@ def helper_call(rhs, pending):
             continue  # parse already checked the math member
         require(token in pending)
         target = pending[token][1]
-        require(target is math or (tokens[i + 1:i + 2] == ["("] and math_function(target)))
+        require(target is math or (tokens[i + 1 : i + 2] == ["("] and math_function(target)))
 
 
 def assignment(segment, pending):
@@ -290,8 +307,11 @@ def record(source, scope, tracked):
             return
         value = scope.get(name)
         if segment.startswith("def"):
-            if (type(value) is not type(record) or value.__name__ != name
-                    or value.__globals__ is not scope):
+            if (
+                type(value) is not type(record)
+                or value.__name__ != name
+                or value.__globals__ is not scope
+            ):
                 continue
         elif value is not expected:
             continue

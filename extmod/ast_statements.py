@@ -2,7 +2,6 @@
 
 import ast as a
 from ast_expressions import Parser, _identifier, set_context
-from ast_tokens import tokenize
 
 _AUG = {
     "+=": a.Add, "-=": a.Sub, "*=": a.Mult, "@=": a.MatMult, "/=": a.Div,
@@ -450,7 +449,7 @@ class _Statements(Parser):
 
 
 def parse(source, mode="exec"):
-    parser = _Statements(tokenize(source))
+    parser = _Statements.from_source(source)
     if mode == "func_type":
         parser.expect("(")
         args = []

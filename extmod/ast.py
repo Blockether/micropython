@@ -207,11 +207,96 @@ TypeVarTuple = _node("TypeVarTuple", type_param, "name")
 slice = _node("slice", AST)
 
 
+def _source_encoding(source):
+    import re
+
+    # Only a blank or comment line lets the second line declare the encoding.
+    start = 0
+    for _ in range(2):
+        end = source.find(b"\n", start)
+        if end < 0:
+            end = len(source)
+        line = source[start:end].lstrip(b" \t\f")
+        if line:
+            if not line.startswith(b"#"):
+                break
+            cookie = re.search(b"coding[:=][ \t]*([-_.a-zA-Z0-9]+)", line)
+            if cookie:
+                return cookie.group(1).decode()
+        start = end + 1
+    return "utf-8"
+
+
+def _decode_source(source):
+    import re
+
+    source = bytes(source)
+    bom = source.startswith(b"\xef\xbb\xbf")
+    if bom:
+        source = source[3:]
+    if b"\r" in source:
+        source = source.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    encoding = _source_encoding(source)
+    name = encoding.lower().replace("_", "-")
+    # The tokenizer checks the BOM before resolving codec aliases such as utf8.
+    if name == "utf-8" or name.startswith("utf-8-"):
+        name = "utf-8"
+    elif bom:
+        raise SyntaxError("encoding problem: " + encoding + " with BOM")
+    elif name in (
+        "latin-1",
+        "latin1",
+        "latin",
+        "l1",
+        "iso-8859-1",
+        "iso-latin-1",
+        "iso8859-1",
+        "iso8859",
+        "iso-ir-100",
+        "8859",
+        "cp819",
+        "ibm819",
+        "csisolatin1",
+    ) or name.startswith(("latin-1-", "iso-8859-1-", "iso-latin-1-")):
+        return "".join(chr(c) for c in source)
+    elif name in (
+        "ascii",
+        "us-ascii",
+        "us",
+        "646",
+        "cp367",
+        "ibm367",
+        "csascii",
+        "iso646-us",
+        "iso-ir-6",
+        "iso-646.irv-1991",
+        "ansi-x3.4-1968",
+        "ansi-x3-4-1968",
+        "ansi-x3.4-1986",
+    ):
+        if re.search(b"[\x80-\xff]", source):
+            raise SyntaxError("invalid ASCII source")
+    elif name not in ("utf8", "utf", "u8", "utf8-ucs2", "utf8-ucs4", "cp65001"):
+        raise SyntaxError("unknown encoding: " + encoding)
+
+    # MicroPython checks continuation bytes but allows overlong forms, surrogates
+    # and code points above U+10FFFF.
+    if re.search(
+        b"[\xc0\xc1\xf5-\xff]|\xe0[\x80-\x9f]|\xed[\xa0-\xbf]|\xf0[\x80-\x8f]|\xf4[\x90-\xbf]",
+        source,
+    ):
+        raise SyntaxError("invalid UTF-8 source")
+    try:
+        return source.decode("utf-8")
+    except UnicodeError:
+        raise SyntaxError("invalid UTF-8 source")
+
+
 def parse(source, filename="<unknown>", mode="exec", *, type_comments=False, feature_version=None):
     if isinstance(source, AST):
         return source
     if isinstance(source, (bytes, bytearray)):
-        source = source.decode("utf-8")
+        source = _decode_source(source)
     if not isinstance(source, str):
         raise TypeError("expected text or bytes")
     if "\x00" in source:

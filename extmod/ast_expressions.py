@@ -45,8 +45,14 @@ def _identifier(text):
 
 
 class Parser:
-    def __init__(self, tokens):
+    @classmethod
+    def from_source(cls, source):
+        names = {}
+        return cls(tokenize(source, names), names)
+
+    def __init__(self, tokens, names=None):
         self.tokens = tokens
+        self.names = names
         self.pos = 0
 
     def peek(self, offset=0):
@@ -68,7 +74,7 @@ class Parser:
         if not _identifier(text) or _quote(text) >= 0:
             raise SyntaxError("expected name")
         self.pos += 1
-        return text
+        return self.names.get(text, text) if self.names else text
 
     def mark(self, node, start):
         first = self.tokens[start]
@@ -619,20 +625,18 @@ class _FString:
         start = self.pos + 1
         end = self.separator(start)
         # The parentheses allow line breaks and indentation inside a field.
-        tokens = tokenize(b"(" + data[start:end] + b")")
+        parser = Parser.from_source(b"(" + data[start:end] + b")")
         row, col = begin
-        parser = Parser(
-            [
-                (
-                    t,
-                    line + row - 1,
-                    x + col if line == 1 else x,
-                    last + row - 1,
-                    y + col if last == 1 else y,
-                )
-                for t, line, x, last, y in tokens
-            ]
-        )
+        parser.tokens = [
+            (
+                t,
+                line + row - 1,
+                x + col if line == 1 else x,
+                last + row - 1,
+                y + col if last == 1 else y,
+            )
+            for t, line, x, last, y in parser.tokens
+        ]
         parser.expect("(")
         value = parser.expressions()
         parser.expect(")")
@@ -664,7 +668,7 @@ class _FString:
 
 
 def parse(source):
-    parser = Parser(tokenize(source))
+    parser = Parser.from_source(source)
     body = parser._sequence(False, False)
     parser.take("\n")
     parser.expect("")

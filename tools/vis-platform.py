@@ -6,6 +6,9 @@ import sys
 
 
 CASES = (
+    "basics/vis_unicode_identifiers",
+    "extmod/vis_ast_bytes",
+    "extmod/vis_ast_names",
     "extmod/vis_ast_expressions34",
     "extmod/vis_ast_helpers34",
     "extmod/vis_ast_unparse34",

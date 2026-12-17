@@ -1,5 +1,7 @@
 """Python tokens with UTF-8 byte columns and logical line boundaries."""
 
+import sys
+
 _PAIRS = {40: 41, 91: 93, 123: 125}
 _RADIX = {120: b"0123456789abcdefABCDEF_", 98: b"01_", 111: b"01234567_"}
 # Identifier byte classes: 1 continues, 2 starts (including non-ASCII).
@@ -130,7 +132,7 @@ def _string(data, i, size, formatted=False):
     raise SyntaxError("unterminated string literal")
 
 
-def tokenize(source):
+def tokenize(source, unicode_names=None):
     if isinstance(source, str):
         source = source.encode()
     if b"\x00" in source:
@@ -145,7 +147,8 @@ def tokenize(source):
     indents = [(0, 0)]
     kinds = _KIND
     names = _NAME
-    unicode_names = set()
+    if unicode_names is None:
+        unicode_names = {}
     line = 1
     i = base = 0
     logical_start = True
@@ -225,7 +228,8 @@ def tokenize(source):
                 name = data[start:i].decode()
                 if len(name) != i - start and name not in unicode_names:
                     _check_name(name)
-                    unicode_names.add(name)
+                    # Grammar checks use the original spelling, even for names like ｉｆ.
+                    unicode_names[name] = sys._vis_identifier(name)
                 tokens.append((name, row, col, row, i - base))
                 continue
         elif kind == 3:

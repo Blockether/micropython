@@ -305,6 +305,11 @@ void mp_module_sys_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
 }
 #endif
 
+#if MICROPY_VIS_PROFILE
+mp_obj_t mp_vis_identifier(mp_obj_t name);
+static MP_DEFINE_CONST_FUN_OBJ_1(mp_vis_identifier_obj, mp_vis_identifier);
+#endif
+
 static const mp_rom_map_elem_t mp_module_sys_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_sys) },
 
@@ -317,6 +322,7 @@ static const mp_rom_map_elem_t mp_module_sys_globals_table[] = {
     #ifdef MICROPY_PY_SYS_PLATFORM
     #if MICROPY_VIS_PROFILE
     { MP_ROM_QSTR(MP_QSTR__vis_profile), MP_ROM_TRUE },
+    { MP_ROM_QSTR(MP_QSTR__vis_identifier), MP_ROM_PTR(&mp_vis_identifier_obj) },
     #endif
     { MP_ROM_QSTR(MP_QSTR_platform), MP_ROM_PTR(&mp_sys_platform_obj) },
     #endif

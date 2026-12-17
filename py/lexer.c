@@ -34,6 +34,27 @@
 
 #if MICROPY_ENABLE_COMPILER
 
+#if MICROPY_VIS_PROFILE
+#include "py/vis_unicode.h"
+
+mp_obj_t mp_vis_identifier(mp_obj_t name);
+mp_obj_t mp_vis_identifier(mp_obj_t name) {
+    if (!mp_obj_is_str(name)) {
+        mp_raise_TypeError(MP_ERROR_TEXT("expected str"));
+    }
+    size_t len;
+    const char *data = mp_obj_str_get_data(name, &len);
+    vstr_t text;
+    vstr_init(&text, len);
+    vstr_add_strn(&text, data, len);
+    if (!vis_normalize_name(&text)) {
+        vstr_clear(&text);
+        mp_raise_msg(&mp_type_SyntaxError, MP_ERROR_TEXT("invalid identifier"));
+    }
+    return mp_obj_new_str_from_utf8_vstr(&text);
+}
+#endif
+
 #define TAB_SIZE (8)
 #define MP_LEXER_EOF ('\0')
 #define MP_LEXER_INVALID_BYTE ('\1')
@@ -916,15 +937,31 @@ void mp_lexer_to_next(mp_lexer_t *lex) {
     } else if (is_head_of_identifier(lex)) {
         lex->tok_kind = MP_TOKEN_NAME;
 
+        #if MICROPY_VIS_PROFILE
+        unsigned name_bits = CUR_CHAR(lex);
+        #endif
         // get first char (add as byte to remain 8-bit clean and support utf-8)
         vstr_add_byte(&lex->vstr, CUR_CHAR(lex));
         next_char(lex);
 
         // get tail chars
         while (!is_end(lex) && is_tail_of_identifier(lex)) {
+            #if MICROPY_VIS_PROFILE
+            name_bits |= CUR_CHAR(lex);
+            #endif
             vstr_add_byte(&lex->vstr, CUR_CHAR(lex));
             next_char(lex);
         }
+
+        #if MICROPY_VIS_PROFILE
+        // Keywords depend on the source spelling, not its NFKC form.
+        if (name_bits & 0x80) {
+            if (!vis_normalize_name(&lex->vstr)) {
+                lex->tok_kind = MP_TOKEN_INVALID;
+            }
+            return;
+        }
+        #endif
 
         // Check if the name is a keyword.
         // We also check for __debug__ here and convert it to its value.  This is

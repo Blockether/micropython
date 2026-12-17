@@ -69,6 +69,133 @@ def cases():
         yield 'exec', f'match value:\n    case {pat}{guard}: pass\n'
 
 
+def boundaries():
+    for op in ("+", "**", "//", "or", "and", "is", "not in", "!=", "@", "^", "<=", ">>"):
+        for x in (
+            "(x := 2)",
+            "(lambda: 5)",
+            "(a and b)",
+            "(val if c else x)",
+            "(a,b)",
+            "(await f())",
+            "(α < β)",
+            "(-a)",
+            "(x ** y)",
+        ):
+            for s in (f"{x} {op} z", f"z {op} {x}"):
+                yield "eval", s
+    for pat in [
+        "None",
+        "A()",
+        "A(x, z = [a,*b])",
+        "A(x=1, y=2)",
+        "[a] | [b]",
+        "(1 | 2) as y",
+        "[x,*others]",
+        '{"key": x, **rest}',
+        "-1+2j",
+        "pkg.Name",
+        "1, 2",
+        "(a,)",
+        "[_]",
+        "A.B(C(1),y=2)",
+    ]:
+        for cond in ("", " if True", " if (z := ok)"):
+            yield "exec", (f"match obj:\n case {pat}{cond}:\n  pass\n")
+    for s in (
+        "{n=}",
+        "{n = !s}",
+        '{d["x"]}',
+        "{x:{w}.{p}f}",
+        "{{x}}{x}",
+        "{x!a}",
+        "{x=:.2f}",
+        "{x # comment\n}",
+        "{1+2}",
+        "{x!=3}",
+        '{"x"}',
+        "{val!r:>3}",
+        "{a} {b}",
+        "{x!z}",
+        "{}",
+        "{x:}",
+        "{val:{n}}",
+    ):
+        for q in ['"', "'", '"""']:
+            yield "eval", "f" + q + s + q
+    for s in (
+        "1__0",
+        "1_",
+        "00_1",
+        "0b2",
+        "1e",
+        "0xz",
+        "1 +",
+        "0x_FF",
+        "0b_10",
+        "3j",
+        "1e-300",
+        "π",
+        "K",
+        "𝒳",
+        "é",
+        "a[::]",
+        "f(a=1,2)",
+        "f(a=1,a=2)",
+        "f(*a, b=1, *c)",
+        "f(**d,*a)",
+        "[a, *b]",
+        "a := 1",
+        "(x for x in xs if x)",
+        "{x async for x in xs}",
+        "yield 3",
+        "await await x",
+        "a if b else lambda: x",
+        "lambda a, /, b=3,*, c: a",
+        "lambda x=1,y: x",
+        "...",
+        "True and False or None",
+        'b"xyz" "a"',
+        'u"é"',
+        'r"abc"',
+        '"α" "β"',
+        "a[1, *xs]",
+        "a[(*xs,)]",
+        "obj.class",
+        "[i for i in x, y]",
+        "[*i for i in x]",
+        "(x:=1,2)",
+    ):
+        yield "eval", s
+    for s in [
+        "type Alias[T] = list[T]",
+        "type Fn[**P, T] = Callable[P,T]",
+        "def f[T: (str, bytes)](a:T)->T: return a",
+        "class C[T](list[T]): pass",
+        "async def f():\n async with a as b, c as d: await g()",
+        "try: pass\nexcept* Exception as e: pass",
+        "try: pass\nexcept* X: pass\nexcept Y: pass",
+        "@pkg.dec(1)\nasync def foo(x, /, *, y=1): return x",
+        "global x, y",
+        "del f()",
+        "1 = 2",
+        "a, *b, *c = seq",
+        "for 3 in xs: pass",
+        "def f(a=2,b): pass",
+        "if 1: pass; else: pass",
+        "with (a as x,b as y,): pass",
+        "from ...pkg import (a, b as c,)",
+        "x=1 # type: int",
+        "x=1 # type: ignore[attr-defined]",
+        "a=1; b=2\n",
+        "if x:\n	pass\n",
+        "x=(\n  42\n)\r\n",
+        "x=1\\\n +2",
+        "def f(a, # type: int\n b # type: str\n): pass",
+    ]:
+        yield "exec", s + "\n"
+
+
 def reference(mode, source, locations):
     try:
         return ast.dump(ast.parse(source, mode=mode, type_comments=True), include_attributes=locations)
@@ -105,6 +232,11 @@ def main():
     if sys.implementation.name != 'cpython' or sys.version_info[:2] != (3, 12):
         parser.error('generate the reference with CPython 3.12')
     rows = [(m, s, reference(m, s, args.locations)) for m, s in cases()]
+    seen = {(m, s) for m, s, _ in rows}
+    for key in boundaries():
+        if key not in seen:
+            seen.add(key)
+            rows.append((*key, reference(*key, args.locations)))
     if args.emit:
         for mode, source, expected in rows:
             print(json.dumps(dict(mode=mode, source=source, dump=expected)))

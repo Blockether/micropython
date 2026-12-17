@@ -99,7 +99,10 @@ assert host.calls[0][1] == {"options": {"argv": ["x"], "start_new_session": True
 host.calls.clear()
 
 # preexec_fn: known declarative callables become launch ops; others are refused.
+# Check the Unix rules on every host. The Windows rules follow below.
 import sys
+
+sp._WINDOWS = False
 
 
 class Module:

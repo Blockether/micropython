@@ -1,4 +1,4 @@
-"""Generate extmod/ast_parser.py from the pinned CPython 3.12.12 grammar."""
+"""Generate extmod/vis/ast_parser.py from the pinned CPython 3.12.12 grammar."""
 
 import hashlib
 from pathlib import Path
@@ -736,5 +736,5 @@ def parse(source, mode='exec'):
 
 
 if __name__ == '__main__':
-    target = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parents[1] / 'extmod/ast_parser.py'
+    target = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parents[1] / 'extmod/vis/ast_parser.py'
     target.write_text(generate())

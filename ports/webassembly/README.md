@@ -64,7 +64,7 @@ to:
 Variants
 --------
 
-The port has three variants, selected with `VARIANT=`:
+The port has four variants, selected with `VARIANT=`:
 
 - `standard` (the default): a small build with the JS hook enabled.
 - `pyscript`: full features, split heap, weakref and a set of frozen
@@ -82,6 +82,9 @@ The port has three variants, selected with `VARIANT=`:
   does not run; it runs again once the awaited promise settles and
   control returns to JS. Code that suspends for a long time while
   allocating should keep that in mind.
+
+- `vis`: as `pyscript`, plus the Vis language profile and session modules.
+  Build it with a Vis `mpy-cross`, see `examples/vis/README.md`.
 
 Running with Node.js
 --------------------
@@ -188,12 +191,12 @@ which periodically polls stdin for the interrupt character.
 Testing
 -------
 
-The `pyscript` variant starts with an empty `os.environ`. Pass an explicit
+The `vis` variant starts with an empty `os.environ`. Pass an explicit
 snapshot with `loadMicroPython({ env: { LANG: "en" } })`. `os.putenv`,
 `os.unsetenv` and mapping writes affect only that interpreter. New Python
 workers start empty. This does not restrict host access through `js`.
 
-Test the environment with `node test_environ.mjs ./build-pyscript/micropython.mjs`.
+Test the environment with `node test_environ.mjs ./build-vis/micropython.mjs`.
 
 Run the test suite using:
 
@@ -231,8 +234,8 @@ context, created and returned by `loadMicroPython()`.
 - `replProcessCharWithAsyncify(chr)`: process an incoming character at the REPL,
   for use when ASYNCIFY is enabled.
 
-Background work
----------------
+Background work (`vis` variant)
+-------------------------------
 
 `await asyncio.to_thread(func, *args, **kwargs)` runs a plain Python function
 in a new browser module Worker or Node worker thread. Serve the `.mjs` from

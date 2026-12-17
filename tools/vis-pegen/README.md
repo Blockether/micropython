@@ -5,10 +5,10 @@
 LICENSE. The generated module carries the notice to keep the input unchanged.
 
 `generate.py` reads the grammar with the pegen metagrammar and writes
-`extmod/ast_parser.py`: one method per rule, memoized and left-recursive rules
+`extmod/vis/ast_parser.py`: one method per rule, memoized and left-recursive rules
 as in pegen, C actions translated to Python. It drops `invalid_` rules, which
 only shape CPython's error messages. Token access and the helpers from
-`action_helpers.c` live in `extmod/ast_expressions.py` (`Actions`).
+`action_helpers.c` live in `extmod/vis/ast_expressions.py` (`Actions`).
 
 From the fork root:
 

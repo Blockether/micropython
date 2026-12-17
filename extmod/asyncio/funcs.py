@@ -4,34 +4,6 @@
 from . import core
 
 
-async def to_thread(func, *args, **kwargs):
-    try:
-        import _thread
-    except ImportError:
-        if hasattr(core, "_to_thread"):
-            return await core._to_thread(func, args, kwargs)
-        raise NotImplementedError("asyncio.to_thread requires _thread")
-    from .event import ThreadSafeFlag
-
-    done = ThreadSafeFlag()
-    result = error = None
-
-    def run():
-        nonlocal result, error
-        try:
-            result = func(*args, **kwargs)
-        except BaseException as exc:
-            error = exc
-        finally:
-            done.set()
-
-    _thread.start_new_thread(run, ())
-    await done.wait()
-    if error is not None:
-        raise error
-    return result
-
-
 async def _run(waiter, aw, /):
     try:
         result = await aw
@@ -90,100 +62,6 @@ def wait_for_ms(aw, /, timeout):
     return wait_for(aw, timeout, core.sleep_ms)
 
 
-def _vis_gather(*aws, return_exceptions=False):
-    # Register callbacks now, even if the caller waits later.
-    ts = [core._promote_to_task(aw) for aw in aws]
-    waiters = core.TaskQueue()
-    remaining = 0
-    error = None
-    cancelling = False
-
-    def done(t, er, /):
-        nonlocal remaining, error
-        remaining -= 1
-        if error is None and not return_exceptions and not isinstance(er, StopIteration):
-            error = er
-        elif remaining:
-            return
-        while waiters.peek():
-            core._task_queue.push(waiters.pop())
-
-    for t in ts:
-        if t.state is True:
-            t.state = done
-            remaining += 1
-        elif not t.state:
-            if error is None and not return_exceptions and not isinstance(t.data, StopIteration):
-                error = t.data
-        else:
-            raise RuntimeError("can't gather")
-
-    finished = False
-
-    def cancel():
-        nonlocal error, cancelling
-        if error is not None or not remaining:
-            return False
-        error = core.CancelledError()
-        cancelling = True
-        for t in ts:
-            if t.state is done:
-                t.cancel()
-        return True
-
-    def remove(task):
-        # Task.cancel removes the waiter before rescheduling it. Cancel children
-        # now, unless a child called us (Task.cancel cannot cancel itself).
-        waiters.remove(task)
-        if core.cur_task is None or core.cur_task.state is not done:
-            cancel()
-
-    def wait(group):
-        nonlocal finished
-        # Only cancellation of the group must join all children's cleanup.
-        while remaining and (error is None or cancelling):
-            waiters.push(core.cur_task)
-            core.cur_task.data = group
-            try:
-                yield
-            except core.CancelledError:
-                if not cancel() and not cancelling:
-                    raise
-
-        if not finished:
-            finished = True
-            for i in range(len(ts)):
-                t = ts[i]
-                if t.state is done:
-                    # An exception woke us early. Let the other children keep running.
-                    t.state = True
-                elif isinstance(t.data, StopIteration):
-                    ts[i] = t.data.value
-                elif (
-                    return_exceptions and isinstance(t.data, core.CancelledError) and not t.data.args
-                ):
-                    # CPython supplies an empty message for a cancelled child.
-                    ts[i] = core.CancelledError("")
-                else:
-                    ts[i] = t.data
-        if error is not None:
-            raise error
-        return ts
-
-    return _Group(wait, cancel, remove)
-
-
-class _Group:
-    def __init__(self, wait, cancel, remove):
-        self.wait = wait
-        self.cancel = cancel
-        self.remove = remove
-
-    def __iter__(self):
-        return self.wait(self)
-
-
-# Keep upstream scheduling for non-Vis ports.
 class _Remove:
     @staticmethod
     def remove(t, /):
@@ -272,6 +150,3 @@ def gather(*aws, return_exceptions=False):
 
     # Return the list of return values of each sub-task.
     return ts
-
-if getattr(__import__("sys"), "_vis_profile", False):
-    gather = _vis_gather

@@ -23,11 +23,17 @@ must isolate the VM, authorize each call, validate names and arguments, and
 handle serialization. The VM owns block execution and top-level await. No
 checkpointing, schema discovery or binding refresh is implemented.
 
-Run from the fork root with built ports (adjust build directories as needed):
+Vis features need `MICROPY_VIS_PROFILE`, which only the `vis` port variants set.
+Other variants build and behave as upstream. From the fork root, build both ports
+with a Vis `mpy-cross`, then run the checks:
 
 ```sh
-ports/unix/build-standard/micropython examples/vis/test_session.py
-node examples/vis/test_session.mjs ports/webassembly/build-vis-pyscript/micropython.mjs
+export MICROPY_MPYCROSS="$PWD/mpy-cross/build-vis/mpy-cross"
+make -C mpy-cross BUILD=build-vis CFLAGS_EXTRA=-DMICROPY_VIS_PROFILE=1
+make -C ports/unix VARIANT=vis
+make -C ports/webassembly VARIANT=vis
+ports/unix/build-vis/micropython examples/vis/test_session.py
+node examples/vis/test_session.mjs ports/webassembly/build-vis/micropython.mjs
 ```
 
 ## Experimental Unix session package

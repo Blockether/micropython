@@ -124,7 +124,7 @@ void mp_init(void) {
     #if MICROPY_CAN_OVERRIDE_BUILTINS
     // start with no extensions to builtins
     MP_STATE_VM(mp_module_builtins_override_dict) = NULL;
-    #if MICROPY_PY_SYS && MICROPY_PY_SYS_STDFILES
+    #if MICROPY_VIS_PROFILE && MICROPY_PY_SYS && MICROPY_PY_SYS_STDFILES
     MP_STATE_VM(sys_output_override)[0] = MP_OBJ_NULL;
     MP_STATE_VM(sys_output_override)[1] = MP_OBJ_NULL;
     #endif
@@ -384,7 +384,7 @@ mp_obj_t mp_unary_op(mp_unary_op_t op, mp_obj_t arg) {
     }
 }
 
-#if MICROPY_PY_REVERSE_SPECIAL_METHODS && MICROPY_PY_ALL_SPECIAL_METHODS
+#if MICROPY_VIS_PROFILE && MICROPY_PY_REVERSE_SPECIAL_METHODS && MICROPY_PY_ALL_SPECIAL_METHODS
 static bool overrides_rmatmul(const mp_obj_type_t *lhs, const mp_obj_type_t *rhs) {
     if (!mp_obj_is_instance_type(rhs) || !mp_obj_is_subclass_fast(MP_OBJ_FROM_PTR(rhs), MP_OBJ_FROM_PTR(lhs))) {
         return false;
@@ -650,7 +650,7 @@ mp_obj_t MICROPY_WRAP_MP_BINARY_OP(mp_binary_op)(mp_binary_op_t op, mp_obj_t lhs
     const mp_obj_type_t *type;
 generic_binary_op:
     type = mp_obj_get_type(lhs);
-    #if MICROPY_PY_REVERSE_SPECIAL_METHODS && MICROPY_PY_ALL_SPECIAL_METHODS
+    #if MICROPY_VIS_PROFILE && MICROPY_PY_REVERSE_SPECIAL_METHODS && MICROPY_PY_ALL_SPECIAL_METHODS
     bool skip_reverse = false;
     if (op == MP_BINARY_OP_MAT_MULTIPLY) {
         const mp_obj_type_t *rhs_type = mp_obj_get_type(rhs);
@@ -683,7 +683,7 @@ generic_binary_op:
     }
 
     #if MICROPY_PY_REVERSE_SPECIAL_METHODS
-    #if MICROPY_PY_ALL_SPECIAL_METHODS
+    #if MICROPY_VIS_PROFILE && MICROPY_PY_ALL_SPECIAL_METHODS
     if (skip_reverse) {
         goto unsupported_op;
     }
@@ -776,6 +776,7 @@ mp_obj_t mp_call_method_n_kw(size_t n_args, size_t n_kw, const mp_obj_t *args) {
     return mp_call_function_n_kw(args[0], n_args + adjust, n_kw, args + 2 - adjust);
 }
 
+#if MICROPY_VIS_PROFILE
 static void check_call_kwarg(mp_map_t *seen, mp_obj_t key) {
     mp_map_elem_t *elem = mp_map_lookup(seen, key, MP_MAP_LOOKUP_ADD_IF_NOT_FOUND);
     if (elem->value != MP_OBJ_NULL) {
@@ -784,6 +785,7 @@ static void check_call_kwarg(mp_map_t *seen, mp_obj_t key) {
     }
     elem->value = mp_const_true;
 }
+#endif
 
 // This function only needs to be exposed externally when in stackless mode.
 #if !MICROPY_STACKLESS
@@ -827,11 +829,14 @@ void mp_call_prepare_args_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_
 
     // Try to get a hint for the size of the kw_dict
     ssize_t kw_dict_len = 0;
+    #if MICROPY_VIS_PROFILE
     bool check_duplicates = false;
+    #endif
 
     for (size_t i = 0; i < n_kw; i++) {
         mp_obj_t key = args[n_args + i * 2];
         mp_obj_t value = args[n_args + i * 2 + 1];
+        #if MICROPY_VIS_PROFILE
         if (key == MP_OBJ_NULL && value != MP_OBJ_NULL) {
             // A single exact dict already has unique keys, but keys() can repeat names.
             bool is_dict = mp_obj_is_type(value, &mp_type_dict);
@@ -840,6 +845,11 @@ void mp_call_prepare_args_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_
                 // -1 accounts for 1 of n_kw occupied by this arg
                 kw_dict_len += mp_obj_dict_len(value) - 1;
             }
+        #else
+        if (key == MP_OBJ_NULL && value != MP_OBJ_NULL && mp_obj_is_type(value, &mp_type_dict)) {
+            // -1 accounts for 1 of n_kw occupied by this arg
+            kw_dict_len += mp_obj_dict_len(value) - 1;
+            #endif
         }
     }
 
@@ -923,11 +933,13 @@ void mp_call_prepare_args_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_
         args2_alloc = new_alloc;
     }
 
+    #if MICROPY_VIS_PROFILE
     // Check names before dispatch, including calls to builtins that accept arbitrary kwargs.
     mp_map_t seen;
     if (check_duplicates) {
         mp_map_init(&seen, n_kw + kw_dict_len);
     }
+    #endif
 
     // Copy the kw args.
     for (size_t i = 0; i < n_kw; i++) {
@@ -947,9 +959,11 @@ void mp_call_prepare_args_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_
                         if (!mp_obj_is_qstr(key)) {
                             key = mp_obj_str_intern_checked(key);
                         }
+                        #if MICROPY_VIS_PROFILE
                         if (check_duplicates) {
                             check_call_kwarg(&seen, key);
                         }
+                        #endif
                         args2[args2_len++] = key;
                         args2[args2_len++] = map->table[j].value;
                     }
@@ -978,7 +992,9 @@ void mp_call_prepare_args_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_
                         key = mp_obj_str_intern_checked(key);
                     }
 
+                    #if MICROPY_VIS_PROFILE
                     check_call_kwarg(&seen, key);
+                    #endif
 
                     // get the value corresponding to the key
                     mp_load_method(kw_value, MP_QSTR___getitem__, dest);
@@ -993,17 +1009,21 @@ void mp_call_prepare_args_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_
         } else {
             // normal kwarg
             assert(args2_len + 2 <= args2_alloc);
+            #if MICROPY_VIS_PROFILE
             if (check_duplicates) {
                 check_call_kwarg(&seen, kw_key);
             }
+            #endif
             args2[args2_len++] = kw_key;
             args2[args2_len++] = kw_value;
         }
     }
 
+    #if MICROPY_VIS_PROFILE
     if (check_duplicates) {
         mp_map_deinit(&seen);
     }
+    #endif
     out_args->fun = fun;
     out_args->args = args2;
     out_args->n_args = pos_args_len;
@@ -1066,7 +1086,7 @@ too_long:
     #endif
 }
 
-#if MICROPY_CPYTHON_COMPAT
+#if MICROPY_VIS_PROFILE && MICROPY_CPYTHON_COMPAT
 // A TypeError from either hook means no estimate. An invalid return is an error.
 static mp_obj_t unpack_length_hint(mp_obj_t iter, bool use_len) {
     nlr_buf_t nlr;
@@ -1152,7 +1172,7 @@ void mp_unpack_ex(mp_obj_t seq_in, size_t num_in, mp_obj_t *items) {
             }
             items[num_left + num_right + 1 - 1 - seq_len] = item;
         }
-        #if MICROPY_CPYTHON_COMPAT
+        #if MICROPY_VIS_PROFILE && MICROPY_CPYTHON_COMPAT
         // Preserve user hooks and errors, but only allocate for actual items.
         if (mp_obj_is_instance_type(mp_obj_get_type(iterable))) {
             unpack_check_length_hint(iterable);
@@ -1211,6 +1231,7 @@ static mp_obj_t checked_fun_call(mp_obj_t self_in, size_t n_args, size_t n_kw, c
     mp_obj_checked_fun_t *self = MP_OBJ_TO_PTR(self_in);
     if (n_args > 0) {
         const mp_obj_type_t *arg0_type = mp_obj_get_type(args[0]);
+        #if MICROPY_VIS_PROFILE
         if (self->type == &mp_type_str && arg0_type != self->type && n_args == 1 && n_kw == 0) {
             // An unbound unary str method can receive a subclass instance.
             mp_obj_t base = mp_obj_cast_to_native_base(args[0], MP_OBJ_FROM_PTR(self->type));
@@ -1218,6 +1239,7 @@ static mp_obj_t checked_fun_call(mp_obj_t self_in, size_t n_args, size_t n_kw, c
                 return mp_call_function_1(self->fun, base);
             }
         }
+        #endif
         if (arg0_type != self->type) {
             #if MICROPY_ERROR_REPORTING != MICROPY_ERROR_REPORTING_DETAILED
             mp_raise_TypeError(MP_ERROR_TEXT("argument has wrong type"));
@@ -1682,13 +1704,32 @@ mp_obj_t mp_import_name(qstr name, mp_obj_t fromlist, mp_obj_t level) {
     return mp_builtin___import__(5, args);
 }
 
-static mp_obj_t import_from(mp_obj_t module, qstr name, bool star) {
+#if MICROPY_VIS_PROFILE
+// Set star for names in __all__: they may be submodules, and a miss is an AttributeError.
+static mp_obj_t import_from(mp_obj_t module, qstr name, bool star);
+
+mp_obj_t mp_import_from(mp_obj_t module, qstr name) {
+    return import_from(module, name, false);
+}
+
+#define IMPORT_FROM_SIGNATURE static mp_obj_t import_from(mp_obj_t module, qstr name, bool star)
+#else
+#define IMPORT_FROM_SIGNATURE mp_obj_t mp_import_from(mp_obj_t module, qstr name)
+#endif
+
+IMPORT_FROM_SIGNATURE {
     DEBUG_printf("import from %p %s\n", module, qstr_str(name));
 
+    #if MICROPY_VIS_PROFILE
     mp_obj_t dest[2] = {MP_OBJ_NULL, MP_OBJ_NULL};
 
     // A package __getattr__ may decline a name that exists as a submodule.
     mp_load_method_protected(module, name, dest, false);
+    #else
+    mp_obj_t dest[2];
+
+    mp_load_method_maybe(module, name, dest);
+    #endif
     if (dest[1] != MP_OBJ_NULL) {
         // Importing a bound method from a class instance.
         return mp_obj_new_bound_meth(dest[0], dest[1]);
@@ -1717,7 +1758,7 @@ static mp_obj_t import_from(mp_obj_t module, qstr name, bool star) {
     qstr dot_name_q = qstr_from_strn(dot_name, dot_name_len);
     mp_local_free(dot_name);
 
-    #if MICROPY_MODULE___ALL__
+    #if MICROPY_VIS_PROFILE && MICROPY_MODULE___ALL__
     if (star) {
         mp_obj_t child = mp_import_star_child(dot_name_q, name, module);
         if (child != MP_OBJ_NULL) {
@@ -1738,14 +1779,12 @@ static mp_obj_t import_from(mp_obj_t module, qstr name, bool star) {
     #endif
 
 import_error:
+    #if MICROPY_VIS_PROFILE
     if (star) {
         return mp_load_attr(module, name);
     }
+    #endif
     mp_raise_msg_varg(&mp_type_ImportError, MP_ERROR_TEXT("can't import name %q"), name);
-}
-
-mp_obj_t mp_import_from(mp_obj_t module, qstr name) {
-    return import_from(module, name, false);
 }
 
 void mp_import_all(mp_obj_t module) {
@@ -1763,7 +1802,12 @@ void mp_import_all(mp_obj_t module) {
         mp_obj_get_array(dest[0], &len, &items);
         for (size_t i = 0; i < len; i++) {
             qstr qname = mp_obj_str_get_qstr(items[i]);
+            #if MICROPY_VIS_PROFILE
             mp_store_name(qname, import_from(module, qname, true));
+            #else
+            mp_load_method(module, qname, dest);
+            mp_store_name(qname, dest[0]);
+            #endif
         }
         return;
     }

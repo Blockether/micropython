@@ -30,7 +30,9 @@
 #include <string.h>
 #include <assert.h>
 
+#if MICROPY_VIS_PROFILE
 #include "py/cstack.h"
+#endif
 #include "py/scope.h"
 #include "py/emit.h"
 #include "py/compile.h"
@@ -389,6 +391,7 @@ static void compile_delete_id(compiler_t *comp, qstr qst) {
     }
 }
 
+#if MICROPY_VIS_PROFILE
 static size_t first_star_expr(mp_parse_node_struct_t *pns) {
     size_t n = MP_PARSE_NODE_STRUCT_NUM_NODES(pns);
     size_t i = 0;
@@ -440,6 +443,16 @@ static void compile_sequence_display(compiler_t *comp, mp_parse_node_struct_t *p
 static void compile_generic_tuple(compiler_t *comp, mp_parse_node_struct_t *pns) {
     compile_sequence_display(comp, pns, MP_EMIT_BUILD_TUPLE);
 }
+#else
+static void compile_generic_tuple(compiler_t *comp, mp_parse_node_struct_t *pns) {
+    // a simple tuple expression
+    size_t num_nodes = MP_PARSE_NODE_STRUCT_NUM_NODES(pns);
+    for (size_t i = 0; i < num_nodes; i++) {
+        compile_node(comp, pns->nodes[i]);
+    }
+    EMIT_ARG(build, num_nodes, MP_EMIT_BUILD_TUPLE);
+}
+#endif
 
 static void c_if_cond(compiler_t *comp, mp_parse_node_t pn, bool jump_if, int label) {
     if (mp_parse_node_is_const_false(pn)) {
@@ -604,14 +617,31 @@ static void c_assign(compiler_t *comp, mp_parse_node_t pn, assign_kind_t assign_
                 break;
 
             case PN_atom_paren:
+            #if MICROPY_VIS_PROFILE
             case PN_atom_bracket:
+            #else
+                // lhs is something in parenthesis
+                if (MP_PARSE_NODE_IS_NULL(pns->nodes[0])) {
+                    // empty tuple
+                    goto cannot_assign;
+                } else {
+                    assert(MP_PARSE_NODE_IS_STRUCT_KIND(pns->nodes[0], PN_testlist_comp));
+                    if (assign_kind != ASSIGN_STORE) {
+                        goto cannot_assign;
+                    }
+                    pns = (mp_parse_node_struct_t *)pns->nodes[0];
+                    goto testlist_comp;
+                }
+                break;
+
+            case PN_atom_bracket:
+                // lhs is something in brackets
+            #endif
                 if (assign_kind != ASSIGN_STORE) {
                     goto cannot_assign;
                 }
                 if (MP_PARSE_NODE_IS_NULL(pns->nodes[0])) {
-                    if (!MICROPY_VIS_PROFILE && MP_PARSE_NODE_STRUCT_KIND(pns) == PN_atom_paren) {
-                        goto cannot_assign;
-                    }
+                    // empty list, assignment allowed
                     c_assign_tuple(comp, 0, NULL);
                 } else if (MP_PARSE_NODE_IS_STRUCT_KIND(pns->nodes[0], PN_testlist_comp)) {
                     pns = (mp_parse_node_struct_t *)pns->nodes[0];
@@ -1026,17 +1056,23 @@ static void c_del_stmt(compiler_t *comp, mp_parse_node_t pn) {
             goto cannot_delete;
         }
 
+    #if MICROPY_VIS_PROFILE
     } else if (MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_atom_paren)
-               || (MICROPY_VIS_PROFILE && MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_atom_bracket))) {
+               || MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_atom_bracket)) {
         pn = ((mp_parse_node_struct_t *)pn)->nodes[0];
         if (MP_PARSE_NODE_IS_NULL(pn)) {
-            if (!MICROPY_VIS_PROFILE) {
-                goto cannot_delete;
-            }
             return;
         } else if (!MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_testlist_comp)) {
             c_del_stmt(comp, pn);
         } else {
+    #else
+    } else if (MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_atom_paren)) {
+        pn = ((mp_parse_node_struct_t *)pn)->nodes[0];
+        if (MP_PARSE_NODE_IS_NULL(pn)) {
+            goto cannot_delete;
+        } else {
+            assert(MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_testlist_comp));
+    #endif
             mp_parse_node_struct_t *pns = (mp_parse_node_struct_t *)pn;
             if (MP_PARSE_NODE_TESTLIST_COMP_HAS_COMP_FOR(pns)) {
                 goto cannot_delete;
@@ -1359,6 +1395,7 @@ static void compile_assert_stmt(compiler_t *comp, mp_parse_node_struct_t *pns) {
     EMIT_ARG(label_assign, l_end);
 }
 
+#if MICROPY_VIS_PROFILE
 typedef struct {
     size_t len, alloc;
     qstr *ids;
@@ -1699,6 +1736,7 @@ static void compile_match_stmt(compiler_t *comp, mp_parse_node_struct_t *pns) {
     EMIT(pop_top);
     EMIT_ARG(label_assign, end);
 }
+#endif
 
 static void compile_if_stmt(compiler_t *comp, mp_parse_node_struct_t *pns) {
     uint l_end = comp_next_label(comp);
@@ -2150,10 +2188,16 @@ static void compile_with_stmt_helper(compiler_t *comp, size_t n, mp_parse_node_t
     }
 }
 
+#if MICROPY_VIS_PROFILE
 static size_t extract_with_items(mp_parse_node_t *pn, mp_parse_node_t **nodes) {
     size_t kind = MP_PARSE_NODE_IS_STRUCT_KIND(*pn, PN_with_group_list) ? PN_with_group_list : PN_with_stmt_list;
     return mp_parse_node_extract_list(pn, kind, nodes);
 }
+#else
+static size_t extract_with_items(mp_parse_node_t *pn, mp_parse_node_t **nodes) {
+    return mp_parse_node_extract_list(pn, PN_with_stmt_list, nodes);
+}
+#endif
 
 static void compile_with_stmt(compiler_t *comp, mp_parse_node_struct_t *pns) {
     // get the nodes for the pre-bit of the with (the a as b, c as d, ... bit)
@@ -2360,6 +2404,7 @@ static void compile_async_with_stmt(compiler_t *comp, mp_parse_node_struct_t *pn
     compile_async_with_stmt_helper(comp, n, nodes, pns->nodes[1]);
 }
 
+#if MICROPY_VIS_PROFILE
 static bool scope_allows_async(scope_t *scope) {
     #if MICROPY_COMP_ALLOW_TOP_LEVEL_AWAIT
     if (scope->kind == SCOPE_MODULE) {
@@ -2368,6 +2413,7 @@ static bool scope_allows_async(scope_t *scope) {
     #endif
     return scope->scope_flags & MP_SCOPE_FLAG_GENERATOR;
 }
+#endif
 
 static void compile_async_stmt(compiler_t *comp, mp_parse_node_struct_t *pns) {
     assert(MP_PARSE_NODE_IS_STRUCT(pns->nodes[0]));
@@ -2378,7 +2424,13 @@ static void compile_async_stmt(compiler_t *comp, mp_parse_node_struct_t *pns) {
         scope_t *fscope = (scope_t *)pns0->nodes[4];
         fscope->scope_flags |= MP_SCOPE_FLAG_GENERATOR;
     } else {
+        #if MICROPY_VIS_PROFILE
         if (!scope_allows_async(comp->scope_cur)) {
+        #else
+        // async for/with; first verify the scope is a generator
+        int scope_flags = comp->scope_cur->scope_flags;
+        if (!(scope_flags & MP_SCOPE_FLAG_GENERATOR)) {
+            #endif
             compile_syntax_error(comp, (mp_parse_node_t)pns0,
                 MP_ERROR_TEXT("async for/with outside async function"));
             return;
@@ -2468,15 +2520,23 @@ static void compile_expr_stmt(compiler_t *comp, mp_parse_node_struct_t *pns) {
                 // Can only optimise a tuple-to-tuple assignment when all of the following hold:
                 //  - equal number of items in LHS and RHS tuples
                 //  - 2 or 3 items in the tuples
-                //  - there are no star expressions in either tuple
+                //  - there are no star expressions in the LHS tuple (or in either tuple for Vis)
                 if (n_pns0 == MP_PARSE_NODE_STRUCT_NUM_NODES(pns1)
                     && (n_pns0 == 2
                         #if MICROPY_COMP_TRIPLE_TUPLE_ASSIGN
                         || n_pns0 == 3
                         #endif
                         )
+                    #if MICROPY_VIS_PROFILE
                     && first_star_expr(pns0) == n_pns0
                     && first_star_expr(pns1) == n_pns0
+                    #else
+                    && !MP_PARSE_NODE_IS_STRUCT_KIND(pns0->nodes[0], PN_star_expr)
+                    && !MP_PARSE_NODE_IS_STRUCT_KIND(pns0->nodes[1], PN_star_expr)
+                    #if MICROPY_COMP_TRIPLE_TUPLE_ASSIGN
+                    && (n_pns0 == 2 || !MP_PARSE_NODE_IS_STRUCT_KIND(pns0->nodes[2], PN_star_expr))
+                    #endif
+                    #endif
                     ) {
                     // Optimisation for a, b = c, d or a, b, c = d, e, f
                     compile_node(comp, pns1->nodes[0]); // rhs
@@ -2914,7 +2974,7 @@ static void compile_comprehension(compiler_t *comp, mp_parse_node_struct_t *pns,
         EMIT_ARG(get_iter, false);
     }
     EMIT_ARG(call_function, 1, 0, 0);
-    #if MICROPY_PY_ASYNC_AWAIT
+    #if MICROPY_VIS_PROFILE && MICROPY_PY_ASYNC_AWAIT
     if (kind != SCOPE_GEN_EXPR) {
         if (comp->pass == MP_PASS_SCOPE) {
             // The child scope has not been visited yet. Budget for yield from.
@@ -2943,6 +3003,7 @@ static void compile_atom_paren(compiler_t *comp, mp_parse_node_struct_t *pns) {
     }
 }
 
+#if MICROPY_VIS_PROFILE
 static void compile_atom_bracket(compiler_t *comp, mp_parse_node_struct_t *pns) {
     if (MP_PARSE_NODE_IS_NULL(pns->nodes[0])) {
         // empty list
@@ -2961,7 +3022,30 @@ static void compile_atom_bracket(compiler_t *comp, mp_parse_node_struct_t *pns) 
         compile_sequence_display(comp, pns, MP_EMIT_BUILD_LIST);
     }
 }
+#else
+static void compile_atom_bracket(compiler_t *comp, mp_parse_node_struct_t *pns) {
+    if (MP_PARSE_NODE_IS_NULL(pns->nodes[0])) {
+        // empty list
+        EMIT_ARG(build, 0, MP_EMIT_BUILD_LIST);
+    } else if (MP_PARSE_NODE_IS_STRUCT_KIND(pns->nodes[0], PN_testlist_comp)) {
+        mp_parse_node_struct_t *pns2 = (mp_parse_node_struct_t *)pns->nodes[0];
+        if (MP_PARSE_NODE_TESTLIST_COMP_HAS_COMP_FOR(pns2)) {
+            // list comprehension
+            compile_comprehension(comp, pns2, SCOPE_LIST_COMP);
+        } else {
+            // list with N items
+            compile_generic_all_nodes(comp, pns2);
+            EMIT_ARG(build, MP_PARSE_NODE_STRUCT_NUM_NODES(pns2), MP_EMIT_BUILD_LIST);
+        }
+    } else {
+        // list with 1 item
+        compile_node(comp, pns->nodes[0]);
+        EMIT_ARG(build, 1, MP_EMIT_BUILD_LIST);
+    }
+}
+#endif
 
+#if MICROPY_VIS_PROFILE
 static bool is_dict_entry(mp_parse_node_t pn) {
     return MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_dictorsetmaker_item) || MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_dict_unpack);
 }
@@ -3002,6 +3086,7 @@ static void compile_set_display(compiler_t *comp, mp_parse_node_t first, mp_pars
     }
 }
 #endif
+#endif
 
 static void compile_atom_brace_helper(compiler_t *comp, mp_parse_node_struct_t *pns, bool create_map) {
     mp_parse_node_t pn = pns->nodes[0];
@@ -3012,7 +3097,11 @@ static void compile_atom_brace_helper(compiler_t *comp, mp_parse_node_struct_t *
         }
     } else if (MP_PARSE_NODE_IS_STRUCT(pn)) {
         pns = (mp_parse_node_struct_t *)pn;
+        #if MICROPY_VIS_PROFILE
         if (is_dict_entry(pn)) {
+        #else
+        if (MP_PARSE_NODE_STRUCT_KIND(pns) == PN_dictorsetmaker_item) {
+            #endif
             // dict with one element
             if (create_map) {
                 EMIT_ARG(build, 1, MP_EMIT_BUILD_MAP);
@@ -3029,6 +3118,7 @@ static void compile_atom_brace_helper(compiler_t *comp, mp_parse_node_struct_t *
                 mp_parse_node_t *nodes;
                 size_t n = mp_parse_node_extract_list(&pns1->nodes[0], PN_dictorsetmaker_list2, &nodes);
 
+                #if MICROPY_VIS_PROFILE
                 #if MICROPY_PY_BUILTINS_SET
                 if (!is_dict_entry(pns->nodes[0])) {
                     compile_set_display(comp, pns->nodes[0], nodes, n);
@@ -3059,6 +3149,61 @@ static void compile_atom_brace_helper(compiler_t *comp, mp_parse_node_struct_t *
                     || MP_PARSE_NODE_IS_STRUCT_KIND(pns->nodes[0], PN_star_expr)) {
                     compile_syntax_error(comp, (mp_parse_node_t)pns, MP_ERROR_TEXT("invalid syntax"));
                 } else if (MP_PARSE_NODE_IS_STRUCT_KIND(pns->nodes[0], PN_dictorsetmaker_item)) {
+                #else
+                // first element sets whether it's a dict or set
+                bool is_dict;
+                if (!MICROPY_PY_BUILTINS_SET || MP_PARSE_NODE_IS_STRUCT_KIND(pns->nodes[0], PN_dictorsetmaker_item)) {
+                    // a dictionary
+                    if (create_map) {
+                        EMIT_ARG(build, 1 + n, MP_EMIT_BUILD_MAP);
+                    }
+                    compile_node(comp, pns->nodes[0]);
+                    EMIT(store_map);
+                    is_dict = true;
+                } else {
+                    // a set
+                    compile_node(comp, pns->nodes[0]); // 1st value of set
+                    is_dict = false;
+                }
+
+                // process rest of elements
+                for (size_t i = 0; i < n; i++) {
+                    mp_parse_node_t pn_i = nodes[i];
+                    bool is_key_value = MP_PARSE_NODE_IS_STRUCT_KIND(pn_i, PN_dictorsetmaker_item);
+                    compile_node(comp, pn_i);
+                    if (is_dict) {
+                        if (!is_key_value) {
+                            #if MICROPY_ERROR_REPORTING <= MICROPY_ERROR_REPORTING_TERSE
+                            compile_syntax_error(comp, (mp_parse_node_t)pns, MP_ERROR_TEXT("invalid syntax"));
+                            #else
+                            compile_syntax_error(comp, (mp_parse_node_t)pns, MP_ERROR_TEXT("expecting key:value for dict"));
+                            #endif
+                            return;
+                        }
+                        EMIT(store_map);
+                    } else {
+                        if (is_key_value) {
+                            #if MICROPY_ERROR_REPORTING <= MICROPY_ERROR_REPORTING_TERSE
+                            compile_syntax_error(comp, (mp_parse_node_t)pns, MP_ERROR_TEXT("invalid syntax"));
+                            #else
+                            compile_syntax_error(comp, (mp_parse_node_t)pns, MP_ERROR_TEXT("expecting just a value for set"));
+                            #endif
+                            return;
+                        }
+                    }
+                }
+
+                #if MICROPY_PY_BUILTINS_SET
+                // if it's a set, build it
+                if (!is_dict) {
+                    EMIT_ARG(build, 1 + n, MP_EMIT_BUILD_SET);
+                }
+                #endif
+            } else {
+                assert(MP_PARSE_NODE_STRUCT_KIND(pns1) == PN_comp_for); // should be
+                // dict/set comprehension
+                if (!MICROPY_PY_BUILTINS_SET || MP_PARSE_NODE_IS_STRUCT_KIND(pns->nodes[0], PN_dictorsetmaker_item)) {
+                    #endif
                     // a dictionary comprehension
                     compile_comprehension(comp, pns, SCOPE_DICT_COMP);
                 } else {
@@ -3074,7 +3219,12 @@ static void compile_atom_brace_helper(compiler_t *comp, mp_parse_node_struct_t *
         // set with one element
     set_with_one_element:
         #if MICROPY_PY_BUILTINS_SET
+        #if MICROPY_VIS_PROFILE
         compile_set_display(comp, pn, NULL, 0);
+        #else
+        compile_node(comp, pn);
+        EMIT_ARG(build, 1, MP_EMIT_BUILD_SET);
+        #endif
         #else
         assert(0);
         #endif
@@ -3156,21 +3306,24 @@ static void compile_subscript(compiler_t *comp, mp_parse_node_struct_t *pns) {
 }
 #endif // MICROPY_PY_BUILTINS_SLICE
 
+#if MICROPY_VIS_PROFILE
 static void compile_dictorsetmaker_item(compiler_t *comp, mp_parse_node_struct_t *pns) {
-    #if MICROPY_VIS_PROFILE
     compile_node(comp, pns->nodes[0]); // key
     compile_node(comp, pns->nodes[1]); // value
     EMIT(rot_two); // STORE_MAP and STORE_COMP expect the key on top.
-    #else
-    compile_node(comp, pns->nodes[1]); // value
-    compile_node(comp, pns->nodes[0]); // key
-    #endif
 }
 
 static void compile_dict_unpack(compiler_t *comp, mp_parse_node_struct_t *pns) {
     compile_node(comp, pns->nodes[0]); // mapping
     EMIT(load_null); // STORE_MAP sentinel, distinct from a None key
 }
+#else
+static void compile_dictorsetmaker_item(compiler_t *comp, mp_parse_node_struct_t *pns) {
+    // if this is called then we are compiling a dict key:value pair
+    compile_node(comp, pns->nodes[1]); // value
+    compile_node(comp, pns->nodes[0]); // key
+}
+#endif
 
 static void compile_classdef(compiler_t *comp, mp_parse_node_struct_t *pns) {
     qstr cname = compile_classdef_helper(comp, pns, comp->scope_cur->emit_options);
@@ -3201,6 +3354,7 @@ static void compile_yield_expr(compiler_t *comp, mp_parse_node_struct_t *pns) {
 #if MICROPY_PY_ASYNC_AWAIT
 static void compile_atom_expr_await(compiler_t *comp, mp_parse_node_struct_t *pns) {
     if (comp->scope_cur->kind != SCOPE_FUNCTION && comp->scope_cur->kind != SCOPE_LAMBDA) {
+        #if MICROPY_VIS_PROFILE
         // An eager comprehension must await its nested comprehensions too.
         // Mark them before their callers start the stack-size pass.
         scope_t *scope = comp->scope_cur;
@@ -3209,6 +3363,12 @@ static void compile_atom_expr_await(compiler_t *comp, mp_parse_node_struct_t *pn
             scope = scope->parent;
         }
         if (scope->kind != SCOPE_GEN_EXPR && !scope_allows_async(scope)) {
+        #else
+        #if MICROPY_COMP_ALLOW_TOP_LEVEL_AWAIT
+        if (!mp_compile_allow_top_level_await)
+        #endif
+        {
+            #endif
             compile_syntax_error(comp, (mp_parse_node_t)pns, MP_ERROR_TEXT("'await' outside function"));
             return;
         }

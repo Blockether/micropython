@@ -76,7 +76,8 @@ static mp_obj_t slice_make_new(const mp_obj_type_t *type, size_t n_args, size_t 
 #define SLICE_TYPE_VIS_SLOTS make_new, slice_make_new, binary_op, slice_binary_op,
 #else
 static mp_obj_t slice_unary_op(mp_unary_op_t op, mp_obj_t o_in) {
-    // Explicitly opt out of the default identity hash.
+    // Needed to explicitly opt out of default __hash__.
+    // REVISIT: CPython implements comparison operators for slice.
     return MP_OBJ_NULL;
 }
 #define SLICE_TYPE_VIS_SLOTS

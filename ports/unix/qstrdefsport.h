@@ -25,4 +25,6 @@
  */
 
 // *FORMAT-OFF*
+#if MICROPY_VIS_PROFILE
 Q(_environ)
+#endif

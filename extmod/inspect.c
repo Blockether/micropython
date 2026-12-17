@@ -4,6 +4,8 @@
 #include "py/objfun.h"
 #include "py/objtuple.h"
 
+#if MICROPY_VIS_PROFILE
+
 extern const mp_obj_type_t mp_type_closure;
 
 // Prefixes of the private wrappers in objboundmeth.c and objclosure.c.
@@ -92,3 +94,5 @@ const mp_obj_module_t mp_module_inspect = {
     .globals = (mp_obj_dict_t *)&inspect_globals,
 };
 MP_REGISTER_MODULE(MP_QSTR__inspect, mp_module_inspect);
+
+#endif // MICROPY_VIS_PROFILE

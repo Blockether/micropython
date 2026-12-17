@@ -21,6 +21,7 @@ static void _emit_checked(int at, char *code, int val, bool *err) {
     }
 }
 
+#if MICROPY_VIS_PROFILE
 // Bound both individual counts and total copying, including nested groups.
 #define RE15_MAX_REPEAT 1024
 #define RE15_MAX_EXTRA_BYTES 4096
@@ -50,18 +51,24 @@ static const char *exact_repeat(const char *p, int *count) {
 }
 
 static const char *_compilecode(const char *re, ByteProg *prog, int sizecode, RepeatLimits *limits)
+#else
+static const char *_compilecode(const char *re, ByteProg *prog, int sizecode)
+#endif
 {
     char *code = sizecode ? NULL : prog->insts;
     bool err = false;
     int start = PC;
     int term = PC;
+    #if MICROPY_VIS_PROFILE
     int term_len = 0;
     bool atom = false;
+    #endif
     int alt_label = 0;
 
     re1_5_stack_chk();
 
     for (; *re && *re != ')'; re++) {
+        #if MICROPY_VIS_PROFILE
         if (*re == '{') {
             int count;
             const char *end = exact_repeat(re, &count);
@@ -95,12 +102,15 @@ static const char *_compilecode(const char *re, ByteProg *prog, int sizecode, Re
         }
         term_len = prog->len;
         atom = false;
+        #endif
         switch (*re) {
         case '\\':
             re++;
             if (!*re) return NULL; // Trailing backslash
             if (MATCH_NAMED_CLASS_CHAR(*re)) {
+                #if MICROPY_VIS_PROFILE
                 atom = true;
+                #endif
                 term = PC;
                 EMIT(PC++, NamedClass);
                 EMIT(PC++, *re);
@@ -109,21 +119,30 @@ static const char *_compilecode(const char *re, ByteProg *prog, int sizecode, Re
             }
             MP_FALLTHROUGH
         default:
+            #if MICROPY_VIS_PROFILE
             atom = true;
+            #endif
             term = PC;
             EMIT(PC++, Char);
             EMIT(PC++, *re);
             prog->len++;
             break;
         case '.':
+            #if MICROPY_VIS_PROFILE
             atom = true;
             term = PC;
             EMIT(PC++, AnyExceptLF);
+            #else
+            term = PC;
+            EMIT(PC++, Any);
+            #endif
             prog->len++;
             break;
         case '[': {
             int cnt;
+            #if MICROPY_VIS_PROFILE
             atom = true;
+            #endif
             term = PC;
             re++;
             if (*re == '^') {
@@ -134,14 +153,20 @@ static const char *_compilecode(const char *re, ByteProg *prog, int sizecode, Re
             }
             PC++; // Skip # of pair byte
             prog->len++;
+            #if MICROPY_VIS_PROFILE
             // A leading ']' is a literal, also after '^'.
             for (cnt = 0; cnt == 0 || *re != ']'; re++, cnt++) {
+            #else
+            for (cnt = 0; *re != ']'; re++, cnt++) {
+            #endif
                 char c = *re;
                 if (c == '\\') {
                     ++re;
                     c = *re;
                     if (MATCH_NAMED_CLASS_CHAR(c)) {
+                        #if MICROPY_VIS_PROFILE
                         if (re[1] == '-' && re[2] != ']') return NULL;
+                        #endif
                         c = RE15_CLASS_NAMED_CLASS_INDICATOR;
                         goto emit_char_pair;
                     }
@@ -149,11 +174,13 @@ static const char *_compilecode(const char *re, ByteProg *prog, int sizecode, Re
                 if (!c) return NULL;
                 if (re[1] == '-' && re[2] != ']') {
                     re += 2;
+                    #if MICROPY_VIS_PROFILE
                     if (*re == '\\') {
                         re++;
                         if (MATCH_NAMED_CLASS_CHAR(*re)) return NULL;
                     }
                     if (!*re || (unsigned char)c > (unsigned char)*re) return NULL;
+                    #endif
                 }
             emit_char_pair:
                 EMIT(PC++, c);
@@ -163,14 +190,16 @@ static const char *_compilecode(const char *re, ByteProg *prog, int sizecode, Re
             break;
         }
         case '(': {
+            #if MICROPY_VIS_PROFILE
             atom = true;
+            #endif
             term = PC;
             int sub = 0;
             int capture = re[1] != '?' || re[2] != ':';
 
             if (capture) {
                 sub = ++prog->sub;
-                #ifdef re1_5_named_group
+                #if MICROPY_VIS_PROFILE && defined(re1_5_named_group)
                 if (re[1] == '?' && re[2] == 'P' && re[3] == '<') {
                     const char *name = re + 4;
                     for (re = name; *re != '>'; re++) {
@@ -191,7 +220,11 @@ static const char *_compilecode(const char *re, ByteProg *prog, int sizecode, Re
                     re += 2;
             }
 
+            #if MICROPY_VIS_PROFILE
             re = _compilecode(re + 1, prog, sizecode, limits);
+            #else
+            re = _compilecode(re + 1, prog, sizecode);
+            #endif
             if (re == NULL || *re != ')') return NULL; // error, or no matching paren
 
             if (capture) {
@@ -282,10 +315,16 @@ int re1_5_sizecode(const char *re)
         .bytelen = 5 + NON_ANCHORED_PREFIX
     };
 
+    #if MICROPY_VIS_PROFILE
     RepeatLimits limits = {0};
     if (_compilecode(re, &dummyprog, /*sizecode*/1, &limits) == NULL) return -1;
 
     return limits.peak > dummyprog.bytelen ? limits.peak : dummyprog.bytelen;
+    #else
+    if (_compilecode(re, &dummyprog, /*sizecode*/1) == NULL) return -1;
+
+    return dummyprog.bytelen;
+    #endif
 }
 
 int re1_5_compilecode(ByteProg *prog, const char *re)
@@ -308,8 +347,12 @@ int re1_5_compilecode(ByteProg *prog, const char *re)
     prog->insts[prog->bytelen++] = 0;
     prog->len++;
 
+    #if MICROPY_VIS_PROFILE
     RepeatLimits limits = {0};
     re = _compilecode(re, prog, /*sizecode*/0, &limits);
+    #else
+    re = _compilecode(re, prog, /*sizecode*/0);
+    #endif
     if (re == NULL || *re) return 1;
 
     prog->insts[prog->bytelen++] = Save;

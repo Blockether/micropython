@@ -44,7 +44,11 @@ DEF_RULE_NC(generic_equal_test, and_ident(2), tok(DEL_EQUAL), rule(test))
 // file_input: (NEWLINE | stmt)* ENDMARKER
 // eval_input: testlist NEWLINE* ENDMARKER
 
+#if MICROPY_VIS_PROFILE
 DEF_RULE_NC(single_input, or(3), tok(NEWLINE), rule(compound_stmt), rule(simple_stmt))
+#else
+DEF_RULE_NC(single_input, or(3), tok(NEWLINE), rule(simple_stmt), rule(compound_stmt))
+#endif
 DEF_RULE(file_input, c(generic_all_nodes), and_ident(1), opt_rule(file_input_2))
 DEF_RULE(file_input_2, c(generic_all_nodes), one_or_more, rule(file_input_3))
 DEF_RULE_NC(file_input_3, or(2), tok(NEWLINE), rule(stmt))
@@ -81,9 +85,13 @@ DEF_RULE_NC(typedargslist_item, or(4), tok(OP_SLASH), rule(typedargslist_name), 
 DEF_RULE_NC(typedargslist_name, and_ident(3), tok(NAME), opt_rule(generic_colon_test), opt_rule(generic_equal_test))
 DEF_RULE_NC(typedargslist_star, and(2), tok(OP_STAR), opt_rule(tfpdef))
 DEF_RULE_NC(typedargslist_dbl_star, and(3), tok(OP_DBL_STAR), tok(NAME), opt_rule(generic_colon_test))
+#if MICROPY_VIS_PROFILE
 // Only *args accepts a starred annotation.
 DEF_RULE_NC(tfpdef, and(2), tok(NAME), opt_rule(star_annotation))
 DEF_RULE_NC(star_annotation, and_ident(2), tok(DEL_COLON), rule(testlist_star_expr_2))
+#else
+DEF_RULE_NC(tfpdef, and(2), tok(NAME), opt_rule(generic_colon_test))
+#endif
 // note: varargslist lets through more than is allowed, compiler does further checks
 DEF_RULE_NC(varargslist, list_with_end, rule(varargslist_item), tok(DEL_COMMA))
 DEF_RULE_NC(varargslist_item, or(4), tok(OP_SLASH), rule(varargslist_name), rule(varargslist_star), rule(varargslist_dbl_star))
@@ -180,11 +188,13 @@ DEF_RULE_NC(assert_stmt_extra, and_ident(2), tok(DEL_COMMA), rule(test))
 // try_stmt: 'try' ':' suite ((except_clause ':' suite)+ ['else' ':' suite] ['finally' ':' suite] | 'finally' ':' suite)
 // # NB compile.c makes sure that the default except clause is last
 // except_clause: 'except' [test ['as' NAME]]
-// with_stmt: 'with' ('(' with_item (',' with_item)* [','] ')' | with_item (',' with_item)*) ':' suite
+// with_stmt: 'with' with_item (',' with_item)* ':' suite
+// Vis with_stmt: 'with' ('(' with_item (',' with_item)* [','] ')' | with_item (',' with_item)*) ':' suite
 // with_item: test ['as' expr]
 // suite: simple_stmt | NEWLINE INDENT stmt+ DEDENT
 // async_stmt: 'async' (funcdef | with_stmt | for_stmt)
 
+#if MICROPY_VIS_PROFILE
 #if MICROPY_PY_ASYNC_AWAIT
 DEF_RULE_NC(compound_stmt, or(10), rule(match_stmt), rule(if_stmt), rule(while_stmt), rule(for_stmt), rule(try_stmt), rule(with_stmt), rule(funcdef), rule(classdef), rule(decorated), rule(async_stmt))
 DEF_RULE(async_stmt, c(async_stmt), and(2), tok(KW_ASYNC), rule(async_stmt_2))
@@ -220,6 +230,15 @@ DEF_RULE_NC(map_rest_pattern, and(2), tok(OP_DBL_STAR), tok(NAME))
 DEF_RULE_NC(map_item_pattern, and(3), rule(map_key_pattern), tok(DEL_COLON), rule(pattern))
 DEF_RULE_NC(map_key_pattern, or(2), rule(literal_pattern), rule(dotted_name))
 
+#else
+#if MICROPY_PY_ASYNC_AWAIT
+DEF_RULE_NC(compound_stmt, or(9), rule(if_stmt), rule(while_stmt), rule(for_stmt), rule(try_stmt), rule(with_stmt), rule(funcdef), rule(classdef), rule(decorated), rule(async_stmt))
+DEF_RULE(async_stmt, c(async_stmt), and(2), tok(KW_ASYNC), rule(async_stmt_2))
+DEF_RULE_NC(async_stmt_2, or(3), rule(funcdef), rule(with_stmt), rule(for_stmt))
+#else
+DEF_RULE_NC(compound_stmt, or(8), rule(if_stmt), rule(while_stmt), rule(for_stmt), rule(try_stmt), rule(with_stmt), rule(funcdef), rule(classdef), rule(decorated))
+#endif
+#endif
 DEF_RULE(if_stmt, c(if_stmt), and(6), tok(KW_IF), rule(namedexpr_test), tok(DEL_COLON), rule(suite), opt_rule(if_stmt_elif_list), opt_rule(else_stmt))
 DEF_RULE_NC(if_stmt_elif_list, one_or_more, rule(if_stmt_elif))
 DEF_RULE_NC(if_stmt_elif, and(4), tok(KW_ELIF), rule(namedexpr_test), tok(DEL_COLON), rule(suite))
@@ -233,10 +252,14 @@ DEF_RULE_NC(try_stmt_as_name, and_ident(2), rule(test), opt_rule(as_name))
 DEF_RULE_NC(try_stmt_except_list, one_or_more, rule(try_stmt_except))
 DEF_RULE_NC(try_stmt_finally, and(3), tok(KW_FINALLY), tok(DEL_COLON), rule(suite))
 DEF_RULE_NC(else_stmt, and_ident(3), tok(KW_ELSE), tok(DEL_COLON), rule(suite))
+#if MICROPY_VIS_PROFILE
 DEF_RULE(with_stmt, c(with_stmt), and(4), tok(KW_WITH), rule(with_items), tok(DEL_COLON), rule(suite))
 DEF_RULE_NC(with_items, or(2), rule(with_group), rule(with_stmt_list))
 DEF_RULE_NC(with_group, and_ident(3), tok(DEL_PAREN_OPEN), rule(with_group_list), tok(DEL_PAREN_CLOSE))
 DEF_RULE_NC(with_group_list, list_with_end, rule(with_item), tok(DEL_COMMA))
+#else
+DEF_RULE(with_stmt, c(with_stmt), and(4), tok(KW_WITH), rule(with_stmt_list), tok(DEL_COLON), rule(suite))
+#endif
 DEF_RULE_NC(with_stmt_list, list, rule(with_item), tok(DEL_COMMA))
 DEF_RULE_NC(with_item, and_ident(2), rule(test), opt_rule(with_item_as))
 DEF_RULE_NC(with_item_as, and_ident(2), tok(KW_AS), rule(expr))
@@ -349,13 +372,15 @@ DEF_RULE(subscriptlist, c(generic_tuple), list_with_end, rule(test), tok(DEL_COM
 
 // exprlist: (expr|star_expr) (',' (expr|star_expr))* [',']
 // testlist: test (',' test)* [',']
-// dictorsetmaker: dict_item (comp_for | (',' dict_item)* [','])
-// dict_item: '**' expr | star_expr | test [':' test]
+// dictorsetmaker: (test ':' test (comp_for | (',' test ':' test)* [','])) | (test (comp_for | (',' test)* [',']))
+// Vis dictorsetmaker: dict_item (comp_for | (',' dict_item)* [','])
+// Vis dict_item: '**' expr | star_expr | test [':' test]
 
 DEF_RULE_NC(exprlist, list_with_end, rule(exprlist_2), tok(DEL_COMMA))
 DEF_RULE_NC(exprlist_2, or(2), rule(star_expr), rule(expr))
 DEF_RULE(testlist, c(generic_tuple), list_with_end, rule(test), tok(DEL_COMMA))
 // TODO dictorsetmaker lets through more than is allowed
+#if MICROPY_VIS_PROFILE
 DEF_RULE_NC(dictorsetmaker, and_ident(2), rule(dict_item), opt_rule(dictorsetmaker_tail))
 #if MICROPY_PY_BUILTINS_SET
 DEF_RULE_NC(dict_item, or(3), rule(dict_unpack), rule(star_expr), rule(dictorsetmaker_item))
@@ -363,6 +388,9 @@ DEF_RULE_NC(dict_item, or(3), rule(dict_unpack), rule(star_expr), rule(dictorset
 DEF_RULE_NC(dict_item, or(2), rule(dict_unpack), rule(dictorsetmaker_item))
 #endif
 DEF_RULE(dict_unpack, c(dict_unpack), and(2), tok(OP_DBL_STAR), rule(expr))
+#else
+DEF_RULE_NC(dictorsetmaker, and_ident(2), rule(dictorsetmaker_item), opt_rule(dictorsetmaker_tail))
+#endif
 #if MICROPY_PY_BUILTINS_SET
 DEF_RULE(dictorsetmaker_item, c(dictorsetmaker_item), and_ident(2), rule(test), opt_rule(generic_colon_test))
 #else
@@ -370,7 +398,11 @@ DEF_RULE(dictorsetmaker_item, c(dictorsetmaker_item), and(3), rule(test), tok(DE
 #endif
 DEF_RULE_NC(dictorsetmaker_tail, or(2), rule(comp_for), rule(dictorsetmaker_list))
 DEF_RULE_NC(dictorsetmaker_list, and(2), tok(DEL_COMMA), opt_rule(dictorsetmaker_list2))
+#if MICROPY_VIS_PROFILE
 DEF_RULE_NC(dictorsetmaker_list2, list_with_end, rule(dict_item), tok(DEL_COMMA))
+#else
+DEF_RULE_NC(dictorsetmaker_list2, list_with_end, rule(dictorsetmaker_item), tok(DEL_COMMA))
+#endif
 
 // classdef: 'class' NAME ['(' [arglist] ')'] ':' suite
 

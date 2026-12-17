@@ -1,4 +1,4 @@
-# The data codec cannot restore shared mutable objects.
+# Check identity across and within checkpoint rows.
 import sys
 
 if sys.implementation.name == "micropython":
@@ -22,18 +22,25 @@ if sys.implementation.name == "micropython":
         peer.limits = {}
         peer.scope = scope
         result = peer.capture(dict(id=1, sink=dict(max_bytes=4096)))
-        for row in result["omissions"]:
-            assert "shared" in row["reason"].lower()
-        values, _ = restore_state(sink.data, {})
-        return sorted(values), sorted(row["name"] for row in result["omissions"])
+        assert not result["omissions"]
+        return restore_state(sink.data, {})[0]
 
-    a = b = [7]
-    kept, omitted = capture(dict(a=a, b=b, other=[7]))
-    assert len(omitted) == 1 and omitted[0] in ("a", "b"), omitted
-    assert sorted(kept + omitted) == ["a", "b", "other"]
-    d = {"key": 1}
-    assert capture(dict(pair=[d, d], equal=[{}, {}])) == (["equal"], ["pair"])
-    assert capture(dict(first=[d], second={"inner": d}))[1] in (["first"], ["second"])
-    assert capture(dict(single=d)) == (["single"], [])
+    s = {1, 2}
+    sets = capture(dict(a=s, b=s, nested=(s, [s])))
+    assert sets["a"] is sets["b"] is sets["nested"][0] is sets["nested"][1][0]
+    a = [7]
+    d = {"list": a}
+    a.append(d)
+    restored = capture(dict(a=a, b=a, c=[d, d], equal=[{}, {}]))
+    assert restored["a"] is restored["b"]
+    assert restored["a"][1] is restored["c"][0] is restored["c"][1]
+    assert restored["c"][0]["list"] is restored["a"]
+    assert restored["equal"][0] is not restored["equal"][1]
+    for index in (b"true", b"-1", b"0", b"1"):
+        try:
+            restore_state(b'["a",["ref",' + index + b']]\n', {})
+        except ValueError:
+            continue
+        raise AssertionError(index)
 
 print("ok")

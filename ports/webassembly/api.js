@@ -28,6 +28,7 @@
 // - pystack: size in words of the MicroPython Python stack.
 // - heapsize: size in bytes of the MicroPython GC heap.
 // - url: location to load `micropython.mjs`.
+// - env: string key/value pairs for this interpreter only (default: empty).
 // - stdin: function to return input characters.
 // - stdout: function that takes one argument, and is passed lines of stdout
 //   output as they are produced.  By default this is handled by Emscripten
@@ -35,11 +36,20 @@
 // - stderr: same behaviour as stdout but for error output.
 // - linebuffer: whether to buffer line-by-line to stdout/stderr.
 export async function loadMicroPython(options) {
-    const { pystack, heapsize, url, stdin, stdout, stderr, linebuffer } =
+    const { pystack, heapsize, url, env, stdin, stdout, stderr, linebuffer } =
         Object.assign(
             { pystack: 2 * 1024, heapsize: 1024 * 1024, linebuffer: true },
             options,
         );
+    const entries = env === undefined ? [] : Object.entries(env);
+    for (const [key, value] of entries) {
+        if (typeof value !== "string") {
+            throw new TypeError("env values must be strings");
+        }
+        if (!key || /[=\0]/.test(key) || value.includes("\0")) {
+            throw new TypeError("invalid environment entry");
+        }
+    }
     let Module = {};
     Module.locateFile = (path, scriptDirectory) =>
         url || scriptDirectory + path;
@@ -104,7 +114,12 @@ export async function loadMicroPython(options) {
             schedKeyboardInterrupt();
         }
     };
-    proxy_js_init();
+    const {
+        PyProxy,
+        PyProxyThenable,
+        proxy_convert_js_to_mp_obj_jsside,
+        proxy_convert_mp_to_js_obj_jsside_with_free,
+    } = Module._proxy;
     const pyimport = (name) => {
         const value = Module._malloc(3 * 4);
         Module.ccall(
@@ -122,6 +137,12 @@ export async function loadMicroPython(options) {
         [pystack, heapsize],
     );
     Module.ccall("proxy_c_init", "null", [], []);
+    if (entries.length) {
+        const putenv = pyimport("uos").putenv;
+        for (const [key, value] of entries) {
+            putenv(key, value);
+        }
+    }
     Module._startPythonWorker = (request) =>
         startPythonWorker({ pystack, heapsize, url }, request);
     return {

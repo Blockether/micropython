@@ -135,7 +135,7 @@
 #endif
 
 #define MICROPY_PY_OS               (1)
-#define MICROPY_PY_OS_INCLUDEFILE   "ports/unix/modos.c"
+#define MICROPY_PY_OS_INCLUDEFILE   "ports/windows/modos.c"
 #define MICROPY_PY_OS_ERRNO         (1)
 #define MICROPY_PY_OS_GETENV_PUTENV_UNSETENV (1)
 #define MICROPY_PY_OS_STATVFS       (0)

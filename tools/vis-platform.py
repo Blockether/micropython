@@ -6,6 +6,10 @@ import sys
 
 
 CASES = (
+    "extmod/ast_api",
+    "extmod/vis_ast_expressions",
+    "extmod/vis_ast_statements",
+    "extmod/vis_env_parity",
     "basics/vis_matmul_dispatch",
     "extmod/vis_ast_strings",
     "extmod/vis_async_block",
@@ -100,6 +104,8 @@ def main(exe):
     # CPython 3.11 can lose the key during the reentrant equality check.
     check(exe, "ok\n", "tests/basics/order_vis.py")
     check_peer(exe)
+    check(exe, "", "examples/vis/peer/test_process_bridge.py")
+    check(exe, "", "examples/vis/peer/test_subprocess.py")
     path = "tests/extmod/vis_peer_output.py"
     check(exe, run(sys.executable, "-X", "utf8", path), path)
     check(sys.executable, "", "examples/vis/test_notices.py", str(Path(exe).parent))

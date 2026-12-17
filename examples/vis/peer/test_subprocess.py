@@ -1,0 +1,131 @@
+# Run with the Vis MicroPython port. No command should run outside this fake gateway.
+import os
+import asyncio
+import vis_process as sp
+
+
+def raises(kind, fn, *args, **kwargs):
+    try:
+        fn(*args, **kwargs)
+    except kind as exc:
+        return exc
+    raise AssertionError(kind)
+
+
+class Host:
+    def __init__(self):
+        self.calls = []
+        self.pending = False
+        self.exit = 0
+        self.handle = {"id": "task", "token": "secret"}
+
+    def call(self, tool, args):
+        self.calls.append((tool, args))
+        if tool == "session.shell":
+            return dict(self.handle, snapshot={"status": "running", "pid": 42})
+        if tool == "session.shell_wait":
+            assert args["handles"] == [self.handle]
+            if self.pending:
+                return {"finished": []}
+            row = dict(status="finished", exit=self.exit, stdout="tail", stdout_omitted_chars=1,
+                       stderr="oops", out="out\noops")
+            return {"finished": [{"snapshot": row}]}
+        assert tool == "session.shell_operation" and args["handle"] == self.handle
+        if args["operation"] == "logs":
+            assert args["options"]["stream"] == "stdout"
+            return "out\n"
+        if args["operation"] == "cancel":
+            self.pending = False
+        else:
+            assert args["operation"] == "send"
+
+
+sp._bind(None)
+assert "shell commands are off" in str(raises(RuntimeError, sp.run, "x", shell=True, env={}))
+host = Host()
+sp._bind(host.call)
+raises(ValueError, sp.run, "x", env={})
+raises(TypeError, sp.run, ["x"], shell=True)
+raises(ValueError, sp.run, "x", stdout=sp.PIPE, capture_output=True)
+assert not host.calls
+
+env = os.environ.copy()
+env["VIS_TEST_SUBPROCESS_OVERRIDE"] = "value"
+cmd = [b"x", "a; b"]
+r = sp.run(cmd, input="abc", cwd=".", env=env, text=True, capture_output=True, check=True)
+assert (r.args, r.returncode, r.stdout, r.stderr) == (cmd, 0, "out\n", "oops")
+assert host.calls[0][1] == {"options": {"argv": ["x", "a; b"], "cwd": ".",
+                                       "env": {"VIS_TEST_SUBPROCESS_OVERRIDE": "value"},
+                                       "is_stdin_open": True}}
+assert host.calls[1][1]["options"] == dict(is_enter=False, is_last=True, text="abc")
+assert host.calls[2][1]["steerable"] and host.calls[2][1]["timeout"] == 10
+assert sp.check_output("cmd", shell=True, stderr=sp.STDOUT) == b"out\noops"
+assert host.calls[-2][1] == {"options": {"command": "cmd"}}
+
+host.pending = True
+with sp.Popen(cmd, stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.DEVNULL) as p:
+    assert p.pid == 42 and p.poll() is None
+    assert p.stdin.write(b"data") == 4
+    err = raises(sp.TimeoutExpired, p.communicate, timeout=0)
+    assert err.timeout == 0 and err.cmd == cmd and p.stdin.closed
+    host.pending = False
+    assert p.communicate() == (b"out\n", None)
+    assert p.poll() == 0
+
+host.pending = True
+raises(sp.TimeoutExpired, sp.run, cmd, timeout=0, capture_output=True)
+assert not host.pending
+host.exit = 3
+assert sp.call(cmd, stdout=sp.DEVNULL, stderr=sp.DEVNULL) == 3
+err = raises(sp.CalledProcessError, sp.check_output, cmd, stderr=sp.PIPE)
+assert (err.returncode, err.output, err.stdout, err.stderr) == (3, b"out\n", b"out\n", b"oops")
+raises(sp.CalledProcessError, sp.check_call, cmd, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+
+
+async def test_async():
+    async def process(tool, args):
+        await asyncio.sleep_ms(0)
+        return host.call(tool, args)
+
+    sp._bind(None, None)
+    try:
+        await asyncio.create_subprocess_shell("x")
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("shell off")
+    sp._bind(None, process)  # Async calls must not need the blocking bridge.
+    count = len(host.calls)
+    try:
+        await asyncio.create_subprocess_exec("x", stdout=sp.STDOUT)
+    except ValueError:
+        assert len(host.calls) == count
+    else:
+        raise AssertionError("invalid stdout")
+    host.exit = 0
+    host.pending = True
+    p = await asyncio.create_subprocess_exec("x", "a; b", stdin=sp.PIPE,
+                                             stdout=sp.PIPE, stderr=sp.PIPE)
+    assert p.pid == 42 and p.returncode is None
+    p.stdin.write(b"a")
+    await p.stdin.drain()
+    host.pending = False
+    assert await p.communicate(b"b") == (b"out\n", b"oops")
+    assert await p.wait() == 0
+    p = await asyncio.create_subprocess_shell("x", stdout=asyncio.subprocess.PIPE,
+                                               stderr=sp.STDOUT)
+    assert await p.stdout.readline() == b"out\n"
+    assert await p.stdout.read() == b"oops"
+    host.pending = True
+    p = await asyncio.create_subprocess_exec("x", stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    p.terminate()
+    assert await p.wait() == 0 and not host.pending
+    host.pending = True
+    sp._bind(host.call, process)
+    task = sp.run(cmd, capture_output=True)
+    assert (await task.wait(0)).returncode is None
+    host.pending = False
+    assert (await task.wait()).stdout == b"out\n"
+
+
+asyncio.run(test_async())

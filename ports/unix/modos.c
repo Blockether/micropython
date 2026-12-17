@@ -71,8 +71,24 @@ const mp_obj_module_t mp_module_environ = {
 MP_REGISTER_MODULE(MP_QSTR__environ, mp_module_environ);
 #endif
 
+static const char *env_string(mp_obj_t obj, bool name) {
+    if (!mp_obj_is_str(obj)) {
+        mp_raise_TypeError(MP_ERROR_TEXT("expected str"));
+    }
+    size_t len;
+    const char *s = mp_obj_str_get_data(obj, &len);
+    if (memchr(s, 0, len) != NULL) {
+        mp_raise_ValueError(MP_ERROR_TEXT("embedded null byte"));
+    }
+    if (name && (len == 0 || memchr(s, '=', len) != NULL)) {
+        mp_raise_ValueError(MP_ERROR_TEXT("illegal environment variable name"));
+    }
+    return s;
+}
+
 static mp_obj_t mp_os_getenv(size_t n_args, const mp_obj_t *args) {
-    const char *s = getenv(mp_obj_str_get_str(args[0]));
+    const char *key = env_string(args[0], false);
+    const char *s = strchr(key, '=') == NULL ? getenv(key) : NULL;
     if (s == NULL) {
         if (n_args == 2) {
             return args[1];
@@ -84,8 +100,8 @@ static mp_obj_t mp_os_getenv(size_t n_args, const mp_obj_t *args) {
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mp_os_getenv_obj, 1, 2, mp_os_getenv);
 
 static mp_obj_t mp_os_putenv(mp_obj_t key_in, mp_obj_t value_in) {
-    const char *key = mp_obj_str_get_str(key_in);
-    const char *value = mp_obj_str_get_str(value_in);
+    const char *key = env_string(key_in, true);
+    const char *value = env_string(value_in, false);
     int ret;
 
     #if _WIN32
@@ -102,7 +118,7 @@ static mp_obj_t mp_os_putenv(mp_obj_t key_in, mp_obj_t value_in) {
 static MP_DEFINE_CONST_FUN_OBJ_2(mp_os_putenv_obj, mp_os_putenv);
 
 static mp_obj_t mp_os_unsetenv(mp_obj_t key_in) {
-    const char *key = mp_obj_str_get_str(key_in);
+    const char *key = env_string(key_in, true);
     int ret;
 
     #if _WIN32

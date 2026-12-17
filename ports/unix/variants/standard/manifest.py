@@ -1,6 +1,10 @@
 include("$(PORT_DIR)/variants/manifest.py")
 
 module("ast.py", base_path="$(MPY_DIR)/extmod")
+module("ast_tokens.py", base_path="$(MPY_DIR)/extmod")
+module("ast_expressions.py", base_path="$(MPY_DIR)/extmod")
+module("ast_statements.py", base_path="$(MPY_DIR)/extmod")
+module("ast_unparse.py", base_path="$(MPY_DIR)/extmod")
 module("dataclasses.py", base_path="$(MPY_DIR)/extmod")
 module("collections/abc.py", base_path="$(MPY_DIR)/extmod")
 package("importlib", base_path="$(MPY_DIR)/extmod")

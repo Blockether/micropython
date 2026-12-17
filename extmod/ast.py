@@ -1,290 +1,449 @@
-"""Static type annotation expressions only. Never run annotation code."""
+"""Python syntax trees. Parsing does not execute source code."""
 
 
 class AST:
-    pass
+    _fields = ()
+    _attributes = ()
+
+    def __init__(self, *args, **kwargs):
+        fields = self._fields
+        if len(args) > len(fields):
+            raise TypeError("too many positional arguments")
+        for index, value in enumerate(args):
+            name = fields[index]
+            if name in kwargs:
+                raise TypeError("multiple values for " + name)
+            setattr(self, name, value)
+        for name, value in kwargs.items():
+            setattr(self, name, value)
 
 
-class expr(AST):
-    pass
+_LOCATION = ("lineno", "col_offset", "end_lineno", "end_col_offset")
 
 
-class Expression(AST):
-    def __init__(self, body):
-        self.body = body
+def _node(name, parent, fields="", located=False):
+    attrs = {"__module__": __name__}
+    if fields:
+        names = []
+        for field in fields.split():
+            if field.endswith("?"):
+                field = field[:-1]
+                attrs[field] = None
+            names.append(field)
+        attrs["_fields"] = attrs["__match_args__"] = tuple(names)
+    if located:
+        attrs["_attributes"] = _LOCATION
+        attrs["end_lineno"] = attrs["end_col_offset"] = None
+    return type(name, (parent,), attrs)
 
 
-class Constant(expr):
-    def __init__(self, value):
-        self.value = value
+# Python 3.12 node schema, in constructor order. Optional fields default to None.
+mod = _node("mod", AST)
+Module = _node("Module", mod, "body type_ignores")
+Interactive = _node("Interactive", mod, "body")
+Expression = _node("Expression", mod, "body")
+FunctionType = _node("FunctionType", mod, "argtypes returns")
+Suite = _node("Suite", mod)
+
+stmt = _node("stmt", AST, located=True)
+_FUNCTION = "name args body decorator_list returns? type_comment? type_params"
+FunctionDef = _node("FunctionDef", stmt, _FUNCTION)
+AsyncFunctionDef = _node("AsyncFunctionDef", stmt, _FUNCTION)
+ClassDef = _node("ClassDef", stmt, "name bases keywords body decorator_list type_params")
+Return = _node("Return", stmt, "value?")
+Delete = _node("Delete", stmt, "targets")
+Assign = _node("Assign", stmt, "targets value type_comment?")
+TypeAlias = _node("TypeAlias", stmt, "name type_params value")
+AugAssign = _node("AugAssign", stmt, "target op value")
+AnnAssign = _node("AnnAssign", stmt, "target annotation value? simple")
+For = _node("For", stmt, "target iter body orelse type_comment?")
+AsyncFor = _node("AsyncFor", stmt, "target iter body orelse type_comment?")
+While = _node("While", stmt, "test body orelse")
+If = _node("If", stmt, "test body orelse")
+With = _node("With", stmt, "items body type_comment?")
+AsyncWith = _node("AsyncWith", stmt, "items body type_comment?")
+Match = _node("Match", stmt, "subject cases")
+Raise = _node("Raise", stmt, "exc? cause?")
+Try = _node("Try", stmt, "body handlers orelse finalbody")
+TryStar = _node("TryStar", stmt, "body handlers orelse finalbody")
+Assert = _node("Assert", stmt, "test msg?")
+Import = _node("Import", stmt, "names")
+ImportFrom = _node("ImportFrom", stmt, "module? names level?")
+Global = _node("Global", stmt, "names")
+Nonlocal = _node("Nonlocal", stmt, "names")
+Expr = _node("Expr", stmt, "value")
+Pass = _node("Pass", stmt)
+Break = _node("Break", stmt)
+Continue = _node("Continue", stmt)
+
+expr = _node("expr", AST, located=True)
+BoolOp = _node("BoolOp", expr, "op values")
+NamedExpr = _node("NamedExpr", expr, "target value")
+BinOp = _node("BinOp", expr, "left op right")
+UnaryOp = _node("UnaryOp", expr, "op operand")
+Lambda = _node("Lambda", expr, "args body")
+IfExp = _node("IfExp", expr, "test body orelse")
+Dict = _node("Dict", expr, "keys values")
+Set = _node("Set", expr, "elts")
+ListComp = _node("ListComp", expr, "elt generators")
+SetComp = _node("SetComp", expr, "elt generators")
+DictComp = _node("DictComp", expr, "key value generators")
+GeneratorExp = _node("GeneratorExp", expr, "elt generators")
+Await = _node("Await", expr, "value")
+Yield = _node("Yield", expr, "value?")
+YieldFrom = _node("YieldFrom", expr, "value")
+Compare = _node("Compare", expr, "left ops comparators")
+Call = _node("Call", expr, "func args keywords")
+FormattedValue = _node("FormattedValue", expr, "value conversion format_spec?")
+JoinedStr = _node("JoinedStr", expr, "values")
+Constant = _node("Constant", expr, "value kind?")
+Attribute = _node("Attribute", expr, "value attr ctx")
+Subscript = _node("Subscript", expr, "value slice ctx")
+Starred = _node("Starred", expr, "value ctx")
+Name = _node("Name", expr, "id ctx")
+List = _node("List", expr, "elts ctx")
+Tuple = _node("Tuple", expr, "elts ctx")
+Slice = _node("Slice", expr, "lower? upper? step?")
+
+expr_context = _node("expr_context", AST)
+Load = _node("Load", expr_context)
+Store = _node("Store", expr_context)
+Del = _node("Del", expr_context)
+AugLoad = _node("AugLoad", expr_context)
+AugStore = _node("AugStore", expr_context)
+Param = _node("Param", expr_context)
+
+boolop = _node("boolop", AST)
+And = _node("And", boolop)
+Or = _node("Or", boolop)
+
+operator = _node("operator", AST)
+Add = _node("Add", operator)
+Sub = _node("Sub", operator)
+Mult = _node("Mult", operator)
+MatMult = _node("MatMult", operator)
+Div = _node("Div", operator)
+Mod = _node("Mod", operator)
+Pow = _node("Pow", operator)
+LShift = _node("LShift", operator)
+RShift = _node("RShift", operator)
+BitOr = _node("BitOr", operator)
+BitXor = _node("BitXor", operator)
+BitAnd = _node("BitAnd", operator)
+FloorDiv = _node("FloorDiv", operator)
+
+unaryop = _node("unaryop", AST)
+Invert = _node("Invert", unaryop)
+Not = _node("Not", unaryop)
+UAdd = _node("UAdd", unaryop)
+USub = _node("USub", unaryop)
+
+cmpop = _node("cmpop", AST)
+Eq = _node("Eq", cmpop)
+NotEq = _node("NotEq", cmpop)
+Lt = _node("Lt", cmpop)
+LtE = _node("LtE", cmpop)
+Gt = _node("Gt", cmpop)
+GtE = _node("GtE", cmpop)
+Is = _node("Is", cmpop)
+IsNot = _node("IsNot", cmpop)
+In = _node("In", cmpop)
+NotIn = _node("NotIn", cmpop)
+
+comprehension = _node("comprehension", AST, "target iter ifs is_async")
+
+excepthandler = _node("excepthandler", AST, located=True)
+ExceptHandler = _node("ExceptHandler", excepthandler, "type? name? body")
+
+arguments = _node(
+    "arguments", AST, "posonlyargs args vararg? kwonlyargs kw_defaults kwarg? defaults"
+)
+
+arg = _node("arg", AST, "arg annotation? type_comment?", located=True)
+
+keyword = _node("keyword", AST, "arg? value", located=True)
+
+alias = _node("alias", AST, "name asname?", located=True)
+
+withitem = _node("withitem", AST, "context_expr optional_vars?")
+
+match_case = _node("match_case", AST, "pattern guard? body")
+
+pattern = _node("pattern", AST, located=True)
+MatchValue = _node("MatchValue", pattern, "value")
+MatchSingleton = _node("MatchSingleton", pattern, "value")
+MatchSequence = _node("MatchSequence", pattern, "patterns")
+MatchMapping = _node("MatchMapping", pattern, "keys patterns rest?")
+MatchClass = _node("MatchClass", pattern, "cls patterns kwd_attrs kwd_patterns")
+MatchStar = _node("MatchStar", pattern, "name?")
+MatchAs = _node("MatchAs", pattern, "pattern? name?")
+MatchOr = _node("MatchOr", pattern, "patterns")
+
+type_ignore = _node("type_ignore", AST)
+TypeIgnore = _node("TypeIgnore", type_ignore, "lineno tag")
+
+type_param = _node("type_param", AST, located=True)
+TypeVar = _node("TypeVar", type_param, "name bound?")
+ParamSpec = _node("ParamSpec", type_param, "name")
+TypeVarTuple = _node("TypeVarTuple", type_param, "name")
+
+slice = _node("slice", AST)
 
 
-class Name(expr):
-    def __init__(self, id):
-        self.id = id
+def parse(source, filename="<unknown>", mode="exec", *, type_comments=False, feature_version=None):
+    if isinstance(source, AST):
+        return source
+    if isinstance(source, (bytes, bytearray)):
+        source = source.decode("utf-8")
+    if not isinstance(source, str):
+        raise TypeError("expected text or bytes")
+    if "\x00" in source:
+        raise SyntaxError("source code cannot contain null bytes")
+    if type_comments or feature_version is not None:
+        raise NotImplementedError("type comments and grammar selection are not supported")
+    if mode == "eval":
+        import ast_expressions
 
+        return ast_expressions.parse(source)
+    if mode in ("exec", "single", "func_type"):
+        import ast_statements
 
-class Attribute(expr):
-    def __init__(self, value, attr):
-        self.value = value
-        self.attr = attr
-
-
-class Subscript(expr):
-    def __init__(self, value, slice):
-        self.value = value
-        self.slice = slice
-
-
-class Tuple(expr):
-    def __init__(self, elts):
-        self.elts = elts
-
-
-class List(expr):
-    def __init__(self, elts):
-        self.elts = elts
-
-
-class Starred(expr):
-    def __init__(self, value):
-        self.value = value
-
-
-class UAdd(AST):
-    pass
-
-
-class USub(AST):
-    pass
-
-
-class UnaryOp(expr):
-    def __init__(self, op, operand):
-        self.op = op
-        self.operand = operand
-
-
-class BitOr(AST):
-    pass
-
-
-class BinOp(expr):
-    def __init__(self, left, op, right):
-        self.left = left
-        self.op = op
-        self.right = right
-
-
-_CONSTANTS = {"True": True, "False": False, "None": None}
-_KEYWORDS = (
-    "and as assert async await break class continue def del elif else except finally "
-    "for from global if import in is lambda nonlocal not or pass raise return try while with yield"
-).split()
-_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "f": "\f", "v": "\v"}
-_HEX = {"x": 2, "u": 4, "U": 8}
-
-
-class _Parser:
-    def __init__(self, source):
-        # MicroPython scans UTF-8 from the start for each string slice.
-        self.source = list(source)
-        self.source.append("")
-        self.depth = 0
-        self.pos = 0
-        self.space()
-
-    def peek(self):
-        return self.source[self.pos]
-
-    def space(self):
-        while self.peek().isspace():
-            self.pos += 1
-
-    def take(self, token):
-        if self.source[self.pos] != token:
-            return False
-        self.pos += 1
-        self.space()
-        return True
-
-    def name(self, allow_constant=False):
-        start = self.pos
-        c = self.peek()
-        if not (c.isalpha() or c == "_"):
-            raise SyntaxError("expected name")
-        while c.isalpha() or c == "_" or "0" <= c <= "9":
-            self.pos += 1
-            c = self.peek()
-        name = "".join(self.source[start : self.pos])
-        if name in _KEYWORDS or (not allow_constant and name in _CONSTANTS):
-            raise SyntaxError("expected name")
-        self.space()
-        return name
-
-    def string(self, quote):
-        self.pos += 1
-        chars = []
-        while True:
-            c = self.peek()
-            self.pos += 1
-            if c == quote:
-                start = self.pos
-                self.space()
-                quote = self.peek()
-                if quote != "'" and quote != '"':
-                    return Constant("".join(chars))
-                if not self.depth and any(c in "\r\n" for c in self.source[start : self.pos]):
-                    raise SyntaxError("unexpected newline")
-                self.pos += 1
-                continue
-            if not c or c in "\r\n":
-                raise SyntaxError("unterminated string")
-            if c == "\\":
-                c = self.peek()
-                self.pos += 1
-                if not c:
-                    raise SyntaxError("unterminated string")
-                if "0" <= c <= "7":
-                    start = self.pos - 1
-                    while self.pos < start + 3 and "0" <= self.peek() <= "7":
-                        self.pos += 1
-                    c = chr(int("".join(self.source[start : self.pos]), 8))
-                elif c in _HEX:
-                    end = self.pos + _HEX[c]
-                    digits = "".join(self.source[self.pos : end])
-                    if len(digits) != _HEX[c] or any(
-                        d not in "0123456789abcdefABCDEF" for d in digits
-                    ):
-                        raise SyntaxError("invalid escape")
-                    c = chr(int(digits, 16))
-                    self.pos = end
-                elif c not in "\\'\"":
-                    c = _ESCAPES.get(c, "\\" + c)
-            chars.append(c)
-
-    def sequence(self, close, as_list=False):
-        self.depth += 1
-        items = []
-        comma = False
-        while self.peek() != close:
-            starred = self.take("*")
-            item = self.union()
-            items.append(Starred(item) if starred else item)
-            if not self.take(","):
-                break
-            comma = True
-        if not self.take(close):
-            raise SyntaxError("expected " + close)
-        self.depth -= 1
-        if as_list:
-            return List(items)
-        if not items and close == "]":
-            raise SyntaxError("empty subscript")
-        if not comma and items and isinstance(items[0], Starred):
-            if close == ")":
-                raise SyntaxError("starred expression requires a sequence")
-            comma = True
-        return Tuple(items) if comma or not items else items[0]
-
-    def atom(self):
-        c = self.peek()
-        if c == "'" or c == '"':
-            return self.string(c)
-        if "0" <= c <= "9":
-            start = self.pos
-            while self.peek() and self.peek() in "0123456789abcdefABCDEFoOxX_":
-                self.pos += 1
-            digits = "".join(self.source[start : self.pos])
-            if digits.endswith("_") or "__" in digits:
-                raise SyntaxError("invalid integer literal")
-            try:
-                number = int(digits, 0)
-            except ValueError:
-                raise SyntaxError("invalid integer literal")
-            self.space()
-            return Constant(number)
-        if c == "." and "".join(self.source[self.pos : self.pos + 3]) == "...":
-            self.pos += 3
-            self.space()
-            return Constant(Ellipsis)
-        if self.take("("):
-            return self.sequence(")")
-        if self.take("["):
-            return self.sequence("]", True)
-        name = self.name(allow_constant=True)
-        if name in _CONSTANTS:
-            return Constant(_CONSTANTS[name])
-        return Name(name)
-
-    def primary(self):
-        node = self.atom()
-        while True:
-            if self.take("."):
-                node = Attribute(node, self.name())
-            elif self.take("["):
-                node = Subscript(node, self.sequence("]"))
-            else:
-                return node
-
-    def factor(self):
-        if self.take("-"):
-            return UnaryOp(USub(), self.factor())
-        if self.take("+"):
-            return UnaryOp(UAdd(), self.factor())
-        return self.primary()
-
-    def union(self):
-        node = self.factor()
-        while self.take("|"):
-            node = BinOp(node, BitOr(), self.factor())
-        return node
-
-
-def parse(source, filename="<unknown>", mode="exec"):
-    if mode != "eval":
-        raise ValueError("only annotation expressions are supported")
-    parser = _Parser(source)
-    body = parser.union()
-    if parser.peek():
-        raise SyntaxError("unexpected token in annotation")
-    return Expression(body)
-
-
-def _primary(node):
-    text = unparse(node)
-    return "(" + text + ")" if isinstance(node, (BinOp, UnaryOp)) else text
-
-
-def _factor(node):
-    text = unparse(node)
-    return "(" + text + ")" if isinstance(node, BinOp) else text
+        return ast_statements.parse(source, mode)
+    raise ValueError("invalid parse mode")
 
 
 def unparse(node):
-    if isinstance(node, Expression):
-        return unparse(node.body)
-    if isinstance(node, Starred):
-        return "*" + unparse(node.value)
-    if isinstance(node, Name):
-        return node.id
-    if isinstance(node, Constant):
-        return "..." if node.value is Ellipsis else repr(node.value)
-    if isinstance(node, Attribute):
-        return _primary(node.value) + "." + node.attr
-    if isinstance(node, Subscript):
-        text = unparse(node.slice)
-        if isinstance(node.slice, Tuple) and node.slice.elts:
-            text = text[1:-1]
-        return _primary(node.value) + "[" + text + "]"
-    if isinstance(node, (List, Tuple)):
-        text = ", ".join(unparse(item) for item in node.elts)
-        if isinstance(node, List):
-            return "[" + text + "]"
-        return "(" + text + (",)" if len(node.elts) == 1 else ")")
+    import ast_unparse
+
+    return ast_unparse.unparse(node)
+
+
+def iter_fields(node):
+    for field in node._fields:
+        if hasattr(node, field):
+            yield field, getattr(node, field)
+
+
+def iter_child_nodes(node):
+    for _, value in iter_fields(node):
+        if isinstance(value, AST):
+            yield value
+        elif isinstance(value, list):
+            for item in value:
+                if isinstance(item, AST):
+                    yield item
+
+
+def walk(node):
+    level = [node]
+    while level:
+        children = []
+        for current in level:
+            yield current
+            children.extend(iter_child_nodes(current))
+        level = children
+
+
+class NodeVisitor:
+    def visit(self, node):
+        method = getattr(self, "visit_" + type(node).__name__, self.generic_visit)
+        return method(node)
+
+    def generic_visit(self, node):
+        for child in iter_child_nodes(node):
+            self.visit(child)
+
+
+class NodeTransformer(NodeVisitor):
+    def generic_visit(self, node):
+        for name, value in iter_fields(node):
+            if isinstance(value, list):
+                items = []
+                for item in value:
+                    if isinstance(item, AST):
+                        item = self.visit(item)
+                        if item is None:
+                            continue
+                        if isinstance(item, list):
+                            items.extend(item)
+                            continue
+                    items.append(item)
+                value[:] = items
+            elif isinstance(value, AST):
+                new = self.visit(value)
+                if new is None:
+                    delattr(node, name)
+                else:
+                    setattr(node, name, new)
+        return node
+
+
+def copy_location(new_node, old_node):
+    for name in old_node._attributes:
+        if name in new_node._attributes and hasattr(old_node, name):
+            setattr(new_node, name, getattr(old_node, name))
+    return new_node
+
+
+def fix_missing_locations(node):
+    def fill(current, inherited):
+        if current._attributes:
+            inherited = list(inherited)
+            for index, name in enumerate(_LOCATION):
+                value = getattr(current, name, None)
+                if value is None:
+                    setattr(current, name, inherited[index])
+                else:
+                    inherited[index] = value
+        for child in iter_child_nodes(current):
+            fill(child, inherited)
+
+    fill(node, (1, 0, 1, 0))
+    return node
+
+
+def increment_lineno(node, n=1):
+    for current in walk(node):
+        if isinstance(current, TypeIgnore) or "lineno" in current._attributes:
+            current.lineno = getattr(current, "lineno", 0) + n
+            if getattr(current, "end_lineno", None) is not None:
+                current.end_lineno += n
+    return node
+
+
+def get_source_segment(source, node, *, padded=False):
+    start, col, end, stop = [getattr(node, key, None) for key in _LOCATION]
+    if None in (start, col, end, stop):
+        return None
+    # Column offsets are UTF-8 bytes. Preserve CRLF in multi-line segments.
+    data = source.encode("utf-8")
+    offsets = [0]
+    for i, ch in enumerate(data):
+        if ch == 10 or (ch == 13 and data[i + 1 : i + 2] != b"\n"):
+            offsets.append(i + 1)
+    first = offsets[start - 1]
+    segment = data[first + col : offsets[end - 1] + stop].decode("utf-8")
+    if padded and start != end:
+        padding = "".join(chr(c) if c in (9, 12) else " " for c in data[first : first + col])
+        return padding + segment
+    return segment
+
+
+def dump(node, annotate_fields=True, include_attributes=False, *, indent=None):
+    if not isinstance(node, AST):
+        raise TypeError("expected AST")
+    unit = " " * indent if isinstance(indent, int) else indent
+
+    def render(value, depth):
+        parts = []
+        simple = True
+        if isinstance(value, AST):
+            prefix, suffix = type(value).__name__ + "(", ")"
+            named = annotate_fields
+            names = value._fields
+            if include_attributes:
+                names += value._attributes
+            for key in names:
+                if key in value._attributes:
+                    named = True
+                if not hasattr(value, key):
+                    named = True
+                    continue
+                child = getattr(value, key)
+                if child is None and getattr(type(value), key, False) is None:
+                    named = True
+                    continue
+                text, leaf = render(child, depth + 1)
+                parts.append((key + "=" if named else "") + text)
+                simple = simple and leaf
+        elif isinstance(value, list):
+            prefix, suffix = "[", "]"
+            parts = [render(item, depth + 1)[0] for item in value]
+            simple = False
+        else:
+            return repr(value), True
+        if not parts:
+            return prefix + suffix, True
+        if unit is None or (simple and len(parts) <= 3):
+            return prefix + ", ".join(parts) + suffix, False
+        pad = "\n" + unit * (depth + 1)
+        return prefix + pad + ("," + pad).join(parts) + suffix, False
+
+    return render(node, 0)[0]
+
+
+def get_docstring(node, clean=True):
+    if not isinstance(node, (Module, ClassDef, FunctionDef, AsyncFunctionDef)):
+        raise TypeError("node cannot have a docstring")
+    if not node.body or not isinstance(node.body[0], Expr):
+        return None
+    value = node.body[0].value
+    if not isinstance(value, Constant) or not isinstance(value.value, str):
+        return None
+    if not clean:
+        return value.value
+    lines = value.value.split("\n")
+    margin = None
+    for i, line in enumerate(lines):
+        # MicroPython strings lack expandtabs().
+        parts = line.split("\t")
+        line = parts[0]
+        for part in parts[1:]:
+            line += " " * (8 - len(line) % 8) + part
+        stripped = line.lstrip()
+        lines[i] = line if i else stripped
+        if i and stripped:
+            spaces = len(line) - len(stripped)
+            if margin is None or spaces < margin:
+                margin = spaces
+    if margin:
+        lines[1:] = [line[margin:] for line in lines[1:]]
+    return "\n".join(lines).strip("\n")
+
+
+def _number(node):
+    if isinstance(node, Constant) and type(node.value) in (int, float, complex):
+        return node.value
+    raise ValueError("expected number")
+
+
+def _signed_number(node):
     if isinstance(node, UnaryOp) and isinstance(node.op, (UAdd, USub)):
-        sign = "-" if isinstance(node.op, USub) else "+"
-        return sign + _factor(node.operand)
-    if isinstance(node, BinOp) and isinstance(node.op, BitOr):
-        return unparse(node.left) + " | " + _factor(node.right)
-    raise TypeError("unsupported annotation node")
+        value = _number(node.operand)
+        return -value if isinstance(node.op, USub) else value
+    return _number(node)
+
+
+def _literal(node):
+    if isinstance(node, Constant):
+        return node.value
+    if isinstance(node, Tuple):
+        return tuple(_literal(item) for item in node.elts)
+    if isinstance(node, List):
+        return [_literal(item) for item in node.elts]
+    if isinstance(node, Set):
+        return {_literal(item) for item in node.elts}
+    if isinstance(node, Dict) and len(node.keys) == len(node.values):
+        return {_literal(k): _literal(v) for k, v in zip(node.keys, node.values)}
+    if (
+        isinstance(node, Call)
+        and isinstance(node.func, Name)
+        and node.func.id == "set"
+        and not node.args
+        and not node.keywords
+    ):
+        return set()
+    if isinstance(node, BinOp) and isinstance(node.op, (Add, Sub)):
+        left = _signed_number(node.left)
+        right = _number(node.right)
+        if isinstance(left, (int, float)) and isinstance(right, complex):
+            return left + right if isinstance(node.op, Add) else left - right
+    return _signed_number(node)
+
+
+def literal_eval(node_or_string):
+    if isinstance(node_or_string, str):
+        node_or_string = parse(node_or_string.lstrip(" \t"), mode="eval")
+    if isinstance(node_or_string, Expression):
+        node_or_string = node_or_string.body
+    return _literal(node_or_string)

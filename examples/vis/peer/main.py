@@ -4,6 +4,7 @@ import asyncio
 import gc
 import json
 import struct
+import subprocess
 import sys
 import _vis
 import _vis_block
@@ -12,10 +13,44 @@ import _vis_block
 # next to this file instead.
 if sys.path[0].endswith("/vis/peer"):
     sys.path.append(sys.path[0] + "/..")
-from adapter import CHUNK, Peer, encode
+from adapter import CHUNK, PROCESS_TOOLS, Peer, encode
 
 
 class NativePeer(Peer):
+    async def execute(self, source):
+        owner = self.task
+
+        def start(tool, args):
+            _vis.check_owner()
+            if owner is not self.task or not self.process_enabled:
+                raise RuntimeError("Stale process call")
+            if type(tool) is not str or tool not in PROCESS_TOOLS or type(args) is not dict:
+                raise ValueError("Invalid process call")
+            cleanup = tool == "session.shell_operation" and args.get("operation") == "cancel"
+            return self.start_call(self.revision, tool, args, cleanup)
+
+        def process(tool, args):
+            slot = start(tool, args)
+            # The event loop is blocked here. Dispatch unrelated replies and
+            # interrupts on the same pipe until our reply arrives.
+            while len(slot) == 1:
+                self.poll_control()
+            return self.call_result(slot)
+
+        async def process_async(tool, args):
+            slot = start(tool, args)
+            await slot[0].wait()
+            return self.call_result(slot)
+
+        if self.process_enabled:
+            subprocess._bind(process, process_async)
+        else:
+            subprocess._bind(None, None)
+        try:
+            await super().execute(source)
+        finally:
+            subprocess._bind(None, None)
+
     # Reject worker calls before they reserve output or request IDs.
     def output(self, *args, **kwargs):
         file = kwargs.get("file")

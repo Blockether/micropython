@@ -1,0 +1,334 @@
+"""Render Python ASTs without reading or evaluating the original source."""
+
+# Higher precedence binds tighter. At equal precedence only the associative
+# side may omit parentheses, even for addition (operands can overload it).
+_BINARY = {
+    "BitOr": ("|", 7),
+    "BitXor": ("^", 8),
+    "BitAnd": ("&", 9),
+    "LShift": ("<<", 10),
+    "RShift": (">>", 10),
+    "Add": ("+", 11),
+    "Sub": ("-", 11),
+    "Mult": ("*", 12),
+    "MatMult": ("@", 12),
+    "Div": ("/", 12),
+    "Mod": ("%", 12),
+    "FloorDiv": ("//", 12),
+    "Pow": ("**", 14),
+}
+_UNARY = {"Invert": "~", "Not": "not ", "UAdd": "+", "USub": "-"}
+_COMPARE = {
+    "Eq": "==",
+    "NotEq": "!=",
+    "Lt": "<",
+    "LtE": "<=",
+    "Gt": ">",
+    "GtE": ">=",
+    "Is": "is",
+    "IsNot": "is not",
+    "In": "in",
+    "NotIn": "not in",
+}
+
+
+def _kind(node):
+    return type(node).__name__
+
+
+def _join(nodes):
+    return ", ".join(_text(n) for n in nodes)
+
+
+def _pair(key, value):
+    if key is None:
+        return "**" + _text(value, 7)
+    return _text(key) + ": " + _text(value)
+
+
+def _arguments(node):
+    args = node.posonlyargs + node.args
+    start = len(args) - len(node.defaults)
+    parts = []
+    for i, arg in enumerate(args):
+        part = _text(arg)
+        if i >= start:
+            part += "=" + _text(node.defaults[i - start])
+        parts.append(part)
+        if i + 1 == len(node.posonlyargs):
+            parts.append("/")
+    if node.vararg:
+        parts.append("*" + _text(node.vararg))
+    elif node.kwonlyargs:
+        parts.append("*")
+    for arg, default in zip(node.kwonlyargs, node.kw_defaults):
+        parts.append(_text(arg) + ("=" + _text(default) if default else ""))
+    if node.kwarg:
+        parts.append("**" + _text(node.kwarg))
+    return ", ".join(parts)
+
+
+def _formatted(node):
+    value = _text(node.value, 2)
+    if value.startswith("{"):
+        value = " " + value
+    if node.conversion != -1:
+        value += "!" + chr(node.conversion)
+    if node.format_spec:
+        value += ":" + _fbody(node.format_spec)
+    return "{" + value + "}"
+
+
+def _fbody(node):
+    parts = []
+    for item in node.values:
+        if _kind(item) == "Constant":
+            text = repr(item.value)[1:-1].replace("{", "{{").replace("}", "}}")
+            parts.append(text.replace('"', r'\"'))
+        else:
+            parts.append(_formatted(item))
+    return "".join(parts)
+
+
+def _text(n, minimum=0):
+    k = _kind(n)
+    if k == "Name":
+        return n.id
+    if k == "Constant":
+        if n.value is Ellipsis:
+            return "..."
+        if type(n.value) is float and n.value == float("inf"):
+            return "1e1000"
+        return ("u" if getattr(n, "kind", None) == "u" else "") + repr(n.value)
+    if k == "Attribute":
+        base = _text(n.value, 16)
+        if _kind(n.value) == "Constant" and type(n.value.value) is int:
+            base += " "
+        return base + "." + n.attr
+    if k == "Slice":
+        lower = _text(n.lower) if n.lower else ""
+        upper = _text(n.upper) if n.upper else ""
+        return lower + ":" + upper + (":" + _text(n.step) if n.step else "")
+    if k == "Subscript":
+        index = _text(n.slice)
+        if _kind(n.slice) == "Tuple" and n.slice.elts:
+            index = index[1:-1]
+        return _text(n.value, 16) + "[" + index + "]"
+    if k == "Starred":
+        return "*" + _text(n.value, 7)
+    if k == "List":
+        return "[" + _join(n.elts) + "]"
+    if k == "Tuple":
+        return "(" + _join(n.elts) + (",)" if len(n.elts) == 1 else ")")
+    if k == "Set":
+        return "{" + (_join(n.elts) if n.elts else "*()") + "}"
+    if k == "Dict":
+        return "{" + ", ".join(_pair(a, b) for a, b in zip(n.keys, n.values)) + "}"
+    if k == "Call":
+        if len(n.args) == 1 and not n.keywords and _kind(n.args[0]) == "GeneratorExp":
+            return _text(n.func, 16) + _text(n.args[0])
+        return _text(n.func, 16) + "(" + _join(n.args + n.keywords) + ")"
+    if k == "keyword":
+        return (n.arg + "=" if n.arg else "**") + _text(n.value)
+    if k == "arguments":
+        return _arguments(n)
+    if k == "arg":
+        return n.arg + (": " + _text(n.annotation) if n.annotation else "")
+    if k in ("JoinedStr", "FormattedValue"):
+        body = _fbody(n) if k == "JoinedStr" else _formatted(n)
+        # Avoid closing the outer literal on a nested string token.
+        quote = '"""' if '"' in body else '"'
+        return "f" + quote + body + quote
+    if k == "comprehension":
+        prefix = " async" if n.is_async else ""
+        tests = "".join(" if " + _text(test, 3) for test in n.ifs)
+        return prefix + " for " + _text(n.target) + " in " + _text(n.iter, 3) + tests
+    if k in ("ListComp", "DictComp", "SetComp", "GeneratorExp"):
+        brackets = "[]" if k == "ListComp" else "()" if k == "GeneratorExp" else "{}"
+        first = _pair(n.key, n.value) if k == "DictComp" else _text(n.elt)
+        return brackets[0] + first + "".join(_text(g) for g in n.generators) + brackets[1]
+    if k == "NamedExpr":
+        return "(" + _text(n.target) + " := " + _text(n.value) + ")"
+    if k == "YieldFrom":
+        return "(yield from " + _text(n.value) + ")"
+    if k == "Yield":
+        return "(yield " + _text(n.value) + ")" if n.value else "(yield)"
+    if k == "alias":
+        return n.name + (" as " + n.asname if n.asname else "")
+    if k == "withitem":
+        return _text(n.context_expr) + (" as " + _text(n.optional_vars) if n.optional_vars else "")
+    if k == "TypeVar":
+        return n.name + (": " + _text(n.bound) if n.bound else "")
+    if k in ("TypeVarTuple", "ParamSpec"):
+        return ("*" if k == "TypeVarTuple" else "**") + n.name
+    if k.startswith("Match"):
+        return _pattern(n)
+    if k == "BinOp":
+        op, prec = _BINARY[_kind(n.op)]
+        left = _text(n.left, prec + 1 if op == "**" else prec)
+        right = _text(n.right, 13 if op == "**" else prec + 1)
+        text = left + " " + op + " " + right
+    elif k == "UnaryOp":
+        op = _UNARY[_kind(n.op)]
+        prec = 5 if op == "not " else 13
+        text = op + _text(n.operand, prec)
+    elif k == "BoolOp":
+        op, prec = (" and ", 4) if _kind(n.op) == "And" else (" or ", 3)
+        text = op.join(_text(item, prec + 1) for item in n.values)
+    elif k == "Compare":
+        prec = 6
+        parts = [_text(n.left, 7)]
+        for op, value in zip(n.ops, n.comparators):
+            parts.extend((_COMPARE[_kind(op)], _text(value, 7)))
+        text = " ".join(parts)
+    elif k == "Await":
+        prec = 15
+        text = "await " + _text(n.value, 16)
+    elif k == "IfExp":
+        prec = 2
+        text = _text(n.body, 3) + " if " + _text(n.test, 3) + " else " + _text(n.orelse, 2)
+    elif k == "Lambda":
+        prec = 1
+        args = _arguments(n.args)
+        text = "lambda" + (" " + args if args else "") + ": " + _text(n.body)
+    else:
+        raise TypeError("unsupported AST node: " + k)
+    return "(" + text + ")" if prec < minimum else text
+
+
+
+def _pattern(n):
+    k = _kind(n)
+    if k == "MatchValue":
+        return _text(n.value)
+    if k == "MatchSingleton":
+        return repr(n.value)
+    if k == "MatchStar":
+        return "*" + (n.name or "_")
+    if k == "MatchSequence":
+        return "[" + _join(n.patterns) + "]"
+    if k == "MatchMapping":
+        parts = [_pair(a, b) for a, b in zip(n.keys, n.patterns)]
+        if n.rest:
+            parts.append("**" + n.rest)
+        return "{" + ", ".join(parts) + "}"
+    if k == "MatchClass":
+        parts = [_text(p) for p in n.patterns]
+        for attr, value in zip(n.kwd_attrs, n.kwd_patterns):
+            parts.append(attr + "=" + _text(value))
+        return _text(n.cls) + "(" + ", ".join(parts) + ")"
+    if k == "MatchAs":
+        if n.pattern:
+            return "(" + _text(n.pattern) + " as " + n.name + ")"
+        return n.name or "_"
+    if k == "MatchOr":
+        return "(" + " | ".join(_text(p) for p in n.patterns) + ")"
+    raise TypeError("unsupported pattern: " + k)
+
+
+def _type_params(n):
+    params = getattr(n, "type_params", None)
+    return "[" + _join(params) + "]" if params else ""
+
+
+def _simple(n):
+    k = _kind(n)
+    if k == "Expr":
+        return _text(n.value)
+    if k == "Assign":
+        return " = ".join(_text(t) for t in n.targets) + " = " + _text(n.value)
+    if k == "AugAssign":
+        return _text(n.target) + " " + _BINARY[_kind(n.op)][0] + "= " + _text(n.value)
+    if k == "AnnAssign":
+        target = _text(n.target)
+        if not n.simple and _kind(n.target) == "Name":
+            target = "(" + target + ")"
+        return target + ": " + _text(n.annotation) + (" = " + _text(n.value) if n.value else "")
+    if k == "TypeAlias":
+        return "type " + _text(n.name) + _type_params(n) + " = " + _text(n.value)
+    if k == "Delete":
+        return "del " + _join(n.targets)
+    if k == "Assert":
+        return "assert " + _text(n.test) + (", " + _text(n.msg) if n.msg else "")
+    if k == "Raise":
+        text = "raise " + _text(n.exc) if n.exc else "raise"
+        return text + (" from " + _text(n.cause) if n.cause else "")
+    if k == "Return":
+        return "return " + _text(n.value) if n.value else "return"
+    if k in ("Global", "Nonlocal"):
+        return k.lower() + " " + ", ".join(n.names)
+    if k in ("Pass", "Break", "Continue"):
+        return k.lower()
+    if k == "Import":
+        return "import " + _join(n.names)
+    if k == "ImportFrom":
+        return "from " + "." * n.level + (n.module or "") + " import " + _join(n.names)
+    if k == "Expression":
+        return _text(n.body)
+    if k == "FunctionType":
+        return "(" + _join(n.argtypes) + ") -> " + _text(n.returns)
+    return _text(n)
+
+
+def _suite(lines, indent, header, body):
+    lines.append(indent + header + ":")
+    for stmt in body:
+        _statement(lines, indent + "    ", stmt)
+
+
+def _statement(lines, indent, n, star=False):
+    k = _kind(n)
+    prefix = "async " if k.startswith("Async") else ""
+    if k in ("FunctionDef", "AsyncFunctionDef", "ClassDef"):
+        for deco in n.decorator_list:
+            lines.append(indent + "@" + _text(deco))
+        name = n.name + _type_params(n)
+        if k == "ClassDef":
+            bases = _join(n.bases + n.keywords)
+            head = "class " + name + ("(" + bases + ")" if bases else "")
+        else:
+            head = prefix + "def " + name + "(" + _arguments(n.args) + ")"
+            if n.returns:
+                head += " -> " + _text(n.returns)
+    elif k in ("If", "While"):
+        head = k.lower() + " " + _text(n.test)
+    elif k in ("For", "AsyncFor"):
+        head = prefix + "for " + _text(n.target) + " in " + _text(n.iter)
+    elif k in ("With", "AsyncWith"):
+        head = prefix + "with " + _join(n.items)
+    elif k in ("Try", "TryStar"):
+        head = "try"
+    elif k == "ExceptHandler":
+        head = "except*" if star else "except"
+        if n.type:
+            head += " " + _text(n.type)
+        if n.name:
+            head += " as " + n.name
+    elif k == "Match":
+        _suite(lines, indent, "match " + _text(n.subject), n.cases)
+        return
+    elif k == "match_case":
+        head = "case " + _text(n.pattern) + (" if " + _text(n.guard) if n.guard else "")
+    else:
+        lines.append(indent + _simple(n))
+        return
+    _suite(lines, indent, head, n.body)
+    for handler in getattr(n, "handlers", ()):
+        _statement(lines, indent, handler, k == "TryStar")
+    if getattr(n, "orelse", None):
+        _suite(lines, indent, "else", n.orelse)
+    if getattr(n, "finalbody", None):
+        _suite(lines, indent, "finally", n.finalbody)
+
+
+def unparse(node):
+    """Return source for the current tree, including edits made since parsing."""
+    lines = []
+    if _kind(node) in ("Module", "Interactive"):
+        node = node.body
+    if isinstance(node, list):
+        for stmt in node:
+            _statement(lines, "", stmt)
+    else:
+        _statement(lines, "", node)
+    return "\n".join(lines)

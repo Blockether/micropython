@@ -188,6 +188,13 @@ which periodically polls stdin for the interrupt character.
 Testing
 -------
 
+The `pyscript` variant starts with an empty `os.environ`. Pass an explicit
+snapshot with `loadMicroPython({ env: { LANG: "en" } })`. `os.putenv`,
+`os.unsetenv` and mapping writes affect only that interpreter. New Python
+workers start empty. This does not restrict host access through `js`.
+
+Test the environment with `node test_environ.mjs ./build-pyscript/micropython.mjs`.
+
 Run the test suite using:
 
     $ make test

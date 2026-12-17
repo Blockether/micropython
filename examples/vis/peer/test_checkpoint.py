@@ -53,11 +53,12 @@ async def exchange():
     cycle.append(cycle)
     scope.update(bad=(1,), large=1 << 4096, cycle=cycle, inf=float("inf"), from_peer={"key": [True, -17]})
     result = await host.ask(5, "capture", sink=dict(max_bytes=4096))
-    assert sorted(row["name"] for row in result["omissions"]) == ["bad", "cycle", "inf", "large"], result
+    assert sorted(row["name"] for row in result["omissions"]) == ["bad", "inf", "large"], result
     fresh = Host()
     await fresh.start()
     fresh.data = host.data
     await fresh.ask(3, "restore", codec=host.codec, source=seal(fresh.data))
+    assert fresh.peer.scope["cycle"][0] is fresh.peer.scope["cycle"]
     assert fresh.peer.scope["data"] == scope["data"]
     with open(sys.argv[3], "wb") as out:
         out.write(host.data)

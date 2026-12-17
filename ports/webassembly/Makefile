@@ -126,10 +126,8 @@ SRC_C += \
 # List of sources for qstr extraction.
 SRC_QSTR += $(SRC_C) $(SRC_SHARED)
 
-SRC_JS += \
-	api.js \
-	objpyproxy.js \
-	proxy_js.js \
+SRC_JS += api.js objpyproxy.js proxy_js.js
+JSFLAGS += --pre-js objpyproxy.js --pre-js proxy_js.js
 
 OBJ += $(PY_O)
 OBJ += $(addprefix $(BUILD)/, $(SRC_SHARED:.c=.o))
@@ -145,7 +143,7 @@ all: $(BUILD)/micropython.mjs
 $(BUILD)/micropython.mjs: $(OBJ) library.js $(SRC_JS)
 	$(ECHO) "LINK $@"
 	$(Q)emcc $(LDFLAGS) -o $@ $(OBJ) $(JSFLAGS)
-	$(Q)cat $(SRC_JS) >> $@
+	$(Q)cat api.js >> $@
 
 $(BUILD)/micropython.min.mjs: $(BUILD)/micropython.mjs
 	$(TERSER) $< --compress --module -o $@

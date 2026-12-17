@@ -15,6 +15,7 @@ import declarations
 
 CODEC = {"id": "vis-python-data", "version": 1}
 CHUNK = 65536
+PROCESS_TOOLS = ("session.shell", "session.shell_wait", "session.shell_operation")
 
 
 def encode(obj):
@@ -163,7 +164,7 @@ def state_row(entry, line=None):
     return data
 
 
-def state_value(value, nodes, writing=None, depth=0):
+def state_value(value, nodes, writing=None, depth=0, refs=None):
     nodes[0] -= 1
     if nodes[0] < 0 or depth > 24:
         raise ValueError("State value is too complex")
@@ -178,30 +179,57 @@ def state_value(value, nodes, writing=None, depth=0):
     if kind is float:
         return value
     if writing is None:
-        if kind is not list or len(value) != 2 or type(value[1]) is not list:
+        if kind is not list or len(value) != 2:
             raise ValueError("Invalid state collection")
         tag, items = value
+        if refs is None:
+            refs = {"ref": [], "setref": []}
+        if tag in ("ref", "setref"):
+            if type(items) is not int or not 0 <= items < len(refs[tag]):
+                raise ValueError("Invalid checkpoint reference")
+            return refs[tag][items]
+        if type(items) is not list:
+            raise ValueError("Invalid state collection")
         if tag == "list":
-            return [state_value(item, nodes, None, depth + 1) for item in items]
+            result = []
+            refs["ref"].append(result)
+            for item in items:
+                result.append(state_value(item, nodes, None, depth + 1, refs))
+            return result
         if tag == "dict":
             result = {}
+            refs["ref"].append(result)
             for pair in items:
                 if type(pair) is not list or len(pair) != 2 or type(pair[0]) is not str:
                     raise ValueError("Invalid state pair")
                 key = state_value(pair[0], nodes, None, depth + 1)
                 if key in result:
                     raise ValueError("Duplicate state key")
-                result[key] = state_value(pair[1], nodes, None, depth + 1)
+                result[key] = state_value(pair[1], nodes, None, depth + 1, refs)
             return result
-    elif kind is list or kind is dict:
-        # Rows have no references. Never restore a shared container as two copies.
-        saved, pending = writing
+        if tag in ("tuple", "set", "frozenset"):
+            if tag == "set":
+                result = set()
+                refs["setref"].append(result)
+            children = [state_value(item, nodes, None, depth + 1, refs) for item in items]
+            if tag == "set":
+                result.update(children)
+                return result
+            return tuple(children) if tag == "tuple" else frozenset(children)
+    elif kind in (tuple, frozenset):
+        return [kind.__name__, [state_value(item, nodes, writing, depth + 1) for item in value]]
+    elif kind in (list, dict, set):
+        # Number containers in preorder. Commit indexes only for accepted rows.
+        tag = "setref" if kind is set else "ref"
+        saved, pending = writing[0][tag], writing[1][tag]
         ident = id(value)
-        if ident in saved or ident in pending:
-            raise ValueError("Shared or cyclic checkpoint container")
-        pending.add(ident)
-        if kind is list:
-            return ["list", [state_value(item, nodes, writing, depth + 1) for item in value]]
+        if ident in saved:
+            return [tag, saved[ident]]
+        if ident in pending:
+            return [tag, pending[ident]]
+        pending[ident] = len(saved) + len(pending)
+        if kind is list or kind is set:
+            return [kind.__name__, [state_value(item, nodes, writing, depth + 1) for item in value]]
         pairs = []
         for key, item in value.items():
             if type(key) is not str:
@@ -235,6 +263,7 @@ def canonical_controls(line):
 
 
 def restore_state(data, scope):
+    refs = {"ref": [], "setref": []}
     result = {}
     tracked = {}
     nodes = [1000000]
@@ -275,7 +304,7 @@ def restore_state(data, scope):
         name, value = entry
         if not state_name(name) or name in result:
             raise ValueError("Invalid or conflicting state name")
-        result[name] = state_value(value, nodes)
+        result[name] = state_value(value, nodes, refs=refs)
         start = end + 1
     return result, tracked
 
@@ -325,6 +354,7 @@ class Peer:
         self.revision = self.sent = self.active = 0
         self.fresh = True
         self.pending = {}
+        self.process_enabled = False
 
     def reply(self, ident, value):
         self.wire.send({"id": ident, "value": value})
@@ -356,6 +386,8 @@ class Peer:
         self.scope.update(bindings)
         self.injected = bindings
         self.revision = revision
+        ids = {tool["id"] for tool in frame["tools"]}
+        self.process_enabled = all(name in ids for name in PROCESS_TOOLS)
 
     def output(self, *args, sep=" ", end="\n", file=None, flush=False):
         if sep is None:
@@ -402,8 +434,9 @@ class Peer:
         self.wire.send(dict(id=self.sent, op=op, eval=self.active, **fields))
         return self.sent
 
-    async def invoke(self, revision, tool, args):
-        if revision != self.revision or not self.active or self.interrupted or self.task.done():
+    def start_call(self, revision, tool, args, cleanup=False):
+        if (revision != self.revision or not self.active or self.task.done()
+                or (self.interrupted and not cleanup)):
             raise RuntimeError("Stale tool call")
         if len(self.pending) >= self.limits.get("pending_invokes", 16) or not self.calls_left:
             raise ValueError("Too many calls")
@@ -412,14 +445,20 @@ class Peer:
         if len(data) > self.limits.get("args_bytes", 1 << 20):
             raise ValueError("Arguments too large")
         self.calls_left -= 1
-        ready = asyncio.Event()
-        slot = [ready]
+        slot = [asyncio.Event()]
         if len(data) > CHUNK or len(data) + 512 > self.limits.get("frame_bytes", 2 << 20):
             ident = self.request("invoke", slot, revision=revision, tool=tool, args_blob=seal(data))
             self.wire.send_bulk(ident, data)
         else:
             self.request("invoke", slot, revision=revision, tool=tool, args=args)
-        await ready.wait()
+        return slot
+
+    async def invoke(self, revision, tool, args):
+        slot = self.start_call(revision, tool, args)
+        await slot[0].wait()
+        return self.call_result(slot)
+
+    def call_result(self, slot):
         reply = slot[1]
         if "error" in reply:
             raise RuntimeError(reply["error"]["message"])
@@ -566,7 +605,7 @@ class Peer:
                 raise ValueError("State definitions exceed the capture limit")
             data.extend(header)
         declared = {row[0] for row in rows}
-        saved = set()
+        saved = {"ref": {}, "setref": {}}
         for name, value in scope.items():
             if name in injected or name in declared or type(name) is str and name.startswith("__"):
                 continue
@@ -574,12 +613,13 @@ class Peer:
             try:
                 if not valid:
                     raise ValueError("Invalid state name")
-                pending = set()
+                pending = {"ref": {}, "setref": {}}
                 row = state_row([name, state_value(value, nodes, (saved, pending))]) + b"\n"
                 if len(data) + len(row) > maximum:
                     raise ValueError("State value exceeds the capture limit")
                 data.extend(row)
-                saved.update(pending)
+                for tag in saved:
+                    saved[tag].update(pending[tag])
             except (TypeError, ValueError, OverflowError) as error:
                 omission = dict(name=name if valid else "<invalid>", reason=str(error))
                 metadata += len(encode(omission)) + 1

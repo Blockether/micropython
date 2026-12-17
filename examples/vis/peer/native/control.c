@@ -9,6 +9,8 @@
 #include <windows.h>
 #else
 #include <poll.h>
+#include <string.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include "py/stream.h"
 #endif
@@ -187,12 +189,79 @@ static mp_obj_t control_pipes(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(control_pipes_obj, control_pipes);
 
+#ifndef _WIN32
+// Hand descriptors to the gateway for one launch that names pass_fds. One
+// datagram: an 8-byte little-endian sequence and SCM_RIGHTS in list order.
+#define VIS_MAX_PASS_FDS 64
+static mp_obj_t send_fds(mp_obj_t channel_in, mp_obj_t seq_in, mp_obj_t fds_in) {
+    require_owner();
+    int channel = mp_obj_get_int(channel_in);
+    mp_int_t seq = mp_obj_get_int(seq_in);
+    size_t count;
+    mp_obj_t *items;
+    mp_obj_get_array(fds_in, &count, &items);
+    if (channel < 0 || seq <= 0 || count == 0 || count > VIS_MAX_PASS_FDS) {
+        mp_raise_ValueError(MP_ERROR_TEXT("invalid descriptor handoff"));
+    }
+    int fds[VIS_MAX_PASS_FDS];
+    for (size_t i = 0; i < count; ++i) {
+        mp_int_t fd = mp_obj_get_int(items[i]);
+        if (fd < 0 || fd > 0x7fffffff) {
+            mp_raise_ValueError(MP_ERROR_TEXT("invalid descriptor"));
+        }
+        fds[i] = (int)fd;
+    }
+    uint8_t payload[8];
+    uint64_t value = (uint64_t)seq;
+    for (size_t i = 0; i < sizeof(payload); ++i) {
+        payload[i] = (uint8_t)(value >> (8 * i));
+    }
+    union {
+        struct cmsghdr align;
+        char bytes[CMSG_SPACE(sizeof(int) * VIS_MAX_PASS_FDS)];
+    } control;
+    memset(&control, 0, sizeof(control));
+    struct iovec iov = { .iov_base = payload, .iov_len = sizeof(payload) };
+    struct msghdr message = {
+        .msg_iov = &iov,
+        .msg_iovlen = 1,
+        .msg_control = control.bytes,
+        .msg_controllen = CMSG_SPACE(sizeof(int) * count),
+    };
+    struct cmsghdr *header = CMSG_FIRSTHDR(&message);
+    header->cmsg_level = SOL_SOCKET;
+    header->cmsg_type = SCM_RIGHTS;
+    header->cmsg_len = CMSG_LEN(sizeof(int) * count);
+    memcpy(CMSG_DATA(header), fds, sizeof(int) * count);
+    #ifdef MSG_NOSIGNAL
+    int flags = MSG_NOSIGNAL;
+    #else
+    int flags = 0;
+    #endif
+    ssize_t sent;
+    do {
+        sent = sendmsg(channel, &message, flags);
+    } while (sent < 0 && errno == EINTR);
+    if (sent < 0) {
+        mp_raise_OSError(errno);
+    }
+    if (sent != (ssize_t)sizeof(payload)) {
+        mp_raise_OSError(EIO);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(send_fds_obj, send_fds);
+#endif
+
 static const mp_rom_map_elem_t control_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__vis) },
     { MP_ROM_QSTR(MP_QSTR_check_owner), MP_ROM_PTR(&check_owner_obj) },
     { MP_ROM_QSTR(MP_QSTR_ready), MP_ROM_PTR(&ready_obj) },
     { MP_ROM_QSTR(MP_QSTR_watch), MP_ROM_PTR(&watch_obj) },
     { MP_ROM_QSTR(MP_QSTR_control_pipes), MP_ROM_PTR(&control_pipes_obj) },
+    #ifndef _WIN32
+    { MP_ROM_QSTR(MP_QSTR_send_fds), MP_ROM_PTR(&send_fds_obj) },
+    #endif
 };
 static MP_DEFINE_CONST_DICT(control_globals, control_globals_table);
 const mp_obj_module_t vis_control_module = {

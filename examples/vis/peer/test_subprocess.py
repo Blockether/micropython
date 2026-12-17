@@ -146,6 +146,31 @@ assert host.calls[0][1] == {"options": {"argv": ["x"], "pass_fds": [5, 7]}}
 sp._bind(host.call)
 host.calls.clear()
 
+# With VIS_FD_CHANNEL set, _bind sends through _vis.send_fds with a growing sequence.
+real_vis = sys.modules.get("_vis")
+channel = []
+fake("_vis", send_fds=lambda fd, seq, fds: channel.append((fd, seq, list(fds))))
+fake("os", getenv=lambda key, default=None: "9" if key == "VIS_FD_CHANNEL" else default)
+try:
+    sp._bind(host.call)
+    sp.run("x", pass_fds=[6], capture_output=True)
+    sp.run("x", pass_fds=(4, 3), capture_output=True)
+    assert [(fd, fds) for fd, _, fds in channel] == [(9, [6]), (9, [3, 4])]
+    assert 0 < channel[0][1] < channel[1][1] < 1 << 64
+    assert host.calls[0][1] == {"options": {"argv": ["x"], "pass_fds": [6]}}
+    fake("os", getenv=lambda key, default=None: default)
+    sp._bind(host.call)
+    raises(ValueError, sp.run, "x", pass_fds=(5,))
+    assert len(channel) == 2
+finally:
+    sys.modules["os"] = real_os
+    if real_vis is None:
+        del sys.modules["_vis"]
+    else:
+        sys.modules["_vis"] = real_vis
+sp._bind(host.call)
+host.calls.clear()
+
 env = os.environ.copy()
 env["VIS_TEST_SUBPROCESS_OVERRIDE"] = "value"
 cmd = [b"x", "a; b"]

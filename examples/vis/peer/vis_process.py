@@ -21,9 +21,38 @@ _MAX_FDS = 64
 _MAX_OPS = 16
 
 
+_fd_seq = 0
+
+
 def _bind(process, process_async=None, send_fds=None):
     global _call, _call_async, _send_fds
+    if send_fds is None and (process is not None or process_async is not None):
+        send_fds = _fd_channel()
     _call, _call_async, _send_fds = process, process_async, send_fds
+
+
+def _fd_channel():
+    """Return a sender over the gateway's VIS_FD_CHANNEL socket, or None without one."""
+    try:
+        import os
+        import _vis
+        channel = os.getenv("VIS_FD_CHANNEL")
+        send = _vis.send_fds
+    except (ImportError, AttributeError):
+        return None
+    if not channel:
+        return None
+    channel = int(channel)
+
+    def send_fds(fds):
+        # The gateway refuses a sequence that does not grow. Start from the
+        # clock so a restarted runtime on the same channel still moves forward.
+        global _fd_seq
+        now = time.time_ns() if hasattr(time, "time_ns") else 0
+        _fd_seq = max(_fd_seq + 1, now)
+        send(channel, _fd_seq, fds)
+
+    return send_fds
 
 
 async def _async(tool, **args):

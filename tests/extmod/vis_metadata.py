@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 from dataclasses import dataclass, field, fields
 from types import MappingProxyType
 

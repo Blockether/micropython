@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Starred annotations are only allowed on the variadic positional parameter.
 def call(fn: Callable[[*Ts], R], *args: *Ts) -> R:
     return fn(*args)

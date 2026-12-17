@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Vis: json floats use the shortest round-trip repr, like CPython 3.12.
 try:
     import json

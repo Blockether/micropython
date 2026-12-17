@@ -1,3 +1,4 @@
+# requires: vis-profile
 # CPython 3.12 semantics, independent of the upstream Python 3.4 fixtures.
 for code in ("del ()", "del []", "x = 1; del [x]", "a = b = 1; del [a, (b,)]"):
     scope = {}

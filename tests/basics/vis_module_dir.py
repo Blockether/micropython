@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Listing a module should never resolve its lazy attributes.
 import __main__ as module
 

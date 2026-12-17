@@ -29,6 +29,7 @@ _RESULTS_FILE = "_results.json"
 
 # Prefix for test comment-lines containing a list of requirements for that test.
 _REQUIREMENT_PREFIX = b"# requires:"
+_REQUIREMENT_PREFIX_JS = b"// requires:"
 
 # Valid keywords for the "requires:" line.
 _VALID_REQUIREMENTS = (
@@ -59,6 +60,7 @@ _VALID_REQUIREMENTS = (
     "slice",
     "tstring",
     "viper",
+    "vis-profile",
 )
 
 # Maximum time to run a single test, in seconds.
@@ -414,13 +416,15 @@ def create_test_list(test_filenames: [str]) -> [Test]:
     for filename in test_filenames:
         test = Test(filename)
         requirements = []
+        is_js = test.path().endswith((".js", ".mjs"))
+        prefix = _REQUIREMENT_PREFIX_JS if is_js else _REQUIREMENT_PREFIX
         with open(test.path(), "rb") as f:
             while True:
                 line = f.readline()
-                if not line.startswith(b"#"):
+                if not line.startswith(b"//" if is_js else b"#"):
                     break
-                if line.startswith(_REQUIREMENT_PREFIX):
-                    line = line[len(_REQUIREMENT_PREFIX) :]
+                if line.startswith(prefix):
+                    line = line[len(prefix) :]
                     requirements.extend(str(r, "utf-8") for r in line.split())
         for requirement in requirements:
             if requirement[0] == "!" and requirement[1:] in _VALID_REQUIREMENTS:

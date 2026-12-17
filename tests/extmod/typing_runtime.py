@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 try:
     from typing import TYPE_CHECKING, assert_never, assert_type, cast
 except ImportError:

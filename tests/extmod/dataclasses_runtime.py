@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 from dataclasses import MISSING, FrozenInstanceError, dataclass, field
 from dataclasses import fields, is_dataclass, replace
 from typing import ClassVar

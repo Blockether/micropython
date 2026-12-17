@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Empty tuple targets must consume and check the iterable, even when nested.
 try:
     exec("x, () = 1, iter([])\nprint(x)")

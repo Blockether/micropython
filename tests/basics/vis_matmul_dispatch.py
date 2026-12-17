@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 class Matrix:
     def __matmul__(self, other):
         return "forward"

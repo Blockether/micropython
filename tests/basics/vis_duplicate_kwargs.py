@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Duplicate names are a call error, even for builtins accepting **kwargs.
 class Mapping:
     def keys(self):

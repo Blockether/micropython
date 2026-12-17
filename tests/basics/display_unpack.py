@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Starred iterables in list and tuple displays.
 a = [1, 2]
 b = (3, 4)

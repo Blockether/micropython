@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 import ast
 
 # Children are queued before walk hands the node to its caller.

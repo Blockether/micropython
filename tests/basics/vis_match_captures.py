@@ -1,3 +1,4 @@
+# requires: vis-profile
 # A failed alternative must not overwrite the class used by the next one.
 x = int
 match [1, 2]:

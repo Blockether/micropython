@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 class Mapping(dict):
     def get(self, key, default):
         print("get", key)

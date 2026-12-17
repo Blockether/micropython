@@ -1,4 +1,4 @@
-# requires: async float
+# requires: async float vis-profile
 try:
     import asyncio
 except ImportError:

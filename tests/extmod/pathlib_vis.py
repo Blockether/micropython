@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 from pathlib import Path
 
 assert Path("dir/file.py").with_name("_data") == Path("dir/_data")

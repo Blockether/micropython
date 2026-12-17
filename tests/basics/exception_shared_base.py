@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 class DomainError(Exception):
     pass
 

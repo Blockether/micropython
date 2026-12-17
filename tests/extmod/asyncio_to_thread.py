@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Test asyncio.to_thread on native and threadless ports.
 try:
     import asyncio

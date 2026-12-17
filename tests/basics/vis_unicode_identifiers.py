@@ -1,3 +1,4 @@
+# requires: vis-profile
 # XID checks apply to source spelling, before normalization.
 for raw, key in (
     ("K", "K"),

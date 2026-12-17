@@ -1,3 +1,4 @@
+// requires: vis-profile
 const mp = await (await import(process.argv[2])).loadMicroPython();
 
 await mp.runPythonAsync(`

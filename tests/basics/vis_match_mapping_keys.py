@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Literal duplicates must fail even when the match statement never runs.
 for keys in (
     "'x': _, 'x': _",

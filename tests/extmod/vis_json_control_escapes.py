@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 try:
     import json
 except ImportError:

@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Starred iterables in set displays.
 a = {1, 2}
 b = [2, 3]

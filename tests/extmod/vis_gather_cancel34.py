@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Cancelling a waiter must cancel its children before their next step.
 # requires: async
 

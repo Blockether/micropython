@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Static annotation inspection used by Vis _declare and _symbols.
 import ast
 

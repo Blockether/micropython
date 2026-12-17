@@ -1,3 +1,4 @@
+# requires: vis-profile
 # The Vis runtime needs real workers, not synchronous calls to the target.
 import sys
 import threading

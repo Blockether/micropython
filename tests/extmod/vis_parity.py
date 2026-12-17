@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 """Compare common Vis data transformations against CPython on every native port."""
 
 import json

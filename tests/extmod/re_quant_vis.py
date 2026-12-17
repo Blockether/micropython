@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Exact repeats must apply to the whole preceding atom.
 try:
     import re

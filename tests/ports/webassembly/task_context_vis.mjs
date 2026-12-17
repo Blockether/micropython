@@ -1,3 +1,4 @@
+// requires: vis-profile
 // A context can hold a reference back to its task, defeating weak keys.
 const mp = await (await import(process.argv[2])).loadMicroPython();
 await mp.runPythonAsync(`

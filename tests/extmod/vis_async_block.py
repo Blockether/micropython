@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Vis compiles blocks with top-level await enabled, unlike a normal script.
 import sys
 

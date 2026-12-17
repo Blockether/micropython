@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Decorated SDK operations store metadata on each returned closure.
 def make(value):
     def run():

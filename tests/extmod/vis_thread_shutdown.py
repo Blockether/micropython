@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Unix must wait for non-daemon workers before running exit callbacks.
 import sys
 import threading

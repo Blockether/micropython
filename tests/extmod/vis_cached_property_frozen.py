@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 from dataclasses import FrozenInstanceError, dataclass
 from functools import cached_property
 

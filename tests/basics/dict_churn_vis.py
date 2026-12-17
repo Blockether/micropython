@@ -1,3 +1,4 @@
+# requires: vis-profile
 # A long-lived dict should not keep its peak allocation after a burst.
 import gc
 import sys

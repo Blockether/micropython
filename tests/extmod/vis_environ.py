@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 import os
 import sys
 

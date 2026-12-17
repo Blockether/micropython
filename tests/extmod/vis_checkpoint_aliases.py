@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Check identity across and within checkpoint rows.
 import sys
 

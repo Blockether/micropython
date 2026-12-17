@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Check binary64 bits, not the interpreter's float formatting.
 import json
 import struct

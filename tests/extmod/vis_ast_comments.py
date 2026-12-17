@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 import ast
 
 source = """# type: ignore[file]

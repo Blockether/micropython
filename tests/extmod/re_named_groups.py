@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Named captures use the same numbering as ordinary captures.
 try:
     import re

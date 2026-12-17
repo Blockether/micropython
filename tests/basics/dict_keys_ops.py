@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 d = {1: None, 2: None}
 keys = d.keys()
 print(sorted(keys - {1}))

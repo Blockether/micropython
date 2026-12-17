@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Positional-only parameters share defaults and scope with normal parameters.
 def f(a: int, b=2, /, c=3, *, d=4):
     return a, b, c, d

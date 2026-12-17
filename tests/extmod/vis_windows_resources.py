@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 import sys
 from pathlib import Path, PurePosixPath
 from importlib import resources

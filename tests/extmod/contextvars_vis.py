@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 import asyncio
 from contextvars import ContextVar, copy_context
 

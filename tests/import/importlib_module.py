@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 try:
     from importlib import import_module
 except ImportError:

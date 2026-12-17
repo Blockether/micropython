@@ -1,3 +1,4 @@
+# requires: vis-profile
 # Dictionary displays unpack mappings, not arbitrary iterables of pairs.
 a = {1: 'first', 'x': 'a'}
 b = {'x': 'b', 2: 'last'}

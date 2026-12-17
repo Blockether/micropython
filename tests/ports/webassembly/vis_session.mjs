@@ -1,3 +1,4 @@
+// requires: vis-profile
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";

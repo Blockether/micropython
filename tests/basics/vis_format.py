@@ -1,4 +1,4 @@
-# requires: fstring
+# requires: fstring vis-profile
 # Custom specs reach __format__ before the built-in spec parser.
 
 

@@ -1,3 +1,5 @@
+# requires: vis-profile
+
 from typing import Any
 
 

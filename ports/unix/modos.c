@@ -28,6 +28,8 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "py/runtime.h"
 #include "py/mphal.h"
@@ -146,6 +148,36 @@ static mp_obj_t mp_os_system(mp_obj_t cmd_in) {
     return MP_OBJ_NEW_SMALL_INT(r);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mp_os_system_obj, mp_os_system);
+
+// Process attributes. The Vis process adapter recognises these by identity in
+// preexec_fn and asks the jail to apply them; they also work when called.
+static mp_obj_t mp_os_umask(mp_obj_t mask_in) {
+    return MP_OBJ_NEW_SMALL_INT(umask((mode_t)mp_obj_get_int(mask_in)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mp_os_umask_obj, mp_os_umask);
+
+static mp_obj_t mp_os_nice(mp_obj_t inc_in) {
+    errno = 0;
+    int r = nice(mp_obj_get_int(inc_in));
+    if (r == -1 && errno) {
+        mp_raise_OSError(errno);
+    }
+    return MP_OBJ_NEW_SMALL_INT(r);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mp_os_nice_obj, mp_os_nice);
+
+static mp_obj_t mp_os_setsid(void) {
+    pid_t r = setsid();
+    RAISE_ERRNO(r, errno);
+    return MP_OBJ_NEW_SMALL_INT(r);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mp_os_setsid_obj, mp_os_setsid);
+
+static mp_obj_t mp_os_setpgrp(void) {
+    RAISE_ERRNO(setpgid(0, 0), errno);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mp_os_setpgrp_obj, mp_os_setpgrp);
 
 static mp_obj_t mp_os_errno(size_t n_args, const mp_obj_t *args) {
     if (n_args == 0) {

@@ -1,7 +1,7 @@
 {
   "descriptor_version": 3,
   "id": "micropython",
-  "version": "1.30.0-preview.5",
+  "version": "1.30.0-preview.6",
   "display_name": "MicroPython (experimental)",
   "language": "python",
   "roles": ["session", "extension"],

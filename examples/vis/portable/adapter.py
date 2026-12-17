@@ -138,14 +138,19 @@ def result_type(schema, services=False):
     raise Fault("unsupported", "Expected a scalar or closed scalar record result.")
 
 
-def checked_result(result, expected):
+def checked_result(result, expected, sdk):
     if isinstance(expected, dict):
+        record = None
         if not isinstance(result, dict):
             from dataclasses import fields, is_dataclass
             if is_dataclass(result) and not isinstance(result, type):
-                result = {f.name: getattr(result, f.name) for f in fields(result)}
+                record = type(result).__name__
+                result = {f.name: getattr(result, f.name) for f in fields(result) if not f.name.startswith("_")}
         if (type(result) is dict and len(result) == len(expected)
                 and all(type(result.get(k)) is v for k, v in expected.items())):
+            if record and sdk:
+                from blockether.vis._record_wire import record_value
+                return record_value(record, result)
             return result
     elif type(result) is expected:
         return result
@@ -370,7 +375,7 @@ class Worker:
             # MicroPython implements coroutines as generators.
             if hasattr(result, "send"):
                 result = await result
-            return checked_result(result, expected)
+            return checked_result(result, expected, self.bindings is not None)
         raise Fault("unsupported", "Operation not available in this worker state.")
 
     def encode(self, ident, result):

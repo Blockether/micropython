@@ -281,7 +281,9 @@ async def check(count, enabled):
         for extra, expected in [({}, "Hello, Ada!"), ({"prefix": None, "suffix": []}, "Ada"),
                                 ({"suffix": ["?", "!"]}, "Hello, Ada?!")]:
             reply = self.request(dict(call, arguments=dict(name="Ada", **extra)))
-            self.assertEqual(reply, {"value": {"text": expected, "length": len(expected)}})
+            attrs = {"text": expected, "length": len(expected)}
+            value = {"__vis_object__": "Greeting", "__vis_attrs__": attrs} if sdk else attrs
+            self.assertEqual(reply, {"value": value})
         for args in [{}, {"name": "bad-result"}, {"name": "Ada", "suffix": "!"},
                      {"name": "Ada", "prefix": False}, {"name": "Ada", "extra": 1}]:
             self.assertEqual(self.request(dict(call, arguments=args))["error"]["code"],

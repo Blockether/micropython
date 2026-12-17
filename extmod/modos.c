@@ -179,6 +179,9 @@ static const mp_rom_map_elem_t os_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_setsid), MP_ROM_PTR(&mp_os_setsid_obj) },
     { MP_ROM_QSTR(MP_QSTR_setpgrp), MP_ROM_PTR(&mp_os_setpgrp_obj) },
     { MP_ROM_QSTR(MP_QSTR_pipe), MP_ROM_PTR(&mp_os_pipe_obj) },
+    { MP_ROM_QSTR(MP_QSTR_write), MP_ROM_PTR(&mp_os_write_obj) },
+    { MP_ROM_QSTR(MP_QSTR_read), MP_ROM_PTR(&mp_os_read_obj) },
+    { MP_ROM_QSTR(MP_QSTR_close), MP_ROM_PTR(&mp_os_close_obj) },
     #endif
     #endif
     #if MICROPY_PY_OS_UNAME

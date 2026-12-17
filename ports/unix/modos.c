@@ -191,6 +191,39 @@ static mp_obj_t mp_os_pipe(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mp_os_pipe_obj, mp_os_pipe);
 
+static mp_obj_t mp_os_write(mp_obj_t fd_in, mp_obj_t data_in) {
+    mp_buffer_info_t data;
+    mp_get_buffer_raise(data_in, &data, MP_BUFFER_READ);
+    ssize_t n;
+    MP_HAL_RETRY_SYSCALL(n, write(mp_obj_get_int(fd_in), data.buf, data.len), mp_raise_OSError(err));
+    return MP_OBJ_NEW_SMALL_INT(n);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mp_os_write_obj, mp_os_write);
+
+static mp_obj_t mp_os_read(mp_obj_t fd_in, mp_obj_t size_in) {
+    mp_int_t size = mp_obj_get_int(size_in);
+    if (size < 0) {
+        mp_raise_ValueError(NULL);
+    }
+    vstr_t vstr;
+    vstr_init_len(&vstr, size);
+    ssize_t n;
+    MP_HAL_RETRY_SYSCALL(n, read(mp_obj_get_int(fd_in), vstr.buf, size), {
+        vstr_clear(&vstr);
+        mp_raise_OSError(err);
+    });
+    vstr.len = n;
+    return mp_obj_new_bytes_from_vstr(&vstr);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mp_os_read_obj, mp_os_read);
+
+static mp_obj_t mp_os_close(mp_obj_t fd_in) {
+    int r;
+    MP_HAL_RETRY_SYSCALL(r, close(mp_obj_get_int(fd_in)), mp_raise_OSError(err));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mp_os_close_obj, mp_os_close);
+
 static mp_obj_t mp_os_errno(size_t n_args, const mp_obj_t *args) {
     if (n_args == 0) {
         return MP_OBJ_NEW_SMALL_INT(errno);

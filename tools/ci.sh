@@ -1239,6 +1239,8 @@ function ci_webassembly_run_tests {
     make -C ports/webassembly VARIANT=pyscript test_min
     make -C ports/webassembly VARIANT=browser test
     node ports/webassembly/test_environ.mjs "$PWD/ports/webassembly/build-vis/micropython.mjs"
+    (cd tests && MICROPY_MICROPYTHON_MJS=../ports/webassembly/build-vis/micropython.mjs ./run-tests.py -t webassembly \
+        ports/webassembly/{asyncio_to_thread,task_context_vis,vis_session}.mjs)
 }
 
 function ci_webassembly_sanitize_build {

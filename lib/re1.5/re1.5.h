@@ -82,8 +82,12 @@ enum	/* Inst.opcode */
 	// Instructions which consume input bytes (and thus fail if none left)
 	CONSUMERS = 1,
 	Char = CONSUMERS,
+#if MICROPY_VIS_PROFILE
 	Any, // Search prefix skips all bytes, including newlines.
 	AnyExceptLF,
+#else
+	Any,
+#endif
 	Class,
 	ClassNot,
 	NamedClass,

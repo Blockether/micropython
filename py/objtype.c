@@ -31,9 +31,11 @@
 #include <assert.h>
 
 #include "py/objtype.h"
-#include "py/cstack.h"
 #include "py/runtime.h"
+#if MICROPY_VIS_PROFILE
+#include "py/cstack.h"
 #include "py/objstr.h"
+#endif
 
 #if MICROPY_DEBUG_VERBOSE // print debugging info
 #define DEBUG_PRINT (1)
@@ -75,6 +77,7 @@ static int instance_count_native_bases(const mp_obj_type_t *type, const mp_obj_t
             for (; item < top; ++item) {
                 assert(mp_obj_is_type(*item, &mp_type_type));
                 const mp_obj_type_t *bt = (const mp_obj_type_t *)MP_OBJ_TO_PTR(*item);
+                #if MICROPY_VIS_PROFILE
                 const mp_obj_type_t *base = NULL;
                 int added = instance_count_native_bases(bt, &base);
                 if (added == 0) {
@@ -92,6 +95,9 @@ static int instance_count_native_bases(const mp_obj_type_t *type, const mp_obj_t
                 }
                 *last_native_base = base;
                 count += added;
+                #else
+                count += instance_count_native_bases(bt, last_native_base);
+                #endif
             }
             return count;
         #endif
@@ -261,6 +267,7 @@ static void mp_obj_class_lookup(struct class_lookup_data *lookup, const mp_obj_t
     }
 }
 
+#if MICROPY_VIS_PROFILE
 static bool native_has_distinct_str(mp_obj_t obj) {
     return mp_obj_is_str_or_bytes(obj)
            || (MICROPY_PY_BUILTINS_BYTEARRAY && mp_obj_is_type(obj, &mp_type_bytearray))
@@ -284,6 +291,10 @@ static void instance_print(const mp_print_t *print, mp_obj_t self_in, mp_print_k
         mp_raise_TypeError(MP_ERROR_TEXT("object is not JSON serializable"));
     }
 
+#else
+static void instance_print(const mp_print_t *print, mp_obj_t self_in, mp_print_kind_t kind) {
+    mp_obj_instance_t *self = MP_OBJ_TO_PTR(self_in);
+#endif
     qstr meth = (kind == PRINT_STR) ? MP_QSTR___str__ : MP_QSTR___repr__;
     mp_obj_t member[2] = {MP_OBJ_NULL};
     struct class_lookup_data lookup = {
@@ -294,12 +305,19 @@ static void instance_print(const mp_print_t *print, mp_obj_t self_in, mp_print_k
         .is_type = false,
     };
     mp_obj_class_lookup(&lookup, self->base.type);
+    #if MICROPY_VIS_PROFILE
     // A native print slot need not provide a distinct __str__. In that case
     // look for an inherited __repr__ before falling back to the native slot.
     if (kind == PRINT_STR && (member[0] == MP_OBJ_NULL
         || (member[0] == MP_OBJ_SENTINEL && !native_has_distinct_str(self->subobj[0])))) {
         member[0] = MP_OBJ_NULL;
         lookup.attr = MP_QSTR___repr__;
+    #else
+    if (member[0] == MP_OBJ_NULL && kind == PRINT_STR) {
+        // If there's no __str__, fall back to __repr__
+        lookup.attr = MP_QSTR___repr__;
+        lookup.slot_offset = 0;
+    #endif
         mp_obj_class_lookup(&lookup, self->base.type);
     }
 
@@ -317,6 +335,7 @@ static void instance_print(const mp_print_t *print, mp_obj_t self_in, mp_print_k
     }
 
     if (member[0] != MP_OBJ_NULL) {
+        #if MICROPY_VIS_PROFILE
         mp_obj_t r = mp_call_method_n_kw(0, 0, member);
         if (!mp_obj_is_str(r)) {
             r = mp_obj_cast_to_native_base(r, MP_OBJ_FROM_PTR(&mp_type_str));
@@ -324,6 +343,9 @@ static void instance_print(const mp_print_t *print, mp_obj_t self_in, mp_print_k
                 mp_raise_msg_varg(&mp_type_TypeError, MP_ERROR_TEXT("%q returned non-string"), lookup.attr);
             }
         }
+        #else
+        mp_obj_t r = mp_call_function_1(member[0], self_in);
+        #endif
         mp_obj_print_helper(print, r, PRINT_STR);
         return;
     }
@@ -540,6 +562,7 @@ const byte mp_binary_op_method_name[MP_BINARY_OP_NUM_RUNTIME] = {
     // If an inplace method is not found a normal method will be used as a fallback
     [MP_BINARY_OP_INPLACE_ADD] = MP_QSTR___iadd__,
     [MP_BINARY_OP_INPLACE_SUBTRACT] = MP_QSTR___isub__,
+    #if MICROPY_VIS_PROFILE
     #if MICROPY_PY_ALL_SPECIAL_METHODS || MICROPY_PY_ALL_INPLACE_SPECIAL_METHODS
     [MP_BINARY_OP_INPLACE_MAT_MULTIPLY] = MP_QSTR___imatmul__,
     #endif
@@ -554,6 +577,21 @@ const byte mp_binary_op_method_name[MP_BINARY_OP_NUM_RUNTIME] = {
     [MP_BINARY_OP_INPLACE_AND] = MP_QSTR___iand__,
     [MP_BINARY_OP_INPLACE_LSHIFT] = MP_QSTR___ilshift__,
     [MP_BINARY_OP_INPLACE_RSHIFT] = MP_QSTR___irshift__,
+    #endif
+    #else
+    #if MICROPY_PY_ALL_INPLACE_SPECIAL_METHODS
+    [MP_BINARY_OP_INPLACE_MULTIPLY] = MP_QSTR___imul__,
+    [MP_BINARY_OP_INPLACE_MAT_MULTIPLY] = MP_QSTR___imatmul__,
+    [MP_BINARY_OP_INPLACE_FLOOR_DIVIDE] = MP_QSTR___ifloordiv__,
+    [MP_BINARY_OP_INPLACE_TRUE_DIVIDE] = MP_QSTR___itruediv__,
+    [MP_BINARY_OP_INPLACE_MODULO] = MP_QSTR___imod__,
+    [MP_BINARY_OP_INPLACE_POWER] = MP_QSTR___ipow__,
+    [MP_BINARY_OP_INPLACE_OR] = MP_QSTR___ior__,
+    [MP_BINARY_OP_INPLACE_XOR] = MP_QSTR___ixor__,
+    [MP_BINARY_OP_INPLACE_AND] = MP_QSTR___iand__,
+    [MP_BINARY_OP_INPLACE_LSHIFT] = MP_QSTR___ilshift__,
+    [MP_BINARY_OP_INPLACE_RSHIFT] = MP_QSTR___irshift__,
+    #endif
     #endif
 
     [MP_BINARY_OP_ADD] = MP_QSTR___add__,
@@ -614,6 +652,7 @@ static mp_obj_t instance_binary_op(mp_binary_op_t op, mp_obj_t lhs_in, mp_obj_t 
 
     mp_obj_t res;
     if (dest[0] == MP_OBJ_SENTINEL) {
+        #if MICROPY_VIS_PROFILE
         if (op == MP_BINARY_OP_INPLACE_MAT_MULTIPLY || op == MP_BINARY_OP_MAT_MULTIPLY || op == MP_BINARY_OP_REVERSE_MAT_MULTIPLY) {
             // Let the outer dispatch try fallbacks with the original instance.
             const mp_obj_type_t *base = mp_obj_get_type(lhs->subobj[0]);
@@ -624,6 +663,9 @@ static mp_obj_t instance_binary_op(mp_binary_op_t op, mp_obj_t lhs_in, mp_obj_t 
         } else {
             res = mp_binary_op(op, lhs->subobj[0], rhs_in);
         }
+        #else
+        res = mp_binary_op(op, lhs->subobj[0], rhs_in);
+        #endif
     } else if (dest[0] != MP_OBJ_NULL) {
         dest[2] = rhs_in;
         res = mp_call_method_n_kw(1, 0, dest);
@@ -1214,7 +1256,7 @@ static void type_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
     }
 }
 
-#if MICROPY_PY_TYPE_ALIASES
+#if MICROPY_VIS_PROFILE && MICROPY_PY_TYPE_ALIASES
 // Reuse the frozen typing module for flattening and alias introspection.
 static mp_obj_t type_alias(qstr name, mp_obj_t left, mp_obj_t right) {
     mp_obj_t typing = mp_import_name(MP_QSTR_typing, mp_const_none, MP_OBJ_NEW_SMALL_INT(0));
@@ -1586,6 +1628,7 @@ static mp_obj_t mp_obj_is_subclass(mp_obj_t object, mp_obj_t classinfo) {
     return mp_const_false;
 }
 
+#if MICROPY_VIS_PROFILE
 // Objects with class-check hooks can represent structural collection types.
 static mp_obj_t check_classinfo(mp_obj_t obj, mp_obj_t classinfo, bool instance) {
     mp_obj_t cls = instance ? MP_OBJ_FROM_PTR(mp_obj_get_type(obj)) : obj;
@@ -1612,18 +1655,27 @@ static mp_obj_t check_classinfo(mp_obj_t obj, mp_obj_t classinfo, bool instance)
     method[2] = obj;
     return mp_obj_new_bool(mp_obj_is_true(mp_call_method_n_kw(1, 0, method)));
 }
+#endif
 
 static mp_obj_t mp_builtin_issubclass(mp_obj_t object, mp_obj_t classinfo) {
     if (!mp_obj_is_type(object, &mp_type_type)) {
         mp_raise_TypeError(MP_ERROR_TEXT("issubclass() arg 1 must be a class"));
     }
+    #if MICROPY_VIS_PROFILE
     return check_classinfo(object, classinfo, false);
+    #else
+    return mp_obj_is_subclass(object, classinfo);
+    #endif
 }
 
 MP_DEFINE_CONST_FUN_OBJ_2(mp_builtin_issubclass_obj, mp_builtin_issubclass);
 
 static mp_obj_t mp_builtin_isinstance(mp_obj_t object, mp_obj_t classinfo) {
+    #if MICROPY_VIS_PROFILE
     return check_classinfo(object, classinfo, true);
+    #else
+    return mp_obj_is_subclass(MP_OBJ_FROM_PTR(mp_obj_get_type(object)), classinfo);
+    #endif
 }
 
 MP_DEFINE_CONST_FUN_OBJ_2(mp_builtin_isinstance_obj, mp_builtin_isinstance);

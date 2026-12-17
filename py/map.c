@@ -30,7 +30,9 @@
 #include <assert.h>
 
 #include "py/mpconfig.h"
+#if MICROPY_VIS_PROFILE
 #include "py/gc.h"
+#endif
 #include "py/misc.h"
 #include "py/runtime.h"
 
@@ -87,6 +89,7 @@ static size_t get_hash_alloc_greater_or_equal_to(size_t x) {
 /******************************************************************************/
 /* map                                                                        */
 
+#if MICROPY_VIS_PROFILE
 // Dictionaries keep entries dense so direct table walks (including **kwargs)
 // see insertion order. Only these maps have a trailing hash index. Fixed ROM
 // tables, compiler maps, weakrefs and sets retain their own storage layout.
@@ -147,16 +150,12 @@ static void dict_resize(mp_map_t *map, size_t n, bool all_qstrs) {
 }
 
 void mp_map_init_dict(mp_map_t *map, size_t n) {
-    #if MICROPY_VIS_PROFILE
     mp_map_init(map, 0);
     map->is_ordered = 1;
     map->is_indexed = 1;
     if (n) {
         dict_resize(map, n, true);
     }
-    #else
-    mp_map_init(map, n);
-    #endif
 }
 
 #if MICROPY_ENABLE_GC
@@ -330,6 +329,7 @@ restart:
     MAP_CACHE_SET(key, i);
     return &map->table[i];
 }
+#endif
 
 void mp_map_init(mp_map_t *map, size_t n) {
     if (n == 0) {
@@ -343,7 +343,9 @@ void mp_map_init(mp_map_t *map, size_t n) {
     map->all_keys_are_qstrs = 1;
     map->is_fixed = 0;
     map->is_ordered = 0;
+    #if MICROPY_VIS_PROFILE
     map->is_indexed = 0;
+    #endif
 }
 
 void mp_map_init_fixed_table(mp_map_t *map, size_t n, const mp_obj_t *table) {
@@ -352,21 +354,31 @@ void mp_map_init_fixed_table(mp_map_t *map, size_t n, const mp_obj_t *table) {
     map->all_keys_are_qstrs = 1;
     map->is_fixed = 1;
     map->is_ordered = 1;
+    #if MICROPY_VIS_PROFILE
     map->is_indexed = 0;
+    #endif
     map->table = (mp_map_elem_t *)table;
 }
 
 // Differentiate from mp_map_clear() - semantics is different
 void mp_map_deinit(mp_map_t *map) {
     if (!map->is_fixed) {
+        #if MICROPY_VIS_PROFILE
         m_del(byte, map->table, mp_map_table_size(map));
+        #else
+        m_del(mp_map_elem_t, map->table, map->alloc);
+        #endif
     }
     map->used = map->alloc = 0;
 }
 
 void mp_map_clear(mp_map_t *map) {
     if (!map->is_fixed) {
+        #if MICROPY_VIS_PROFILE
         m_del(byte, map->table, mp_map_table_size(map));
+        #else
+        m_del(mp_map_elem_t, map->table, map->alloc);
+        #endif
     }
     map->alloc = 0;
     map->used = 0;
@@ -410,17 +422,23 @@ mp_map_elem_t *MICROPY_WRAP_MP_MAP_LOOKUP(mp_map_lookup)(mp_map_t * map, mp_obj_
         mp_map_elem_t *slot = MAP_CACHE_GET(map, index);
         // Note: Just comparing key for value equality will have false negatives, but
         // these will be handled by the regular path below.
+        #if MICROPY_VIS_PROFILE
         // A heap key may have a user-defined __hash__ with side effects.
         if (slot->key == index && (!map->is_indexed || mp_obj_is_qstr(index) || mp_obj_is_small_int(index))) {
+        #else
+        if (slot->key == index) {
+        #endif
             return slot;
         }
     }
     #endif
 
+    #if MICROPY_VIS_PROFILE
     // Dict lookups must hash even a missing key (it may be unhashable).
     if (map->is_indexed) {
         return dict_lookup(map, index, lookup_kind);
     }
+    #endif
 
     // Work out if we can compare just pointers
     bool compare_only_ptrs = map->all_keys_are_qstrs;

@@ -26,15 +26,18 @@
  */
 
 #include <errno.h>
-#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#if MICROPY_VIS_PROFILE
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include "py/runtime.h"
 #include "py/mphal.h"
 
+#if MICROPY_VIS_PROFILE
 #if !defined(_WIN32)
 #if defined(__APPLE__)
 #include <crt_externs.h>
@@ -92,6 +95,10 @@ static const char *env_string(mp_obj_t obj, bool name) {
 static mp_obj_t mp_os_getenv(size_t n_args, const mp_obj_t *args) {
     const char *key = env_string(args[0], false);
     const char *s = strchr(key, '=') == NULL ? getenv(key) : NULL;
+#else
+static mp_obj_t mp_os_getenv(size_t n_args, const mp_obj_t *args) {
+    const char *s = getenv(mp_obj_str_get_str(args[0]));
+#endif
     if (s == NULL) {
         if (n_args == 2) {
             return args[1];
@@ -103,8 +110,13 @@ static mp_obj_t mp_os_getenv(size_t n_args, const mp_obj_t *args) {
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mp_os_getenv_obj, 1, 2, mp_os_getenv);
 
 static mp_obj_t mp_os_putenv(mp_obj_t key_in, mp_obj_t value_in) {
+    #if MICROPY_VIS_PROFILE
     const char *key = env_string(key_in, true);
     const char *value = env_string(value_in, false);
+    #else
+    const char *key = mp_obj_str_get_str(key_in);
+    const char *value = mp_obj_str_get_str(value_in);
+    #endif
     int ret;
 
     #if _WIN32
@@ -121,7 +133,11 @@ static mp_obj_t mp_os_putenv(mp_obj_t key_in, mp_obj_t value_in) {
 static MP_DEFINE_CONST_FUN_OBJ_2(mp_os_putenv_obj, mp_os_putenv);
 
 static mp_obj_t mp_os_unsetenv(mp_obj_t key_in) {
+    #if MICROPY_VIS_PROFILE
     const char *key = env_string(key_in, true);
+    #else
+    const char *key = mp_obj_str_get_str(key_in);
+    #endif
     int ret;
 
     #if _WIN32
@@ -150,6 +166,7 @@ static mp_obj_t mp_os_system(mp_obj_t cmd_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mp_os_system_obj, mp_os_system);
 
+#if MICROPY_VIS_PROFILE
 // Process attributes. The Vis process adapter recognises these by identity in
 // preexec_fn and asks the jail to apply them; they also work when called.
 static mp_obj_t mp_os_umask(mp_obj_t mask_in) {
@@ -223,6 +240,7 @@ static mp_obj_t mp_os_close(mp_obj_t fd_in) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mp_os_close_obj, mp_os_close);
+#endif
 
 static mp_obj_t mp_os_errno(size_t n_args, const mp_obj_t *args) {
     if (n_args == 0) {

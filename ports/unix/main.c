@@ -433,7 +433,7 @@ static void sys_set_excecutable(char *argv0) {
 #define PATHLIST_SEP_CHAR ':'
 #endif
 
-#if MICROPY_PY_THREAD
+#if MICROPY_VIS_PROFILE && MICROPY_PY_THREAD
 // Join Python workers before exit callbacks, without importing threading.
 static void shutdown_threads(void) {
     mp_map_elem_t *threading = mp_map_lookup(&MP_STATE_VM(mp_loaded_modules_dict).map,
@@ -734,7 +734,7 @@ MP_NOINLINE int main_(int argc, char **argv) {
     MP_STATE_THREAD(prof_trace_callback) = MP_OBJ_NULL;
     #endif
 
-    #if MICROPY_PY_THREAD
+    #if MICROPY_VIS_PROFILE && MICROPY_PY_THREAD
     shutdown_threads();
     #endif
 

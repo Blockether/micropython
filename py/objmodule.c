@@ -59,6 +59,7 @@ static void module_print(const mp_print_t *print, mp_obj_t self_in, mp_print_kin
 
 static void module_attr_try_delegation(mp_obj_t self_in, qstr attr, mp_obj_t *dest);
 
+#if MICROPY_VIS_PROFILE
 #if MICROPY_PY_SYS && MICROPY_PY_SYS_STDFILES && MICROPY_CAN_OVERRIDE_BUILTINS
 MP_REGISTER_ROOT_POINTER(mp_obj_t sys_output_override[2]);
 #endif
@@ -92,6 +93,11 @@ static void module_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
             }
         }
         #endif
+#else
+static void module_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
+    mp_obj_module_t *self = MP_OBJ_TO_PTR(self_in);
+    if (dest[0] == MP_OBJ_NULL) {
+#endif
         // load attribute
         mp_map_elem_t *elem = mp_map_lookup(&self->globals->map, MP_OBJ_NEW_QSTR(attr), MP_MAP_LOOKUP);
         if (elem != NULL) {

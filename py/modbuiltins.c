@@ -29,8 +29,10 @@
 
 #include "py/smallint.h"
 #include "py/objint.h"
+#if MICROPY_VIS_PROFILE
 #include "py/objmodule.h"
 #include "py/objtuple.h"
+#endif
 #include "py/objstr.h"
 #include "py/objtype.h"
 #include "py/runtime.h"
@@ -48,6 +50,7 @@ extern struct _mp_dummy_t mp_sys_stdout_obj; // type is irrelevant, just need po
 // args[0] is function from class body
 // args[1] is class name
 // args[2:] are base objects
+#if MICROPY_VIS_PROFILE
 static mp_obj_t mp_builtin___build_class__(size_t n_args, const mp_obj_t *args, mp_map_t *kw) {
     assert(2 <= n_args);
 
@@ -78,6 +81,11 @@ static mp_obj_t mp_builtin___build_class__(size_t n_args, const mp_obj_t *args, 
     }
     #endif
 
+#else
+static mp_obj_t mp_builtin___build_class__(size_t n_args, const mp_obj_t *args) {
+    assert(2 <= n_args);
+
+#endif
     // set the new classes __locals__ object
     mp_obj_dict_t *old_locals = mp_locals_get();
     mp_obj_t class_locals = mp_obj_new_dict(0);
@@ -89,7 +97,7 @@ static mp_obj_t mp_builtin___build_class__(size_t n_args, const mp_obj_t *args, 
     // restore old __locals__ object
     mp_locals_set(old_locals);
 
-    #if MICROPY_PY_TYPE_ALIASES
+    #if MICROPY_VIS_PROFILE && MICROPY_PY_TYPE_ALIASES
     if (orig_bases != MP_OBJ_NULL) {
         mp_obj_dict_store(class_locals, MP_OBJ_NEW_QSTR(MP_QSTR___orig_bases__), orig_bases);
     }
@@ -102,7 +110,11 @@ static mp_obj_t mp_builtin___build_class__(size_t n_args, const mp_obj_t *args, 
         meta = MP_OBJ_FROM_PTR(&mp_type_type);
     } else {
         // use type of first base object
+        #if MICROPY_VIS_PROFILE
         meta = MP_OBJ_FROM_PTR(mp_obj_get_type(resolved->items[0]));
+        #else
+        meta = MP_OBJ_FROM_PTR(mp_obj_get_type(args[2]));
+        #endif
     }
 
     // TODO do proper metaclass resolution for multiple base objects
@@ -110,6 +122,7 @@ static mp_obj_t mp_builtin___build_class__(size_t n_args, const mp_obj_t *args, 
     // create the new class using a call to the meta object
     mp_obj_t meta_args[3];
     meta_args[0] = args[1]; // class name
+    #if MICROPY_VIS_PROFILE
     meta_args[1] = bases; // tuple of bases
     meta_args[2] = class_locals; // dict of members
     mp_obj_t new_class = mp_call_function_n_kw(meta, 3, 0, meta_args);
@@ -140,6 +153,12 @@ static mp_obj_t mp_builtin___build_class__(size_t n_args, const mp_obj_t *args, 
     mp_arg_check_num(n_args, kw->used, 2, MP_OBJ_FUN_ARGS_MAX, false);
     #endif
 
+    #else
+    meta_args[1] = mp_obj_new_tuple(n_args - 2, args + 2); // tuple of bases
+    meta_args[2] = class_locals; // dict of members
+    mp_obj_t new_class = mp_call_function_n_kw(meta, 3, 0, meta_args);
+
+    #endif
     // store into cell if needed
     if (cell != mp_const_none) {
         mp_obj_cell_set(cell, new_class);
@@ -147,7 +166,11 @@ static mp_obj_t mp_builtin___build_class__(size_t n_args, const mp_obj_t *args, 
 
     return new_class;
 }
+#if MICROPY_VIS_PROFILE
 MP_DEFINE_CONST_FUN_OBJ_KW(mp_builtin___build_class___obj, 2, mp_builtin___build_class__);
+#else
+MP_DEFINE_CONST_FUN_OBJ_VAR(mp_builtin___build_class___obj, 2, mp_builtin___build_class__);
+#endif
 
 static mp_obj_t mp_builtin_abs(mp_obj_t o_in) {
     return mp_unary_op(MP_UNARY_OP_ABS, o_in);
@@ -218,6 +241,7 @@ MP_DEFINE_CONST_FUN_OBJ_1(mp_builtin_chr_obj, mp_builtin_chr);
 
 #if MICROPY_PY_BUILTINS_DIR
 static mp_obj_t mp_builtin_dir(size_t n_args, const mp_obj_t *args) {
+    #if MICROPY_VIS_PROFILE
     if (n_args == 1 && mp_obj_is_type(args[0], &mp_type_module)) {
         // Look up __dir__ directly: probing missing names invokes lazy __getattr__.
         mp_obj_dict_t *globals = mp_obj_module_get_globals(args[0]);
@@ -232,6 +256,7 @@ static mp_obj_t mp_builtin_dir(size_t n_args, const mp_obj_t *args) {
             return mp_call_function_1(MP_OBJ_FROM_PTR(&mp_builtin_sorted_obj), MP_OBJ_FROM_PTR(globals));
         }
     }
+    #endif
     mp_obj_t dir = mp_obj_new_list(0, NULL);
     if (n_args == 0) {
         // Make a list of names in the local namespace
@@ -676,7 +701,7 @@ static mp_obj_t mp_builtin_locals(void) {
 }
 MP_DEFINE_CONST_FUN_OBJ_0(mp_builtin_locals_obj, mp_builtin_locals);
 
-#if MICROPY_CPYTHON_COMPAT
+#if MICROPY_VIS_PROFILE && MICROPY_CPYTHON_COMPAT
 static mp_obj_t mp_builtin_vars(size_t n_args, const mp_obj_t *args) {
     if (n_args == 0) {
         return mp_builtin_locals();
@@ -697,6 +722,7 @@ MP_DEFINE_CONST_FUN_OBJ_1(mp_builtin_len_obj, mp_obj_len);
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mp_builtin___template___obj, 1, MP_OBJ_FUN_ARGS_MAX, mp_obj_new_template);
 #endif
 
+#if MICROPY_VIS_PROFILE
 // Pattern helpers return None on a structural mismatch. A successful
 // mapping or class check returns its subsubjects in source order.
 static mp_obj_t match_sequence(mp_obj_t obj, mp_obj_t size, mp_obj_t star) {
@@ -852,6 +878,9 @@ static const mp_rom_map_elem_t mp_module_builtins_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___match_mapping), MP_ROM_PTR(&match_mapping_obj) },
     { MP_ROM_QSTR(MP_QSTR___match_class), MP_ROM_PTR(&match_class_obj) },
 
+#else
+static const mp_rom_map_elem_t mp_module_builtins_globals_table[] = {
+#endif
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_builtins) },
 
     // built-in core functions
@@ -977,7 +1006,7 @@ static const mp_rom_map_elem_t mp_module_builtins_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_round), MP_ROM_PTR(&mp_builtin_round_obj) },
     { MP_ROM_QSTR(MP_QSTR_sorted), MP_ROM_PTR(&mp_builtin_sorted_obj) },
     { MP_ROM_QSTR(MP_QSTR_sum), MP_ROM_PTR(&mp_builtin_sum_obj) },
-    #if MICROPY_CPYTHON_COMPAT
+    #if MICROPY_VIS_PROFILE && MICROPY_CPYTHON_COMPAT
     { MP_ROM_QSTR(MP_QSTR_vars), MP_ROM_PTR(&mp_builtin_vars_obj) },
     #endif
 
@@ -1000,8 +1029,10 @@ static const mp_rom_map_elem_t mp_module_builtins_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_NotImplementedError), MP_ROM_PTR(&mp_type_NotImplementedError) },
     { MP_ROM_QSTR(MP_QSTR_OSError), MP_ROM_PTR(&mp_type_OSError) },
     { MP_ROM_QSTR(MP_QSTR_OverflowError), MP_ROM_PTR(&mp_type_OverflowError) },
+    #if MICROPY_VIS_PROFILE
     { MP_ROM_QSTR(MP_QSTR_PermissionError), MP_ROM_PTR(&mp_type_PermissionError) },
     { MP_ROM_QSTR(MP_QSTR_TimeoutError), MP_ROM_PTR(&mp_type_TimeoutError) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR_RuntimeError), MP_ROM_PTR(&mp_type_RuntimeError) },
     #if MICROPY_PY_ASYNC_AWAIT
     { MP_ROM_QSTR(MP_QSTR_StopAsyncIteration), MP_ROM_PTR(&mp_type_StopAsyncIteration) },

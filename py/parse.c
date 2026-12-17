@@ -158,20 +158,48 @@ enum {
 #define RULE_ARG_OFFSET_IDS(r) PAD13_##r, PAD12_##r, PAD11_##r, PAD10_##r, PAD9_##r, PAD8_##r, PAD7_##r, PAD6_##r, PAD5_##r, PAD4_##r, PAD3_##r, PAD2_##r, PAD1_##r, PAD0_##r,
 
 // Use the above enum values to create a table of offsets for each rule's arg
+#if MICROPY_VIS_PROFILE
 // data, which indexes rule_arg_combined_table.
 static const uint16_t rule_arg_offset_table[] = {
 #define DEF_RULE(rule, comp, kind, ...) RULE_ARG_OFFSET(rule, __VA_ARGS__),
+#else
+// data, which indexes rule_arg_combined_table.  The offsets require 9 bits of
+// storage but only the lower 8 bits are stored here.  The 9th bit is computed
+// in get_rule_arg using the FIRST_RULE_WITH_OFFSET_ABOVE_255 constant.
+static const uint8_t rule_arg_offset_table[] = {
+#define DEF_RULE(rule, comp, kind, ...) RULE_ARG_OFFSET(rule, __VA_ARGS__) & 0xff,
+#endif
 #define DEF_RULE_NC(rule, kind, ...)
 #include "py/grammar.h"
 #undef DEF_RULE
 #undef DEF_RULE_NC
     0, // RULE_const_object
 #define DEF_RULE(rule, comp, kind, ...)
+#if MICROPY_VIS_PROFILE
 #define DEF_RULE_NC(rule, kind, ...) RULE_ARG_OFFSET(rule, __VA_ARGS__),
+#else
+#define DEF_RULE_NC(rule, kind, ...) RULE_ARG_OFFSET(rule, __VA_ARGS__) & 0xff,
+#endif
 #include "py/grammar.h"
 #undef DEF_RULE
 #undef DEF_RULE_NC
 };
+#if !MICROPY_VIS_PROFILE
+
+// Define a constant that's used to determine the 9th bit of the values in rule_arg_offset_table
+static const size_t FIRST_RULE_WITH_OFFSET_ABOVE_255 =
+#define DEF_RULE(rule, comp, kind, ...) RULE_ARG_OFFSET(rule, __VA_ARGS__) >= 0x100 ? RULE_##rule :
+#define DEF_RULE_NC(rule, kind, ...)
+#include "py/grammar.h"
+#undef DEF_RULE
+#undef DEF_RULE_NC
+#define DEF_RULE(rule, comp, kind, ...)
+#define DEF_RULE_NC(rule, kind, ...) RULE_ARG_OFFSET(rule, __VA_ARGS__) >= 0x100 ? RULE_##rule :
+#include "py/grammar.h"
+#undef DEF_RULE
+#undef DEF_RULE_NC
+0;
+#endif
 
 #if MICROPY_DEBUG_PARSE_RULE_NAME
 // Define an array of rule names corresponding to each rule
@@ -229,7 +257,15 @@ typedef struct _parser_t {
 static void push_result_rule(parser_t *parser, size_t src_line, uint8_t rule_id, size_t num_args);
 
 static const uint16_t *get_rule_arg(uint8_t r_id) {
+    #if MICROPY_VIS_PROFILE
     return &rule_arg_combined_table[rule_arg_offset_table[r_id]];
+    #else
+    size_t off = rule_arg_offset_table[r_id];
+    if (r_id >= FIRST_RULE_WITH_OFFSET_ABOVE_255) {
+        off |= 0x100;
+    }
+    return &rule_arg_combined_table[off];
+    #endif
 }
 
 static void *parser_alloc(parser_t *parser, size_t num_bytes) {
@@ -1024,6 +1060,7 @@ static void push_result_rule(parser_t *parser, size_t src_line, uint8_t rule_id,
     push_result_node(parser, (mp_parse_node_t)pn);
 }
 
+#if MICROPY_VIS_PROFILE
 // The grammar cannot backtrack after consuming a name. When a statement
 // starts with match, peek to the end of the logical line, then replay it.
 typedef struct _pattern_token_t {
@@ -1131,6 +1168,7 @@ static bool with_group(mp_lexer_t *lex, pattern_token_t **queue) {
     pattern_next(lex, queue);
     return group;
 }
+#endif
 
 mp_parse_tree_t mp_parse(mp_lexer_t *lex, mp_parse_input_kind_t input_kind) {
     // Set exception handler to free the lexer if an exception is raised.
@@ -1140,7 +1178,9 @@ mp_parse_tree_t mp_parse(mp_lexer_t *lex, mp_parse_input_kind_t input_kind) {
     // initialise parser and allocate memory for its stacks
 
     parser_t parser;
+    #if MICROPY_VIS_PROFILE
     pattern_token_t *queue = NULL;
+    #endif
 
     parser.rule_stack_alloc = MICROPY_ALLOC_PARSE_RULE_INIT;
     parser.rule_stack_top = 0;
@@ -1212,7 +1252,11 @@ mp_parse_tree_t mp_parse(mp_lexer_t *lex, mp_parse_input_kind_t input_kind) {
                     if (kind == RULE_ARG_TOK) {
                         if (lex->tok_kind == (rule_arg[i] & RULE_ARG_ARG_MASK)) {
                             push_result_token(&parser, rule_id);
+                            #if MICROPY_VIS_PROFILE
                             pattern_next(lex, &queue);
+                            #else
+                            mp_lexer_to_next(lex);
+                            #endif
                             goto next_rule;
                         }
                     } else {
@@ -1228,11 +1272,13 @@ mp_parse_tree_t mp_parse(mp_lexer_t *lex, mp_parse_input_kind_t input_kind) {
                 break;
 
             case RULE_ACT_AND: {
+                #if MICROPY_VIS_PROFILE
                 if (rule_id == RULE_with_group && i == 0 && lex->tok_kind == MP_TOKEN_DEL_PAREN_OPEN
                     && !with_group(lex, &queue)) {
                     backtrack = true;
                     goto next_rule;
                 }
+                #endif
 
                 // failed, backtrack if we can, else syntax error
                 if (backtrack) {
@@ -1257,12 +1303,20 @@ mp_parse_tree_t mp_parse(mp_lexer_t *lex, mp_parse_input_kind_t input_kind) {
                     if ((rule_arg[i] & RULE_ARG_KIND_MASK) == RULE_ARG_TOK) {
                         // need to match a token
                         mp_token_kind_t tok_kind = rule_arg[i] & RULE_ARG_ARG_MASK;
+                        #if MICROPY_VIS_PROFILE
                         if (lex->tok_kind == tok_kind || pattern_keyword(lex, tok_kind, &queue)) {
+                        #else
+                        if (lex->tok_kind == tok_kind) {
+                        #endif
                             // matched token
                             if (tok_kind == MP_TOKEN_NAME) {
                                 push_result_token(&parser, rule_id);
                             }
+                            #if MICROPY_VIS_PROFILE
                             pattern_next(lex, &queue);
+                            #else
+                            mp_lexer_to_next(lex);
+                            #endif
                         } else {
                             // failed to match token
                             if (i > 0) {
@@ -1394,7 +1448,11 @@ mp_parse_tree_t mp_parse(mp_lexer_t *lex, mp_parse_input_kind_t input_kind) {
                                 } else {
                                     push_result_token(&parser, rule_id);
                                 }
+                                #if MICROPY_VIS_PROFILE
                                 pattern_next(lex, &queue);
+                                #else
+                                mp_lexer_to_next(lex);
+                                #endif
                                 // got element of list, so continue parsing list
                                 i += 1;
                             } else {

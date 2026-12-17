@@ -173,7 +173,7 @@ static const mp_rom_map_elem_t os_module_globals_table[] = {
     #endif
     #if MICROPY_PY_OS_SYSTEM
     { MP_ROM_QSTR(MP_QSTR_system), MP_ROM_PTR(&mp_os_system_obj) },
-    #if !defined(_WIN32)
+    #if MICROPY_VIS_PROFILE && !defined(_WIN32)
     { MP_ROM_QSTR(MP_QSTR_umask), MP_ROM_PTR(&mp_os_umask_obj) },
     { MP_ROM_QSTR(MP_QSTR_nice), MP_ROM_PTR(&mp_os_nice_obj) },
     { MP_ROM_QSTR(MP_QSTR_setsid), MP_ROM_PTR(&mp_os_setsid_obj) },

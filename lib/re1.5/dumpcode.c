@@ -29,7 +29,9 @@ void re1_5_dumpcode(ByteProg *prog)
                 case Char:
                         printf("char %c\n", code[pc++]);
                         break;
+                #if MICROPY_VIS_PROFILE
                 case AnyExceptLF:
+                #endif
                 case Any:
                         printf("any\n");
                         break;

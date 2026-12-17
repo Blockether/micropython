@@ -47,7 +47,9 @@
 
 typedef struct _mp_obj_re_t {
     mp_obj_base_t base;
+    #if MICROPY_VIS_PROFILE
     mp_map_t *group_names;
+    #endif
     ByteProg re;
 } mp_obj_re_t;
 
@@ -55,7 +57,9 @@ typedef struct _mp_obj_match_t {
     mp_obj_base_t base;
     int num_matches;
     mp_obj_t str;
+    #if MICROPY_VIS_PROFILE
     mp_map_t *group_names;
+    #endif
     const char *caps[0];
 } mp_obj_match_t;
 
@@ -70,6 +74,7 @@ static void match_print(const mp_print_t *print, mp_obj_t self_in, mp_print_kind
     mp_printf(print, "<match num=%d>", self->num_matches);
 }
 
+#if MICROPY_VIS_PROFILE
 static mp_int_t match_group_index(mp_obj_match_t *self, mp_obj_t no_in) {
     #if !MICROPY_ENABLE_DYNRUNTIME
     if (mp_obj_is_str(no_in)) {
@@ -80,16 +85,22 @@ static mp_int_t match_group_index(mp_obj_match_t *self, mp_obj_t no_in) {
         return MP_OBJ_SMALL_INT_VALUE(entry->value);
     }
     #endif
+#else
+static mp_obj_t match_group(mp_obj_t self_in, mp_obj_t no_in) {
+    mp_obj_match_t *self = MP_OBJ_TO_PTR(self_in);
+#endif
     mp_int_t no = mp_obj_get_int(no_in);
     if (no < 0 || no >= self->num_matches) {
         mp_raise_type_arg(&mp_type_IndexError, no_in);
     }
+    #if MICROPY_VIS_PROFILE
     return no;
 }
 
 static mp_obj_t match_group(mp_obj_t self_in, mp_obj_t no_in) {
     mp_obj_match_t *self = MP_OBJ_TO_PTR(self_in);
     mp_int_t no = match_group_index(self, no_in);
+    #endif
     const char *start = self->caps[no * 2];
     if (start == NULL) {
         // no match for this group
@@ -122,7 +133,17 @@ MP_DEFINE_CONST_FUN_OBJ_1(match_groups_obj, match_groups);
 static void match_span_helper(size_t n_args, const mp_obj_t *args, mp_obj_t span[2]) {
     mp_obj_match_t *self = MP_OBJ_TO_PTR(args[0]);
 
+    #if MICROPY_VIS_PROFILE
     mp_int_t no = n_args == 2 ? match_group_index(self, args[1]) : 0;
+    #else
+    mp_int_t no = 0;
+    if (n_args == 2) {
+        no = mp_obj_get_int(args[1]);
+        if (no < 0 || no >= self->num_matches) {
+            mp_raise_type_arg(&mp_type_IndexError, args[1]);
+        }
+    }
+    #endif
 
     mp_int_t s = -1;
     mp_int_t e = -1;
@@ -174,6 +195,7 @@ MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(match_end_obj, 1, 2, match_end);
 #endif
 
 #if !MICROPY_ENABLE_DYNRUNTIME
+#if MICROPY_VIS_PROFILE
 static mp_obj_t match_groupdict(size_t n_args, const mp_obj_t *args) {
     mp_obj_match_t *self = MP_OBJ_TO_PTR(args[0]);
     mp_map_t *names = self->group_names;
@@ -196,6 +218,9 @@ MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(match_groupdict_obj, 1, 2, match_groupdict);
 
 static const mp_rom_map_elem_t match_locals_dict_table[] = {
     { MP_ROM_QSTR(MP_QSTR_groupdict), MP_ROM_PTR(&match_groupdict_obj) },
+#else
+static const mp_rom_map_elem_t match_locals_dict_table[] = {
+#endif
     { MP_ROM_QSTR(MP_QSTR_group), MP_ROM_PTR(&match_group_obj) },
     #if MICROPY_PY_RE_MATCH_GROUPS
     { MP_ROM_QSTR(MP_QSTR_groups), MP_ROM_PTR(&match_groups_obj) },
@@ -273,7 +298,9 @@ static mp_obj_t re_exec_helper(bool is_anchored, uint n_args, const mp_obj_t *ar
     match->base.type = (mp_obj_type_t *)&match_type;
     match->num_matches = caps_num / 2; // caps_num counts start and end pointers
     match->str = args[1];
+    #if MICROPY_VIS_PROFILE
     match->group_names = self->group_names;
+    #endif
     return MP_OBJ_FROM_PTR(match);
 }
 
@@ -362,7 +389,9 @@ static mp_obj_t re_sub_helper(size_t n_args, const mp_obj_t *args) {
     match->base.type = (mp_obj_type_t *)&match_type;
     match->num_matches = caps_num / 2; // caps_num counts start and end pointers
     match->str = where;
+    #if MICROPY_VIS_PROFILE
     match->group_names = self->group_names;
+    #endif
 
     for (;;) {
         // cast is a workaround for a bug in msvc: it treats const char** as a const pointer instead of a pointer to pointer to const char
@@ -494,7 +523,9 @@ static mp_obj_t mod_re_compile(size_t n_args, const mp_obj_t *args) {
         flags = mp_obj_get_int(args[1]);
     }
     #endif
+    #if MICROPY_VIS_PROFILE
     o->group_names = NULL;
+    #endif
     int error = re1_5_compilecode(&o->re, re_str);
     if (error != 0) {
     error:
@@ -538,7 +569,7 @@ MP_REGISTER_EXTENSIBLE_MODULE(MP_QSTR_re, mp_module_re);
 
 #define re1_5_fatal(x) assert(!x)
 
-#if !MICROPY_ENABLE_DYNRUNTIME
+#if MICROPY_VIS_PROFILE && !MICROPY_ENABLE_DYNRUNTIME
 // Only the emission pass has a ByteProg embedded in a compiled pattern.
 static bool re_add_group_name(ByteProg *prog, const char *name, size_t len) {
     mp_obj_re_t *self = (mp_obj_re_t *)((char *)prog - offsetof(mp_obj_re_t, re));

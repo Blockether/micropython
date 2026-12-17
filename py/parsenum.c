@@ -35,6 +35,7 @@
 
 #if MICROPY_PY_BUILTINS_FLOAT
 #include <math.h>
+#if MICROPY_VIS_PROFILE
 #if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE && MICROPY_LONGINT_IMPL == MICROPY_LONGINT_IMPL_MPZ
 #include <float.h>
 #include "py/mpz.h"
@@ -45,6 +46,7 @@ typedef int64_t decimal_exp_t;
 #define PARSE_BINARY64_EXACT (0)
 typedef int decimal_exp_t;
 #define DECIMAL_EXP_MAX INT_MAX
+#endif
 #endif
 #endif
 
@@ -288,7 +290,11 @@ mp_large_float_t mp_decimal_exp(mp_large_float_t num, int dec_exp) {
 
 
 // Break out inner digit accumulation routine to ease trailing zero deferral.
+#if MICROPY_VIS_PROFILE
 static mp_large_float_uint_t accept_digit(mp_large_float_uint_t p_mantissa, unsigned int dig, decimal_exp_t *p_exp_extra, int in) {
+#else
+static mp_large_float_uint_t accept_digit(mp_large_float_uint_t p_mantissa, unsigned int dig, int *p_exp_extra, int in) {
+#endif
     // Core routine to ingest an additional digit.
     if (p_mantissa < MANTISSA_MAX) {
         // dec_val won't overflow so keep accumulating
@@ -306,7 +312,7 @@ static mp_large_float_uint_t accept_digit(mp_large_float_uint_t p_mantissa, unsi
     }
 }
 
-#if PARSE_BINARY64_EXACT
+#if MICROPY_VIS_PROFILE && PARSE_BINARY64_EXACT
 // Every binary64 rounding midpoint is an integer multiple of 2^-1075,
 // hence of 10^-1075. Beyond that decimal place only a sticky bit matters.
 #define MIDPOINT_PLACES (MP_FLOAT_EXP_BIAS + MP_FLOAT_FRAC_BITS)
@@ -412,12 +418,18 @@ const char *mp_parse_float_internal(const char *str, size_t len, mp_float_t *res
     parse_dec_in_t in = PARSE_DEC_IN_INTG;
     bool exp_neg = false;
     mp_large_float_uint_t mantissa = 0;
+    #if MICROPY_VIS_PROFILE
     #if PARSE_BINARY64_EXACT
     const char *start = str;
     #endif
     decimal_exp_t exp_val = 0;
     decimal_exp_t exp_extra = 0;
     decimal_exp_t trailing_zeros_intg = 0, trailing_zeros_frac = 0;
+    #else
+    int exp_val = 0;
+    int exp_extra = 0;
+    int trailing_zeros_intg = 0, trailing_zeros_frac = 0;
+    #endif
     while (str < top) {
         unsigned int dig = *str++;
         if ('0' <= dig && dig <= '9') {
@@ -425,8 +437,13 @@ const char *mp_parse_float_internal(const char *str, size_t len, mp_float_t *res
             if (in == PARSE_DEC_IN_EXP) {
                 // don't overflow exp_val when adding next digit, instead just truncate
                 // it and the resulting float will still be correct, either inf or 0.0
+                #if MICROPY_VIS_PROFILE
                 // (use DECIMAL_EXP_MAX/2 to allow adding exp_extra at the end without overflow)
                 if (exp_val < (DECIMAL_EXP_MAX / 2 - 9) / 10) {
+                #else
+                // (use INT_MAX/2 to allow adding exp_extra at the end without overflow)
+                if (exp_val < (INT_MAX / 2 - 9) / 10) {
+                #endif
                     exp_val = 10 * exp_val + dig;
                 }
             } else {
@@ -482,6 +499,7 @@ const char *mp_parse_float_internal(const char *str, size_t len, mp_float_t *res
     exp_val += exp_extra + trailing_zeros_intg;
 
     // At this point, we just need to multiply the mantissa by its base 10 exponent.
+    #if MICROPY_VIS_PROFILE
     #if PARSE_BINARY64_EXACT
     if (mantissa == 0) {
         *res = 0;
@@ -509,6 +527,9 @@ const char *mp_parse_float_internal(const char *str, size_t len, mp_float_t *res
             *res = decimal_binary64(start, str, (int)place);
         }
     }
+    #else
+    *res = (mp_float_t)mp_decimal_exp(mantissa, exp_val);
+    #endif
     #else
     *res = (mp_float_t)mp_decimal_exp(mantissa, exp_val);
     #endif

@@ -482,8 +482,12 @@ typedef struct _mp_map_t {
     size_t all_keys_are_qstrs : 1;
     size_t is_fixed : 1;    // if set, table is fixed/read-only and can't be modified
     size_t is_ordered : 1;  // if set, table is an ordered array, not a hash map
+    #if MICROPY_VIS_PROFILE
     size_t used : (8 * sizeof(size_t) - 4);
     size_t is_indexed : 1;  // dense dict entries with an optional trailing hash index
+    #else
+    size_t used : (8 * sizeof(size_t) - 3);
+    #endif
     size_t alloc;
     mp_map_elem_t *table;
 } mp_map_t;
@@ -502,9 +506,11 @@ static inline bool mp_map_slot_is_filled(const mp_map_t *map, size_t pos) {
 }
 
 void mp_map_init(mp_map_t *map, size_t n);
+#if MICROPY_VIS_PROFILE
 void mp_map_init_dict(mp_map_t *map, size_t n);
 size_t mp_map_table_size(const mp_map_t *map);
 mp_map_elem_t *mp_map_dict_remove(mp_map_t *map, size_t pos);
+#endif
 void mp_map_init_fixed_table(mp_map_t *map, size_t n, const mp_obj_t *table);
 void mp_map_deinit(mp_map_t *map);
 mp_map_elem_t *mp_map_lookup(mp_map_t *map, mp_obj_t index, mp_map_lookup_kind_t lookup_kind);
@@ -911,8 +917,10 @@ extern const mp_obj_type_t mp_type_MemoryError;
 extern const mp_obj_type_t mp_type_NameError;
 extern const mp_obj_type_t mp_type_NotImplementedError;
 extern const mp_obj_type_t mp_type_OSError;
+#if MICROPY_VIS_PROFILE
 extern const mp_obj_type_t mp_type_PermissionError;
 extern const mp_obj_type_t mp_type_TimeoutError;
+#endif
 extern const mp_obj_type_t mp_type_OverflowError;
 extern const mp_obj_type_t mp_type_RuntimeError;
 extern const mp_obj_type_t mp_type_StopAsyncIteration;

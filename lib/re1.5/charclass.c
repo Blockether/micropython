@@ -11,7 +11,11 @@ int _re1_5_classmatch(const char *pc, const char *sp)
                 return is_positive;
             }
         } else {
+            #if MICROPY_VIS_PROFILE
             if ((unsigned char)*sp >= (unsigned char)*pc && (unsigned char)*sp <= (unsigned char)pc[1]) {
+            #else
+            if (*sp >= *pc && *sp <= pc[1]) {
+            #endif
                 return is_positive;
             }
         }

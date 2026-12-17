@@ -63,7 +63,9 @@ bool mp_repl_continue_with_input(const char *input) {
     bool starts_with_compound_keyword =
         input[0] == '@'
         || str_startswith_word(input, "if")
+        #if MICROPY_VIS_PROFILE
         || (str_startswith_word(input, "match") && strchr(input, ':') != NULL)
+        #endif
         || str_startswith_word(input, "while")
         || str_startswith_word(input, "for")
         || str_startswith_word(input, "try")

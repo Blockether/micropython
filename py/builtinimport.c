@@ -365,7 +365,11 @@ static void unregister_module_from_nlr_jump_callback(void *ctx_in) {
 //                   attribute on it) (or MP_OBJ_NULL for top-level).
 // override_main:    Whether to set the __name__ to "__main__" (and use __main__
 //                   for the actual path).
+#if MICROPY_VIS_PROFILE
 static mp_obj_t process_import_at_level(qstr full_mod_name, qstr level_mod_name, mp_obj_t outer_module_obj, bool override_main, bool optional) {
+#else
+static mp_obj_t process_import_at_level(qstr full_mod_name, qstr level_mod_name, mp_obj_t outer_module_obj, bool override_main) {
+#endif
     // Immediately return if the module at this level is already loaded.
     mp_map_elem_t *elem;
 
@@ -423,7 +427,11 @@ static mp_obj_t process_import_at_level(qstr full_mod_name, qstr level_mod_name,
         // treat it like a package if it contains this submodule in its
         // globals dict.
         mp_obj_module_t *mod = MP_OBJ_TO_PTR(outer_module_obj);
+        #if MICROPY_VIS_PROFILE
         if (mp_obj_is_type(outer_module_obj, &mp_type_module) && mod->globals->map.is_fixed) {
+        #else
+        if (mod->globals->map.is_fixed) {
+        #endif
             elem = mp_map_lookup(&mod->globals->map, MP_OBJ_NEW_QSTR(level_mod_name), MP_MAP_LOOKUP);
             // Also verify that the entry in the globals dict is in fact a module.
             if (elem && mp_obj_is_type(elem->value, &mp_type_module)) {
@@ -451,11 +459,13 @@ static mp_obj_t process_import_at_level(qstr full_mod_name, qstr level_mod_name,
     // Not already loaded, and not a built-in, so look at the stat result from the filesystem/frozen.
 
     if (stat == MP_IMPORT_STAT_NO_EXIST) {
+        #if MICROPY_VIS_PROFILE
         // An absent __all__ entry is an attribute error, but an ImportError
         // raised while executing an existing child must propagate.
         if (optional) {
             return MP_OBJ_NULL;
         }
+        #endif
         // Not found -- fail.
         #if MICROPY_ERROR_REPORTING <= MICROPY_ERROR_REPORTING_TERSE
         mp_raise_msg(&mp_type_ImportError, MP_ERROR_TEXT("module not found"));
@@ -526,8 +536,10 @@ static mp_obj_t process_import_at_level(qstr full_mod_name, qstr level_mod_name,
         // a __path__ attribute, and not attempt to stat it.
     }
 
+    #if MICROPY_VIS_PROFILE
     // Module code can replace its entry in sys.modules while loading.
     module_obj = mp_obj_dict_get(MP_OBJ_FROM_PTR(&MP_STATE_VM(mp_loaded_modules_dict)), MP_OBJ_NEW_QSTR(full_mod_name));
+    #endif
 
     if (outer_module_obj != MP_OBJ_NULL) {
         // If it's a sub-module then make it available on the parent module.
@@ -539,7 +551,7 @@ static mp_obj_t process_import_at_level(qstr full_mod_name, qstr level_mod_name,
     return module_obj;
 }
 
-#if MICROPY_MODULE___ALL__
+#if MICROPY_VIS_PROFILE && MICROPY_MODULE___ALL__
 mp_obj_t mp_import_star_child(qstr full_name, qstr name, mp_obj_t parent) {
     return process_import_at_level(full_name, name, parent, false, true);
 }
@@ -632,7 +644,11 @@ mp_obj_t mp_builtin___import___default(size_t n_args, const mp_obj_t *args) {
             #endif
 
             // Import this module.
+            #if MICROPY_VIS_PROFILE
             mp_obj_t module_obj = process_import_at_level(full_mod_name, level_mod_name, outer_module_obj, override_main, false);
+            #else
+            mp_obj_t module_obj = process_import_at_level(full_mod_name, level_mod_name, outer_module_obj, override_main);
+            #endif
 
             // Set this as the parent module, and remember the top-level module if it's the first.
             outer_module_obj = module_obj;

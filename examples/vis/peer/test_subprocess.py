@@ -80,6 +80,72 @@ sp.run("x", start_new_session=True, capture_output=True)
 assert host.calls[0][1] == {"options": {"argv": ["x"], "start_new_session": True}}
 host.calls.clear()
 
+# preexec_fn: known declarative callables become launch ops; others are refused.
+import sys
+
+
+class Module:
+    pass
+
+
+class Partial:
+    def __init__(self, func, *args):
+        self.func, self.args, self.keywords = func, args, {}
+
+
+def fake(name, **attrs):
+    module = Module()
+    for key, value in attrs.items():
+        setattr(module, key, value)
+    sys.modules[name] = module
+    return module
+
+
+real_os = sys.modules["os"]
+fos = fake("os", setsid=lambda: 0, setpgrp=lambda: 0, umask=lambda m: 0, nice=lambda n: 0)
+fres = fake("resource", setrlimit=lambda r, l: 0, RLIMIT_NOFILE=8, RLIMIT_CORE=4, RLIM_INFINITY=-1)
+fsig = fake("signal", signal=lambda s, h: 0, SIG_DFL=0, SIG_IGN=1)
+try:
+    def launched(**kwargs):
+        host.calls.clear()
+        sp.run("x", capture_output=True, **kwargs)
+        return host.calls[0][1]["options"]
+
+    assert launched(preexec_fn=fos.setsid) == {"argv": ["x"], "start_new_session": True}
+    assert launched(preexec_fn=fos.setpgrp)["launch_ops"] == [{"op": "setpgid"}]
+    assert launched(preexec_fn=Partial(fos.umask, 0o27))["launch_ops"] == [
+        {"op": "umask", "value": 0o27}]
+    assert launched(preexec_fn=Partial(fos.nice, 5))["launch_ops"] == [{"op": "nice", "value": 5}]
+    assert launched(preexec_fn=Partial(fres.setrlimit, 8, (64, -1)))["launch_ops"] == [
+        {"op": "setrlimit", "resource": "nofile", "soft": 64, "hard": None}]
+    assert launched(preexec_fn=Partial(fsig.signal, 13, fsig.SIG_DFL))["launch_ops"] == [
+        {"op": "reset_signal", "signal": 13}]
+    assert launched(process_group=0, umask=0o22)["launch_ops"] == [
+        {"op": "setpgid"}, {"op": "umask", "value": 0o22}]
+    host.calls.clear()
+    for bad in (lambda: 0, Partial(fsig.signal, 13, fsig.SIG_IGN), Partial(fos.nice, -1),
+                Partial(fos.umask, 0o1000), Partial(fres.setrlimit, 99, (1, 1))):
+        raises((ValueError, TypeError), sp.run, "x", preexec_fn=bad)
+    raises(ValueError, sp.run, "x", process_group=7)
+    assert not host.calls
+finally:
+    sys.modules["os"] = real_os
+    for name in ("resource", "signal"):
+        del sys.modules[name]
+
+# pass_fds needs a descriptor channel; targets are sorted, unique and >= 3.
+raises(ValueError, sp.run, "x", pass_fds=(5,))
+for bad in ((2,), ("5",), tuple(range(3, 3 + 65))):
+    raises((ValueError, TypeError), sp.run, "x", pass_fds=bad)
+assert not host.calls
+sent = []
+sp._bind(host.call, None, sent.append)
+sp.run("x", pass_fds=[7, 5, 7], capture_output=True)
+assert sent == [[5, 7]]
+assert host.calls[0][1] == {"options": {"argv": ["x"], "pass_fds": [5, 7]}}
+sp._bind(host.call)
+host.calls.clear()
+
 env = os.environ.copy()
 env["VIS_TEST_SUBPROCESS_OVERRIDE"] = "value"
 cmd = [b"x", "a; b"]
@@ -143,6 +209,17 @@ async def test_async():
                                               stdout=sp.DEVNULL, stderr=sp.DEVNULL)
     assert host.calls[-1][1] == {"options": {"command": "x", "start_new_session": True}}
     assert await p.wait() == 0
+    p = await asyncio.create_subprocess_exec("x", umask=0o77, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    assert host.calls[-1][1] == {"options": {"argv": ["x"],
+                                            "launch_ops": [{"op": "umask", "value": 0o77}]}}
+    assert await p.wait() == 0
+    count = len(host.calls)
+    try:
+        await asyncio.create_subprocess_exec("x", preexec_fn=lambda: 0)
+    except ValueError:
+        assert len(host.calls) == count
+    else:
+        raise AssertionError("preexec_fn callable")
     host.pending = True
     p = await asyncio.create_subprocess_exec("x", "a; b", stdin=sp.PIPE,
                                              stdout=sp.PIPE, stderr=sp.PIPE)

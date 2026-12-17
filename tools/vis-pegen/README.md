@@ -1,20 +1,22 @@
-# Experimental grammar subset
+# Generated parser
 
 `python.gram` is byte-for-byte `Grammar/python.gram` from CPython v3.12.12
 (`4a5632fbf9bf59477c540e3f53fa7cdbeea3e3f5`). See the accompanying CPython
 LICENSE. The generated module carries the notice to keep the input unchanged.
 
+`generate.py` reads the grammar with the pegen metagrammar and writes
+`extmod/ast_parser.py`: one method per rule, memoized and left-recursive rules
+as in pegen, C actions translated to Python. It drops `invalid_` rules, which
+only shape CPython's error messages. Token access and the helpers from
+`action_helpers.c` live in `extmod/ast_expressions.py` (`Actions`).
+
 From the fork root:
 
 ```sh
-python3.12 tools/vis-pegen/generate.py /tmp/candidate.py
-python3.12 tools/vis-pegen/check.py ports/unix/build-vis-package/micropython
+python3.12 tools/vis-pegen/generate.py
+python3.12 tools/vis-pegen/check.py
+python3.12 tools/vis-ast.py --locations --roundtrip ports/unix/build-vis-package/micropython
+python3.12 tools/vis-ast.py --fuzz 20000 --seed 312 ports/unix/build-vis-package/micropython
 ```
 
-The generator lowers arithmetic precedence and associativity, unary arithmetic,
-comparison operators and pass/break/continue/assert/raise. It matches selected
-production shapes, not arbitrary PEG. The template handles boolean chains and
-calls the existing MicroPython AST helpers for atoms and other statements.
-`func_type` goes through `ast.parse`. The differential test measures this hybrid,
-not independent coverage of the full grammar. Use a staged build with the AST
-modules. Timing includes parsing and type comments, not imports or dumps.
+Rebuild the port after regenerating: the AST modules are frozen.

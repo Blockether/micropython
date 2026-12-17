@@ -1,50 +1,23 @@
-"""Expression grammar shared by ast.parse modes. Never execute the input."""
+"""Token access and grammar actions for the generated parser in ast_parser.
+
+Ports the helpers of CPython 3.12 Parser/action_helpers.c and string_parser.c.
+Never execute the input.
+"""
 
 import ast as a
 from ast_tokens import _string, tokenize
 
-
-_KEYWORDS = (
-    "False None True and as assert async await break class continue def del elif else except "
-    "finally for from global if import in is lambda nonlocal not or pass raise return try while "
-    "with yield"
-).split()
-_CONSTANTS = {"True": True, "False": False, "None": None, "...": Ellipsis}
-_END = ("", "\n", ";", ":", "=", ")", "]", "}")
-_UNARY = {"+": a.UAdd, "-": a.USub, "~": a.Invert}
-_COMPARE = {
-    "<": a.Lt, "<=": a.LtE, ">": a.Gt, ">=": a.GtE, "==": a.Eq, "!=": a.NotEq,
-    "in": a.In, "not": a.NotIn, "is": a.Is,
-}
-# Precedence 3 is 'not', 4 comparisons, 11 unary arithmetic.
-_BINARY = {
-    "|": (5, a.BitOr), "^": (6, a.BitXor), "&": (7, a.BitAnd),
-    "<<": (8, a.LShift), ">>": (8, a.RShift),
-    "+": (9, a.Add), "-": (9, a.Sub),
-    "*": (10, a.Mult), "@": (10, a.MatMult), "/": (10, a.Div),
-    "//": (10, a.FloorDiv), "%": (10, a.Mod), "**": (12, a.Pow),
-}
+_WS = ("\n", "<indent>", "<dedent>", "")
+_DUMMY = a.Name("", a.Load())
 
 
-def set_context(node, ctx):
-    if isinstance(node, (a.List, a.Tuple)):
-        for item in node.elts:
-            set_context(item, ctx)
-    elif isinstance(node, a.Starred) and isinstance(ctx, a.Store):
-        set_context(node.value, ctx)
-    elif not isinstance(node, (a.Name, a.Subscript, a.Attribute)):
-        raise SyntaxError("invalid assignment target")
-    node.ctx = ctx
-    return node
+def _copy(node, new):
+    new.lineno, new.col_offset = node.lineno, node.col_offset
+    new.end_lineno, new.end_col_offset = node.end_lineno, node.end_col_offset
+    return new
 
 
-def _identifier(text):
-    if not text or text in _KEYWORDS:
-        return False
-    return text[0].isalpha() or text[0] == "_" or ord(text[0]) >= 128
-
-
-class Parser:
+class Actions:
     @classmethod
     def from_source(cls, source):
         names = {}
@@ -54,27 +27,32 @@ class Parser:
         self.tokens = tokens
         self.names = names
         self.pos = 0
+        self.memo = {}
+        self.text = [token[0] for token in tokens]
+        self.text.append("")
+        self.leaves = {}
+        self.numbers = {}
 
-    def peek(self, offset=0):
-        index = self.pos + offset
-        return self.tokens[index][0] if index < len(self.tokens) else ""
+    def fail(self):
+        raise SyntaxError("invalid syntax")
 
-    def take(self, text):
-        if self.peek() != text:
-            return False
-        self.pos += 1
-        return True
+    def tok(self, text):
+        pos = self.pos
+        if self.text[pos] == text:
+            self.pos = pos + 1
+            return pos
+        return None
 
-    def expect(self, text):
-        if not self.take(text):
-            raise SyntaxError("expected " + text)
-
-    def name(self):
-        text = self.peek()
-        if not _identifier(text) or _quote(text) >= 0:
-            raise SyntaxError("expected name")
-        self.pos += 1
-        return self.names.get(text, text) if self.names else text
+    def at(self, node, start):
+        tokens = self.tokens
+        end = self.pos - 1
+        while end > 0 and tokens[end][0] in _WS:
+            end -= 1
+        first = tokens[start]
+        last = tokens[end]
+        node.lineno, node.col_offset = first[1], first[2]
+        node.end_lineno, node.end_col_offset = last[3], last[4]
+        return node
 
     def mark(self, node, start):
         first = self.tokens[start]
@@ -83,311 +61,240 @@ class Parser:
         node.end_lineno, node.end_col_offset = last[3], last[4]
         return node
 
-    def expression(self):
+    def NAME(self):
+        pos = self.pos
+        node = self.leaves.get(pos)
+        if node is None:
+            node = False
+            text = self.text[pos]
+            if text and text not in self.keywords and text[-1] not in "'\"":
+                c = text[0]
+                if c == "_" or "a" <= c <= "z" or "A" <= c <= "Z" or ord(c) >= 128:
+                    if self.names:
+                        text = self.names.get(text, text)
+                    self.pos = pos + 1
+                    node = self.mark(a.Name(text, a.Load()), pos)
+            self.leaves[pos] = node
+        if node is False:
+            return None
+        self.pos = pos + 1
+        return node
+
+    def NUMBER(self):
+        pos = self.pos
+        text = self.text[pos]
+        if not text or not ("0" <= text[0] <= "9" or (text[0] == "." and len(text) > 1 and "0" <= text[1] <= "9")):
+            return None
+        node = self.numbers.get(pos)
+        if node is None:
+            self.pos = pos + 1
+            node = self.numbers[pos] = self.mark(a.Constant(_number(text), None), pos)
+        self.pos = pos + 1
+        return node
+
+    def STRING(self):
+        text = self.text[self.pos]
+        q = _quote(text)
+        if q < 0 or "f" in text[:q].lower():
+            return None
+        self.pos += 1
+        return self.pos - 1
+
+    def FSTRING_START(self):
+        text = self.text[self.pos]
+        q = _quote(text)
+        if q < 0 or "f" not in text[:q].lower():
+            return None
+        self.pos += 1
+        return self.pos - 1
+
+    def r_strings(self):
         start = self.pos
-        if self.take("lambda"):
-            args = self.parameters(":")
-            return self.mark(a.Lambda(args, self.expression()), start)
-        body = self.binary(1)
-        if self.take("if"):
-            test = self.binary(1)
-            self.expect("else")
-            return self.mark(a.IfExp(test, body, self.expression()), start)
-        return body
+        if _quote(self.text[start]) < 0:
+            return None
+        key = -1 - start
+        m = self.memo.get(key)
+        if m is not None:
+            self.pos = m[1]
+            return m[0]
+        node = self.mark(self._strings(), start)
+        self.memo[key] = (node, self.pos)
+        return node
 
-    def named(self):
-        if self.peek(1) != ":=":
-            return self.expression()
-        start = self.pos
-        target = self.mark(a.Name(self.name(), a.Store()), start)
-        self.expect(":=")
-        return self.mark(a.NamedExpr(target, self.expression()), start)
-
-    def yield_expr(self):
-        start = self.pos
-        self.expect("yield")
-        if self.take("from"):
-            return self.mark(a.YieldFrom(self.expression()), start)
-        value = None if self.peek() in _END else self._sequence(False)
-        return self.mark(a.Yield(value), start)
-
-    def expressions(self):
-        return self.yield_expr() if self.peek() == "yield" else self._sequence(False)
-
-    def targets(self):
-        return set_context(self._sequence(True), a.Store())
-
-    def _sequence(self, target, starred=True):
-        start = self.pos
-        items = []
-        while True:
-            pos = self.pos
-            if starred and self.take("*"):
-                item = self.mark(a.Starred(self.binary(), a.Load()), pos)
-            else:
-                item = self.primary() if target else self.expression()
-            items.append(item)
-            if not self.take(","):
-                if len(items) == 1:
-                    return item
-                break
-            if self.peek() in _END or (target and self.peek() == "in"):
-                break
-        return self.mark(a.Tuple(items, a.Load()), start)
-
-    def binary(self, minimum=5):
-        start = self.pos
-        text = self.peek()
-        if minimum <= 3 and self.take("not"):
-            node = self.mark(a.UnaryOp(a.Not(), self.binary(3)), start)
-        elif text in _UNARY:
-            self.pos += 1
-            node = self.mark(a.UnaryOp(_UNARY[text](), self.binary(11)), start)
-        elif self.take("await"):
-            node = self.mark(a.Await(self.primary()), start)
-        else:
-            node = self.primary()
-        while True:
-            text = self.peek()
-            if minimum <= 4 and text in _COMPARE:
-                ops, values = [], []
-                while self.peek() in _COMPARE:
-                    text = self.peek()
-                    self.pos += 1
-                    if text == "not":
-                        self.expect("in")
-                    op = a.IsNot if text == "is" and self.take("not") else _COMPARE[text]
-                    ops.append(op())
-                    values.append(self.binary())
-                node = self.mark(a.Compare(node, ops, values), start)
-            elif (minimum <= 2 and text == "and") or (minimum == 1 and text == "or"):
-                values = [node]
-                while self.take(text):
-                    values.append(self.binary(3 if text == "and" else 2))
-                node = self.mark(a.BoolOp(a.And() if text == "and" else a.Or(), values), start)
-            else:
-                entry = _BINARY.get(text)
-                if not entry or entry[0] < minimum:
-                    return node
-                self.pos += 1
-                right = self.binary(11 if text == "**" else entry[0] + 1)
-                node = self.mark(a.BinOp(node, entry[1](), right), start)
-
-    def primary(self):
-        start = self.pos
-        node = self.atom()
-        while True:
-            if self.take("."):
-                node = self.mark(a.Attribute(node, self.name(), a.Load()), start)
-            elif self.take("["):
-                node = self.mark(a.Subscript(node, self._slices(), a.Load()), start)
-            elif self.take("("):
-                args, keywords = self.call_args(generator=True)
-                node = self.mark(a.Call(node, args, keywords), start)
-            else:
-                return node
-
-    def _slices(self):
-        start = self.pos
-        items = []
-        comma = False
-        while True:
-            pos = self.pos
-            if self.take("*"):
-                value = self.mark(a.Starred(self.expression(), a.Load()), pos)
-            else:
-                walrus = self.peek(1) == ":="
-                value = None if self.peek() == ":" else self.named()
-                if not walrus and self.take(":"):
-                    upper = None if self.peek() in (":", ",", "]") else self.expression()
-                    step = None
-                    if self.take(":") and self.peek() not in (",", "]"):
-                        step = self.expression()
-                    value = self.mark(a.Slice(value, upper, step), pos)
-            items.append(value)
-            if not self.take(","):
-                break
-            comma = True
-            if self.peek() == "]":
-                break
-        if comma or isinstance(value, a.Starred):
-            value = self.mark(a.Tuple(items, a.Load()), start)
-        self.expect("]")
+    def memo_put(self, key, value):
+        self.memo[key] = (value, self.pos)
         return value
 
-    def atom(self):
-        start = self.pos
-        text = self.peek()
-        if text in _CONSTANTS:
-            self.pos += 1
-            node = a.Constant(_CONSTANTS[text], None)
-        elif text in ("(", "[", "{"):
-            self.pos += 1
-            return self._display(text, start)
-        elif text and (text[0].isdigit() or (text[0] == "." and len(text) > 1)):
-            self.pos += 1
-            node = a.Constant(_number(text), None)
-        elif _quote(text) >= 0:
-            node = self._strings()
-        else:
-            node = a.Name(self.name(), a.Load())
-        return self.mark(node, start)
+    # action_helpers.c
+    def raise_error(self, message):
+        raise SyntaxError(message)
 
-    def _display(self, opening, start):
-        close = {"(": ")", "[": "]", "{": "}"}[opening]
-        if opening == "(" and self.peek() == "yield":
-            node = self.yield_expr()
-            self.expect(close)
+    def singleton_seq(self, x):
+        return [x]
+
+    def seq_insert_in_front(self, x, seq):
+        return [x] + seq if seq else [x]
+
+    def seq_append_to_end(self, seq, x):
+        return seq + [x] if seq else [x]
+
+    def seq_flatten(self, seqs):
+        out = []
+        for seq in seqs or ():
+            if seq is None:
+                continue
+            out.extend(seq)
+        return out
+
+    def join_sequences(self, x, y):
+        return (x or []) + (y or [])
+
+    def join_names_with_dot(self, first, second):
+        node = a.Name(first.id + "." + second.id, a.Load())
+        node.lineno, node.col_offset = first.lineno, first.col_offset
+        node.end_lineno, node.end_col_offset = second.end_lineno, second.end_col_offset
+        return node
+
+    def seq_count_dots(self, seq):
+        return sum(len(self.text[i]) for i in seq or ())
+
+    def alias_for_star(self, start):
+        return self.at(a.alias("*", None), start)
+
+    def map_names_to_ids(self, seq):
+        return [n.id for n in seq or ()]
+
+    def dummy_name(self):
+        return _DUMMY
+
+    def cmpop_expr_pair(self, op, expr):
+        return (op, expr)
+
+    def get_cmpops(self, seq):
+        return [x[0] for x in seq or ()]
+
+    def get_exprs(self, seq):
+        return [x[1] for x in seq or ()]
+
+    def set_expr_context(self, node, ctx):
+        # Copy, never mutate: memoized nodes can be shared by other alternatives.
+        if isinstance(node, a.Name):
+            new = a.Name(node.id, ctx)
+        elif isinstance(node, a.Tuple):
+            new = a.Tuple([self.set_expr_context(x, ctx) for x in node.elts], ctx)
+        elif isinstance(node, a.List):
+            new = a.List([self.set_expr_context(x, ctx) for x in node.elts], ctx)
+        elif isinstance(node, a.Subscript):
+            new = a.Subscript(node.value, node.slice, ctx)
+        elif isinstance(node, a.Attribute):
+            new = a.Attribute(node.value, node.attr, ctx)
+        elif isinstance(node, a.Starred):
+            new = a.Starred(self.set_expr_context(node.value, ctx), ctx)
+        else:
             return node
-        keys, items = [], []
-        mapping = opening == "{" and self.peek() in ("}", "**")
-        while self.peek() != close:
-            pos = self.pos
-            if mapping and self.take("**"):
-                keys.append(None)
-                value = self.binary()
-            elif not mapping and self.take("*"):
-                value = self.mark(a.Starred(self.binary(), a.Load()), pos)
-            else:
-                walrus = self.peek(1) == ":="
-                value = self.named()
-                if opening == "{" and not items and self.peek() == ":":
-                    mapping = True
-                if mapping:
-                    if walrus:
-                        raise SyntaxError("invalid dictionary key")
-                    self.expect(":")
-                    keys.append(value)
-                    value = self.expression()
-                if not items and self.peek() in ("for", "async"):
-                    generators = self._generators()
-                    self.expect(close)
-                    if mapping:
-                        node = a.DictComp(keys[0], value, generators)
-                    else:
-                        cls = {"(": a.GeneratorExp, "[": a.ListComp, "{": a.SetComp}[opening]
-                        node = cls(value, generators)
-                    return self.mark(node, start)
-            items.append(value)
-            if not self.take(","):
-                self.expect(close)
-                if opening == "(" and len(items) == 1:
-                    if isinstance(value, a.Starred):
-                        raise SyntaxError("expected comma")
-                    return value
-                break
+        return _copy(node, new)
+
+    def key_value_pair(self, key, value):
+        return (key, value)
+
+    def get_keys(self, seq):
+        return [x[0] for x in seq or ()]
+
+    def get_values(self, seq):
+        return [x[1] for x in seq or ()]
+
+    key_pattern_pair = key_value_pair
+    get_pattern_keys = get_keys
+    get_patterns = get_values
+
+    def name_default_pair(self, arg, value, comment):
+        return (arg, value)
+
+    def add_type_comment_to_arg(self, arg, comment):
+        return arg
+
+    def slash_with_default(self, plain, pairs):
+        return (plain, pairs)
+
+    def star_etc(self, vararg, kwonly, kwarg):
+        return (vararg, kwonly, kwarg)
+
+    def empty_arguments(self):
+        return a.arguments([], [], None, [], [], None, [])
+
+    def make_arguments(self, slash_plain, slash_default, plain, defaults, star):
+        if slash_plain:
+            posonly = slash_plain
+        elif slash_default:
+            posonly = (slash_default[0] or []) + [x[0] for x in slash_default[1]]
         else:
-            self.expect(close)
-        if opening == "{":
-            node = a.Dict(keys, items) if mapping else a.Set(items)
-        else:
-            node = (a.List if opening == "[" else a.Tuple)(items, a.Load())
-        return self.mark(node, start)
-
-    def _generators(self):
-        generators = []
-        while self.peek() in ("for", "async"):
-            is_async = int(self.take("async"))
-            self.expect("for")
-            target = self.targets()
-            self.expect("in")
-            iterable = self.binary(1)
-            tests = []
-            while self.take("if"):
-                tests.append(self.binary(1))
-            generators.append(a.comprehension(target, iterable, tests, is_async))
-        return generators
-
-    def call_args(self, close=")", generator=False):
-        args, keywords = [], []
-        unpack = False
-        while self.peek() != close:
-            pos = self.pos
-            if self.take("**"):
-                unpack = True
-                keywords.append(self.mark(a.keyword(None, self.expression()), pos))
-            elif self.take("*"):
-                if unpack:
-                    raise SyntaxError("iterable unpacking after keyword unpacking")
-                args.append(self.mark(a.Starred(self.expression(), a.Load()), pos))
-            elif self.peek(1) == "=":
-                name = self.name()
-                self.expect("=")
-                keywords.append(self.mark(a.keyword(name, self.expression()), pos))
-            else:
-                if keywords:
-                    raise SyntaxError("positional argument after keyword argument")
-                item = self.named()
-                if self.peek() in ("for", "async"):
-                    if args or not generator:
-                        raise SyntaxError("generator expression must be parenthesized")
-                    generators = self._generators()
-                    self.expect(close)
-                    return [self.mark(a.GeneratorExp(item, generators), pos - 1)], []
-                args.append(item)
-            if not self.take(","):
-                break
-        self.expect(close)
-        return args, keywords
-
-    def _parameter(self, annotated, vararg=False):
-        start = self.pos
-        name = self.name()
-        annotation = None
-        if annotated and self.take(":"):
-            pos = self.pos
-            if vararg and self.take("*"):
-                annotation = self.mark(a.Starred(self.binary(), a.Load()), pos)
-            else:
-                annotation = self.expression()
-        return self.mark(a.arg(name, annotation, None), start)
-
-    def parameters(self, close=")"):
-        positional, args, defaults, kwonly, kw_defaults = [], [], [], [], []
+            posonly = []
+        args = (plain or []) + [x[0] for x in defaults or ()]
+        values = [x[1] for x in defaults or ()]
+        if slash_default:
+            values = [x[1] for x in slash_default[1]] + values
         vararg = kwarg = None
-        keyword_only = False
-        annotated = close != ":"
-        while self.peek() != close:
-            if kwarg is not None:
-                raise SyntaxError("arguments after **kwargs")
-            if self.take("/"):
-                if positional or keyword_only or not args:
-                    raise SyntaxError("invalid positional separator")
-                positional, args = args, []
-            elif self.take("**"):
-                kwarg = self._parameter(annotated)
-            elif self.take("*"):
-                if keyword_only:
-                    raise SyntaxError("duplicate *")
-                keyword_only = True
-                if self.peek() != ",":
-                    vararg = self._parameter(annotated, vararg=True)
-            else:
-                arg = self._parameter(annotated)
-                default = self.expression() if self.take("=") else None
-                if keyword_only:
-                    kwonly.append(arg)
-                    kw_defaults.append(default)
-                else:
-                    args.append(arg)
-                    if default is not None:
-                        defaults.append(default)
-                    elif defaults:
-                        raise SyntaxError("non-default argument follows default argument")
-            if not self.take(","):
-                break
-        if keyword_only and not vararg and not kwonly:
-            raise SyntaxError("named arguments must follow bare *")
-        self.expect(close)
-        return a.arguments(positional, args, vararg, kwonly, kw_defaults, kwarg, defaults)
+        kwonly, kw_defaults = [], []
+        if star:
+            vararg, pairs, kwarg = star
+            kwonly = [x[0] for x in pairs or ()]
+            kw_defaults = [x[1] for x in pairs or ()]
+        return a.arguments(posonly, args, vararg, kwonly, kw_defaults, kwarg, values)
 
+    def keyword_or_starred(self, element, is_keyword):
+        return (element, is_keyword)
+
+    def seq_extract_starred_exprs(self, seq):
+        return [x[0] for x in seq or () if not x[1]]
+
+    def seq_delete_starred_exprs(self, seq):
+        return [x[0] for x in seq or () if x[1]]
+
+    def collect_call_seqs(self, args, kwargs, start):
+        if kwargs is None:
+            return self.at(a.Call(_DUMMY, args, []), start)
+        starred = self.seq_extract_starred_exprs(kwargs)
+        return self.at(a.Call(_DUMMY, args + starred, self.seq_delete_starred_exprs(kwargs)), start)
+
+    def augoperator(self, op):
+        return op
+
+    def check_barry_as_flufl(self, token):
+        return False
+
+    def checked_future_import(self, module, names, level, start):
+        return self.at(a.ImportFrom(module, names, level), start)
+
+    def class_def_decorators(self, decorators, node):
+        node.decorator_list = decorators
+        return node
+
+    function_def_decorators = class_def_decorators
+
+    def interactive_exit(self):
+        return None
+
+    def make_module(self, body):
+        return a.Module(body or [], [])
+
+    def ensure_real(self, node):
+        if isinstance(node.value, complex):
+            raise SyntaxError("real number required in complex literal")
+        return node
+
+    def ensure_imaginary(self, node):
+        if not isinstance(node.value, complex):
+            raise SyntaxError("imaginary number required in complex literal")
+        return node
+
+    # string_parser.c: adjacent literals form one node.
     def _strings(self):
         parts = []
         formatted = False
         kind = None
         binary = None
         while True:
-            text = self.peek()
+            text = self.text[self.pos]
             q = _quote(text)
             if q < 0:
                 break
@@ -408,7 +315,7 @@ class Parser:
                 part_kind = "u" if text[:q] == "u" else None
                 if not parts and not formatted:
                     kind = part_kind
-                    if _quote(self.peek()) < 0:
+                    if _quote(self.text[self.pos]) < 0:
                         return a.Constant(value, kind)
                 parts.append(self.mark(a.Constant(value, part_kind), self.pos - 1))
                 continue
@@ -635,6 +542,8 @@ class _FString:
         start = self.pos + 1
         end = self.separator(start)
         # The parentheses allow line breaks and indentation inside a field.
+        from ast_parser import Parser
+
         parser = Parser.from_source(b"(" + data[start:end] + b")")
         row, col = begin
         parser.tokens = [
@@ -647,9 +556,12 @@ class _FString:
             )
             for t, line, x, last, y in parser.tokens
         ]
-        parser.expect("(")
-        value = parser.expressions()
-        parser.expect(")")
+        parser.pos = 1
+        value = None
+        if parser.text[0] == "(":
+            value = parser.r_yield_expr() or parser.r_star_expressions()
+        if value is None or parser.tok(")") is None:
+            parser.fail()
         debug = data[end] == 61
         if debug:
             end = self.skip_space(end + 1)
@@ -677,11 +589,3 @@ class _FString:
         elif debug and conversion == -1:
             conversion = ord("r")
         result.append(self.mark(a.FormattedValue(value, conversion, spec), begin, self.pos))
-
-
-def parse(source):
-    parser = Parser.from_source(source)
-    body = parser._sequence(False, False)
-    parser.take("\n")
-    parser.expect("")
-    return a.Expression(body)

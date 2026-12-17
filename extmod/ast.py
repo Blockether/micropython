@@ -306,16 +306,11 @@ def parse(source, filename="<unknown>", mode="exec", *, type_comments=False, fea
 
         if ast_versions.legacy(feature_version):
             return ast_versions.parse_legacy(source, mode, feature_version, type_comments)
-    if mode == "eval":
-        import ast_expressions
-
-        tree = ast_expressions.parse(source)
-    elif mode in ("exec", "single", "func_type"):
-        import ast_statements
-
-        tree = ast_statements.parse(source, mode)
-    else:
+    if mode not in ("eval", "exec", "single", "func_type"):
         raise ValueError("invalid parse mode")
+    import ast_parser
+
+    tree = ast_parser.parse(source, mode)
     if feature_version is not None:
         import ast_versions
 

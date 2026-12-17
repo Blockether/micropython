@@ -80,7 +80,8 @@ def _arguments(node):
 
 
 def _formatted(node):
-    value = _text(node.value, 2)
+    # CPython wraps conditionals and lambdas: TEST + 1.
+    value = _text(node.value, 3)
     if value.startswith("{"):
         value = " " + value
     if node.conversion != -1:
@@ -126,7 +127,7 @@ def _text(n, minimum=0):
         return ("u" if getattr(n, "kind", None) == "u" else "") + text
     if k == "Attribute":
         base = _text(n.value, 16)
-        if _kind(n.value) == "Constant" and type(n.value.value) is int and n.value.value >= 0:
+        if _kind(n.value) == "Constant" and type(n.value.value) in (int, bool):
             base += " "
         return base + "." + n.attr
     if k == "Slice":
@@ -161,7 +162,9 @@ def _text(n, minimum=0):
     if k in ("JoinedStr", "FormattedValue"):
         body = _fbody(n) if k == "JoinedStr" else _formatted(n)
         # Python 3.12 allows the same quote inside a replacement field.
-        return 'f"' + body + '"'
+        # CPython prefers single quotes when the body has no quote.
+        quote = "'" if "'" not in body and '"' not in body else '"'
+        return "f" + quote + body + quote
     if k == "comprehension":
         prefix = " async" if n.is_async else ""
         tests = "".join(" if " + _text(test, 3) for test in n.ifs)
@@ -173,9 +176,9 @@ def _text(n, minimum=0):
     if k == "NamedExpr":
         return "(" + _text(n.target) + " := " + _text(n.value) + ")"
     if k == "YieldFrom":
-        return "(yield from " + _text(n.value) + ")"
+        return "(yield from " + _text(n.value, 16) + ")"
     if k == "Yield":
-        return "(yield " + _text(n.value) + ")" if n.value else "(yield)"
+        return "(yield " + _text(n.value, 16) + ")" if n.value else "(yield)"
     if k == "alias":
         return n.name + (" as " + n.asname if n.asname else "")
     if k == "withitem":
@@ -189,7 +192,7 @@ def _text(n, minimum=0):
     if k == "BinOp":
         op, prec = _BINARY[_kind(n.op)]
         left = _text(n.left, prec + 1 if op == "**" else prec)
-        right = _text(n.right, 13 if op == "**" else prec + 1)
+        right = _text(n.right, prec if op == "**" else prec + 1)
         text = left + " " + op + " " + right
     elif k == "UnaryOp":
         op = _UNARY[_kind(n.op)]
@@ -209,7 +212,7 @@ def _text(n, minimum=0):
         text = "await " + _text(n.value, 16)
     elif k == "IfExp":
         prec = 2
-        text = _text(n.body, 3) + " if " + _text(n.test, 3) + " else " + _text(n.orelse, 2)
+        text = _text(n.body, 3) + " if " + _text(n.test, 3) + " else " + _text(n.orelse, 1)
     elif k == "Lambda":
         prec = 1
         args = _arguments(n.args)
@@ -257,7 +260,11 @@ def _type_params(n):
 def _simple(n):
     k = _kind(n)
     if k == "Expr":
-        return _text(n.value)
+        text = _text(n.value)
+        # CPython writes a yield statement without parentheses.
+        if _kind(n.value) in ("Yield", "YieldFrom"):
+            text = text[1:-1]
+        return text
     if k == "Assign":
         return " = ".join(_text(t) for t in n.targets) + " = " + _text(n.value)
     if k == "AugAssign":

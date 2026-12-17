@@ -83,7 +83,7 @@ CASES = (
 
 def run(exe, *args):
     try:
-        return subprocess.check_output([exe, *args], encoding="utf-8", timeout=20)
+        return subprocess.check_output([exe, "-X", "heapsize=32m", *args], encoding="utf-8", timeout=20)
     except subprocess.CalledProcessError as error:
         print(error.stdout, file=sys.stderr)
         raise

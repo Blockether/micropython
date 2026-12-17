@@ -67,12 +67,16 @@ def _with_comment(node, tokens, start):
     # (a, b) is a tuple expression and (a as b) is invalid.
     start += 2 if isinstance(node, a.AsyncWith) else 1
     if tokens[start][0] == "(":
-        from ast_statements import _Statements
+        from ast_parser import Parser
 
-        parser = _Statements(tokens)
+        parser = Parser(tokens)
         parser.pos = start
-        node.items = parser.item_list(False)
-        parser.expect(":")
+        items = [parser.r_with_item()]
+        while parser.tok(",") is not None:
+            items.append(parser.r_with_item())
+        if None in items or parser.tok(":") is None:
+            parser.fail()
+        node.items = items
 
 
 def _ignore(value):

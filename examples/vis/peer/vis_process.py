@@ -15,9 +15,15 @@ _call = _call_async = None
 _OFF = "vis sandbox: shell commands are off in this session"
 
 
-def _bind(process, process_async=None):
-    global _call, _call_async
-    _call, _call_async = process, process_async
+_send_fds = None
+_RLIMITS = ("as", "core", "cpu", "data", "fsize", "memlock", "nofile", "nproc", "stack")
+_MAX_FDS = 64
+_MAX_OPS = 16
+
+
+def _bind(process, process_async=None, send_fds=None):
+    global _call, _call_async, _send_fds
+    _call, _call_async, _send_fds = process, process_async, send_fds
 
 
 async def _async(tool, **args):
@@ -390,11 +396,101 @@ class _Process:
 def _launch_defaults(*, pass_fds=(), restore_signals=True,
                      creationflags=0, startupinfo=None, group=None, extra_groups=None,
                      user=None, umask=-1, pipesize=-1, process_group=None):
-    if (pass_fds or not restore_signals or creationflags
+    if (not restore_signals or creationflags
             or startupinfo is not None or group is not None or extra_groups is not None
-            or user is not None or umask != -1 or pipesize != -1
-            or process_group not in (None, -1)):
+            or user is not None or pipesize != -1 or process_group not in (None, -1, 0)):
         raise ValueError("Unsupported subprocess launch options")
+    ops = []
+    if process_group == 0:
+        ops.append({"op": "setpgid"})
+    if umask != -1:
+        ops.append(_umask_op(umask))
+    return ops, _pass_fds(pass_fds)
+
+
+def _int(value, low, high, what):
+    if type(value) is not int or isinstance(value, bool):
+        raise TypeError(what + " must be an integer")
+    if not low <= value <= high:
+        raise ValueError(what + " out of range")
+    return value
+
+
+def _umask_op(mask):
+    return {"op": "umask", "value": _int(mask, 0, 0o777, "umask")}
+
+
+def _pass_fds(fds):
+    targets = sorted(set(_int(fd, 3, 0x7fffffff, "pass_fds entry") for fd in fds))
+    if len(targets) > _MAX_FDS:
+        raise ValueError("pass_fds allows at most %d descriptors" % _MAX_FDS)
+    return targets
+
+
+def _is(module, name, value):
+    found = sys.modules.get(module)
+    return found is not None and hasattr(found, name) and getattr(found, name) is value
+
+
+def _limit(value):
+    if value is None or value == -1 or _is("resource", "RLIM_INFINITY", value):
+        return None
+    return _int(value, 0, (1 << 63) - 1, "rlimit")
+
+
+def _rlimit_op(resource, limits):
+    names = sys.modules.get("resource")
+    name = None
+    for candidate in _RLIMITS:
+        key = "RLIMIT_" + candidate.upper()
+        if names is not None and hasattr(names, key) and getattr(names, key) == resource:
+            name = candidate
+    if name is None:
+        raise ValueError("Unsupported rlimit resource")
+    soft, hard = limits
+    return {"op": "setrlimit", "resource": name, "soft": _limit(soft), "hard": _limit(hard)}
+
+
+def _preexec(fn):
+    """Translate a known declarative preexec_fn into (start_new_session, launch ops)."""
+    if fn is None:
+        return False, []
+    if _is("os", "setsid", fn):
+        return True, []
+    if _is("os", "setpgrp", fn):
+        return False, [{"op": "setpgid"}]
+    func = getattr(fn, "func", None)
+    args = tuple(getattr(fn, "args", None) or ())
+    if func is not None and not getattr(fn, "keywords", None):
+        if _is("os", "umask", func) and len(args) == 1:
+            return False, [_umask_op(args[0])]
+        if _is("os", "nice", func) and len(args) == 1:
+            return False, [{"op": "nice", "value": _int(args[0], 1, 19, "nice increment")}]
+        if _is("resource", "setrlimit", func) and len(args) == 2:
+            return False, [_rlimit_op(args[0], args[1])]
+        if (_is("signal", "signal", func) and len(args) == 2
+                and _is("signal", "SIG_DFL", args[1])):
+            return False, [{"op": "reset_signal", "signal": _int(int(args[0]), 1, 64, "signal")}]
+    raise ValueError("Unsupported preexec_fn: use os.setsid, os.setpgrp or functools.partial "
+                     "of os.umask, os.nice, resource.setrlimit or signal.signal(sig, SIG_DFL)")
+
+
+def _launch(options, launch, preexec_fn):
+    """Add declarative launch ops and pass_fds to shell options; return descriptors to send."""
+    ops, fds = _launch_defaults(**launch)
+    new_session, more = _preexec(preexec_fn)
+    ops += more
+    if len(ops) > _MAX_OPS:
+        raise ValueError("Too many launch operations")
+    if new_session:
+        options["start_new_session"] = True
+    if ops:
+        options["launch_ops"] = ops
+    if fds:
+        if _send_fds is None:
+            raise ValueError("pass_fds is not supported: this runtime cannot send descriptors")
+        options["pass_fds"] = fds
+    return fds
 
 
 def _signal_task(process, sig):
@@ -410,10 +506,11 @@ class Popen(_Process):
                  preexec_fn=None, close_fds=True, shell=False, cwd=None, env=None,
                  universal_newlines=None, *, text=None, encoding=None, errors=None,
                  start_new_session=False, **launch):
-        _launch_defaults(**launch)
+        extra = {}
+        fds = _launch(extra, launch, preexec_fn)
         if _call is None:
             raise RuntimeError(_OFF)
-        if executable is not None or preexec_fn is not None or not close_fds:
+        if executable is not None or not close_fds:
             raise ValueError("Unsupported subprocess launch options")
         if bufsize is not None and not isinstance(bufsize, int):
             raise TypeError("bufsize must be an integer")
@@ -426,6 +523,9 @@ class Popen(_Process):
         self.errors = errors or "strict"
         self._setup(args, stdin, stdout, stderr, _Input, _Output)
         options = _options(args, shell, cwd, env, stdin, start_new_session)
+        options.update(extra)
+        if fds:
+            _send_fds(fds)
         self._started(_host("session.shell", options=options))
         self._settle(self._snapshot)
 
@@ -826,13 +926,17 @@ class Process(_Process):
 
 
 async def _create_async(args, stdin, stdout, stderr, limit, *, shell, cwd=None, env=None,
-                        start_new_session=False, **launch):
-    _launch_defaults(**launch)
+                        start_new_session=False, preexec_fn=None, **launch):
+    extra = {}
+    fds = _launch(extra, launch, preexec_fn)
     if _call_async is None:
         raise RuntimeError(_OFF)
     if limit <= 0:
         raise ValueError("Limit cannot be <= 0")
     options = _options(args, shell, cwd, env, stdin, start_new_session)
+    options.update(extra)
+    if fds:
+        _send_fds(fds)
     process = Process(args, stdin, stdout, stderr)
     process._start(await _async("session.shell", options=options))
     return process

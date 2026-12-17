@@ -3,6 +3,7 @@
 import hashlib
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
@@ -189,7 +190,8 @@ def prune_item(it):
     if kind == 'gather':
         a, b = prune_item(it[1]), prune_item(it[2])
         return None if a is None or b is None else ('gather', a, b)
-    if kind == 'ref' and it[1].startswith('invalid_'):
+    # The tokenizer never produces TYPE_COMMENT.
+    if kind == 'ref' and (it[1].startswith('invalid_') or it[1] == 'TYPE_COMMENT'):
         return None
     return it
 
@@ -505,8 +507,6 @@ class Emitter:
         if k in ('tok', 'soft'):
             return 'self.tok(%r)' % it[1]
         if k == 'ref':
-            if it[1] == 'TYPE_COMMENT':
-                return 'None'
             if it[1] in _TOKENS:
                 return 'self.tok(%r)' % _TOKENS[it[1]]
             if it[1].isupper():
@@ -541,28 +541,36 @@ class Emitter:
             w('            self.pos = m[1]')
             w('            return m[0]')
         fail = ['return None'] if key is None else ['self.memo[_k] = (None, _m)', 'return None']
-        w('        t = self.text')
+        body = []
         for items, action in alts:
-            cut = any(it[0] == 'cut' for _, it in items)
-            if cut:
-                w('        _cut = 0')
-            w('        while True:')
-            values = []
-            for n, (label, it) in enumerate(items):
-                var = 'v_' + label if label else '_%d' % n
-                self.item(var, it, w, values)
-            if action:
-                value = CTrans(action).run()
-            else:
-                value = values[0] if len(values) == 1 else 'True'
-            w('            return ' + (value if key is None else 'self.memo_put(_k, %s)' % value))
-            w('        self.pos = _m')
-            if cut:
-                w('        if _cut:')
-                for line in fail:
-                    w('            ' + line)
+            self.alternative(items, action, key, fail, body.append)
+        if any('t[self.pos]' in line for line in body):
+            w('        t = self.text')
+        for line in body:
+            w(line)
         for line in fail:
             w('        ' + line)
+
+    def alternative(self, items, action, key, fail, w):
+        cut = any(it[0] == 'cut' for _, it in items)
+        if cut:
+            w('        _cut = 0')
+        w('        while True:')
+        value = CTrans(action).run() if action else None
+        values = []
+        for n, (label, it) in enumerate(items):
+            var = '_%d' % n
+            if label and (value is None or re.search(r'\bv_%s\b' % label, value)):
+                var = 'v_' + label
+            self.item(var, it, w, values)
+        if value is None:
+            value = values[0] if len(values) == 1 else 'True'
+        w('            return ' + (value if key is None else 'self.memo_put(_k, %s)' % value))
+        w('        self.pos = _m')
+        if cut:
+            w('        if _cut:')
+            for line in fail:
+                w('            ' + line)
 
     def item(self, var, it, w, values):
         k = it[0]
@@ -588,11 +596,11 @@ class Emitter:
             w('                break')
             return
         values.append(var)
+        if k == 'empty':
+            w('            %s = None' % var)
+            return
         if k == 'opt':
             w('            %s = %s' % (var, self.expr(it[1])))
-            return
-        if it == ('ref', 'TYPE_COMMENT'):
-            w('            break')
             return
         text = self.token(it)
         if text is not None:
@@ -735,6 +743,17 @@ def parse(source, mode='exec'):
 """
 
 
+def ruff(text):
+    """Format like CI, with the ruff version that .github/workflows/ruff.yml pins."""
+    root = HERE.parents[1]
+    pin = re.search(r'ruff==(\S+)', (root / '.github/workflows/ruff.yml').read_text()).group(1)
+    version = subprocess.check_output(['ruff', '--version'], text=True).split()[1]
+    if version != pin:
+        raise SystemExit('ruff %s is required, found %s' % (pin, version))
+    command = ['ruff', 'format', '--stdin-filename', 'extmod/ast_parser.py', '-']
+    return subprocess.check_output(command, cwd=root, input=text, encoding='utf-8')
+
+
 if __name__ == '__main__':
     target = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parents[1] / 'extmod/ast_parser.py'
-    target.write_text(generate())
+    target.write_text(ruff(generate()), encoding='utf-8')

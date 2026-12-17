@@ -899,6 +899,11 @@ function ci_unix_coverage_run_mpy_merge_tests {
             echo "SKIPPING $inpy"
             continue
         fi
+        if grep -q "^# requires:.*vis-profile" $inpy; then
+            # mpy-cross and the coverage variant are built without the Vis profile.
+            echo "SKIPPING $inpy (requires: vis-profile)"
+            continue
+        fi
         test=$(basename $inpy .py)
         echo $test
         outmpy=$outdir/$test.mpy

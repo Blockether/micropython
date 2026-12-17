@@ -400,7 +400,7 @@ class Parser:
             body = text[q + width:-width]
             if "f" in prefix:
                 formatted = True
-                formatter = _FString(body, "r" in prefix, self.tokens[self.pos], q + width)
+                formatter = _FString(body, "r" in prefix, self.tokens[self.pos], q + width, width == 3)
                 parts.extend(formatter.parts(0))
             else:
                 value = _decode(body, "r" in prefix, binary)
@@ -520,7 +520,8 @@ def _joined(parts):
 
 
 class _FString:
-    def __init__(self, body, raw, token, prefix):
+    def __init__(self, body, raw, token, prefix, triple=False):
+        self.triple = triple
         data = body.encode()
         self.size = len(data)
         self.data = data + b"\x00\x00\x00"
@@ -554,7 +555,10 @@ class _FString:
             if c not in b"{}":
                 self.pos += 1
                 continue
-            literal = _decode(data[start:self.pos].decode(), self.raw, False)
+            stop = self.pos
+            if depth and not self.triple and c == 125 and data[stop - 1] == 10:
+                stop -= 1
+            literal = _decode(data[start:stop].decode(), self.raw, False)
             if not depth and data[self.pos + 1] == c:
                 self.pos += 2
                 node = a.Constant(literal + chr(c), None)
@@ -562,7 +566,7 @@ class _FString:
             else:
                 if literal:
                     node = a.Constant(literal, None)
-                    result.append(self.mark(node, self.location(start), self.pos))
+                    result.append(self.mark(node, self.location(start), stop))
                 if c == 125:
                     if depth:
                         return _joined(result)
@@ -579,6 +583,7 @@ class _FString:
         return _joined(result)
 
     def separator(self, i):
+        self.debug_bang = None
         # Skip nested dictionaries, slices, strings, comparisons and comments.
         data = self.data
         depth = 0
@@ -593,6 +598,9 @@ class _FString:
                 if i < 0:
                     break
                 continue
+            # CPython 3.12 remembers the last field-level bang for debug text.
+            if not depth and data[i:i + 2] == b"!=":
+                self.debug_bang = i
             if data[i : i + 2] in (b"!=", b"==", b"<=", b">="):
                 i += 2
                 continue
@@ -601,6 +609,8 @@ class _FString:
             if c in b"([{":
                 depth += 1
             elif c in b")]}":
+                if not depth:
+                    raise SyntaxError("unmatched closing bracket in f-string")
                 depth -= 1
             i += 1
         raise SyntaxError("missing '}' in f-string")
@@ -643,7 +653,8 @@ class _FString:
         debug = data[end] == 61
         if debug:
             end = self.skip_space(end + 1)
-            literal = data[start:end].decode()
+            text_end = self.debug_bang if self.debug_bang and data[end] == 58 else end
+            literal = data[start:text_end].decode()
             if "#" in literal:
                 literal = "\n".join(line.split("#", 1)[0] for line in literal.split("\n"))
             result.append(self.mark(a.Constant(literal, None), self.location(start), end))
@@ -658,7 +669,8 @@ class _FString:
         if data[end] == 58:
             colon = self.location(end)
             parts = self.parts(depth + 1)
-            spec = self.mark(a.JoinedStr(parts), colon, self.pos)
+            stop = self.pos - int(not self.triple and data[self.pos - 1] == 10)
+            spec = self.mark(a.JoinedStr(parts), colon, stop)
             self.pos += 1
         elif data[end] != 125:
             raise SyntaxError("expected '}' in f-string")

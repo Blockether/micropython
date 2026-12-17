@@ -117,8 +117,11 @@ def boundaries():
         "{val!r:>3}",
         "{a} {b}",
         "{x!z}",
+        "{x)(y}",
+        "{x:{w)(z}}",
         "{}",
         "{x:}",
+        "{x:\n}",
         "{val:{n}}",
     ):
         for q in ['"', "'", '"""']:
@@ -194,6 +197,50 @@ def boundaries():
         "def f(a, # type: int\n b # type: str\n): pass",
     ]:
         yield "exec", s + "\n"
+
+    # Exercise the same target under distinct binding and deletion rules.
+    for target, stmt in product(
+        ("(x)", "x, *y", "[x, [y, z]]", "obj[1:2]", "π.attr", "x + y", "f()",
+         "None", "(x := 1)", "*x", "()"),
+        ("{} = value", "{} += value", "del {}", "for {} in items: pass",
+         "with ctx as {}: pass", "[x for {} in xs]", "{}: T = x"),
+    ):
+        yield "exec", stmt.format(target) + "\n"
+
+    for params, form in product(
+        ("x, /", "x=1, /, y", "x, /, y=2, *, z", "*args, y, **kw", "*, y=1, **kw",
+         "x=(lambda: 1), /, *, y=None", "/, x", "x, /, /", "*, **kw", "**kw, y", "x, *"),
+        ("lambda {}: x", "def f({}): return x", "async def f({}): return x"),
+    ):
+        yield "eval" if form.startswith("lambda") else "exec", form.format(params)
+
+    for element, clause, wrapper in product(
+        ("x", "(y := x)", "x if p else y", "*xs", "x: y", "**d"),
+        ("for x in xs", "async for x in xs if await p(x)", "for x, y in rows if x if y",
+         "for x in xs if (z := x) for y in z", "for x in xs, ys", "for x in xs if"),
+        ("[{}]", "{{{}}}", "({})", "f({})", "f({}, y)"),
+    ):
+        yield "eval", wrapper.format(f"{element} {clause}")
+
+    for field, conversion, spec in product(
+        ("π", 'a["k"]', "(x := 42)", "x != 1", "x # comment\n"),
+        ("", "=", "!r", " = !s", "!rr"),
+        ("", ":>4", ":{w}.{p}f", ":{w:02}", ":{w:{p}}"),
+    ):
+        yield "eval", 'f"{' + field + conversion + spec + '}"'
+
+    for pattern, wrapper in product(
+        ("1 | 2", "pkg.C(x)", "[a, *rest]", "-1+2j", "x as alias", "x as _",
+         "{**_}", "C(x=a, b)", "*rest", "1 |"),
+        ("{}", "[{}, tail]", "C(key={})", '{{"π": {}}}'),
+    ):
+        yield "exec", f"match obj:\n    case {wrapper.format(pattern)}: pass\n"
+
+    for params, declaration in product(
+        ("T", "T: (str, bytes)", "T, *Ts, **P", "T,", "", "*", "*Ts: int", "T = int"),
+        ("type A[{}] = list[T]", "class A[{}](Base): pass", "def f[{}](x: T) -> T: return x"),
+    ):
+        yield "exec", declaration.format(params) + "\n"
 
 
 def reference(mode, source, locations):

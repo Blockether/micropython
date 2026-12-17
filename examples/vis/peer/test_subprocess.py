@@ -76,6 +76,10 @@ sp.run("x", env={}, capture_output=True)
 assert host.calls[0][1] == {"options": {"argv": ["x"], "inherit_env": False, "env": {}}}
 host.calls.clear()
 
+sp.run("x", start_new_session=True, capture_output=True)
+assert host.calls[0][1] == {"options": {"argv": ["x"], "start_new_session": True}}
+host.calls.clear()
+
 env = os.environ.copy()
 env["VIS_TEST_SUBPROCESS_OVERRIDE"] = "value"
 cmd = [b"x", "a; b"]
@@ -135,6 +139,10 @@ async def test_async():
     else:
         raise AssertionError("invalid stdout")
     host.exit = 0
+    p = await asyncio.create_subprocess_shell("x", start_new_session=True,
+                                              stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    assert host.calls[-1][1] == {"options": {"command": "x", "start_new_session": True}}
+    assert await p.wait() == 0
     host.pending = True
     p = await asyncio.create_subprocess_exec("x", "a; b", stdin=sp.PIPE,
                                              stdout=sp.PIPE, stderr=sp.PIPE)

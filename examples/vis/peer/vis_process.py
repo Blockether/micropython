@@ -89,7 +89,7 @@ def _base64(raw):
                     for i in range(0, len(raw), 768)).decode()
 
 
-def _options(args, shell, cwd, env, stdin):
+def _options(args, shell, cwd, env, stdin, start_new_session):
     single = isinstance(args, (str, bytes)) or hasattr(args, "__fspath__")
     if shell:
         if not single:
@@ -100,6 +100,8 @@ def _options(args, shell, cwd, env, stdin):
         if not words or not words[0]:
             raise ValueError("A program name is required")
         options = {"argv": words}
+    if start_new_session:
+        options["start_new_session"] = True
     if cwd is not None:
         options["cwd"] = _path(cwd)
     if env is not None:
@@ -385,10 +387,10 @@ class _Process:
                     sink.write(data)
 
 
-def _launch_defaults(*, pass_fds=(), start_new_session=False, restore_signals=True,
+def _launch_defaults(*, pass_fds=(), restore_signals=True,
                      creationflags=0, startupinfo=None, group=None, extra_groups=None,
                      user=None, umask=-1, pipesize=-1, process_group=None):
-    if (pass_fds or start_new_session or not restore_signals or creationflags
+    if (pass_fds or not restore_signals or creationflags
             or startupinfo is not None or group is not None or extra_groups is not None
             or user is not None or umask != -1 or pipesize != -1
             or process_group not in (None, -1)):
@@ -406,7 +408,8 @@ def _signal_task(process, sig):
 class Popen(_Process):
     def __init__(self, args, bufsize=-1, executable=None, stdin=None, stdout=None, stderr=None,
                  preexec_fn=None, close_fds=True, shell=False, cwd=None, env=None,
-                 universal_newlines=None, *, text=None, encoding=None, errors=None, **launch):
+                 universal_newlines=None, *, text=None, encoding=None, errors=None,
+                 start_new_session=False, **launch):
         _launch_defaults(**launch)
         if _call is None:
             raise RuntimeError(_OFF)
@@ -422,7 +425,8 @@ class Popen(_Process):
         self.encoding = encoding or "utf-8"
         self.errors = errors or "strict"
         self._setup(args, stdin, stdout, stderr, _Input, _Output)
-        self._started(_host("session.shell", options=_options(args, shell, cwd, env, stdin)))
+        options = _options(args, shell, cwd, env, stdin, start_new_session)
+        self._started(_host("session.shell", options=options))
         self._settle(self._snapshot)
 
     def _operation(self, operation, **options):
@@ -821,13 +825,14 @@ class Process(_Process):
         _signal_task(self, sig)
 
 
-async def _create_async(args, stdin, stdout, stderr, limit, *, shell, cwd=None, env=None, **launch):
+async def _create_async(args, stdin, stdout, stderr, limit, *, shell, cwd=None, env=None,
+                        start_new_session=False, **launch):
     _launch_defaults(**launch)
     if _call_async is None:
         raise RuntimeError(_OFF)
     if limit <= 0:
         raise ValueError("Limit cannot be <= 0")
-    options = _options(args, shell, cwd, env, stdin)
+    options = _options(args, shell, cwd, env, stdin, start_new_session)
     process = Process(args, stdin, stdout, stderr)
     process._start(await _async("session.shell", options=options))
     return process

@@ -19,6 +19,12 @@ _send_fds = None
 _RLIMITS = ("as", "core", "cpu", "data", "fsize", "memlock", "nofile", "nproc", "stack")
 _MAX_FDS = 64
 _MAX_OPS = 16
+_WINDOWS = sys.platform == "win32"
+_UNSUPPORTED = "Unsupported subprocess launch options"
+_NEW_PROCESS_GROUP = 0x200
+# Windows priority classes; a shell task can only lower priority, so only these map to nice.
+_PRIORITY_NICE = {0x20: None, 0x4000: 10, 0x40: 19}
+_PRIORITY_CLASSES = (0x20, 0x4000, 0x40, 0x8000, 0x80, 0x100)
 
 
 _fd_seq = 0
@@ -433,6 +439,48 @@ class _Process:
                     sink.write(data)
 
 
+def _handle_list(info):
+    """Return the sorted handle values of a STARTUPINFO that sets only handle_list."""
+    attributes = getattr(info, "lpAttributeList", None) or {}
+    if (
+        getattr(info, "dwFlags", 0)
+        or getattr(info, "wShowWindow", 0)
+        or getattr(info, "hStdInput", None) is not None
+        or getattr(info, "hStdOutput", None) is not None
+        or getattr(info, "hStdError", None) is not None
+        or not isinstance(attributes, dict)
+        or [key for key in attributes if key != "handle_list"]
+    ):
+        raise ValueError(_UNSUPPORTED)
+    handles = set()
+    for handle in attributes.get("handle_list") or ():
+        if type(handle) is not int or isinstance(handle, bool) or handle < 1:
+            raise ValueError(_UNSUPPORTED)
+        handles.add(handle)
+    if len(handles) > _MAX_FDS:
+        raise ValueError(_UNSUPPORTED)
+    return sorted(handles)
+
+
+def _windows_launch(flags, info):
+    """Map Windows creationflags and a handle_list to launch ops and shell options."""
+    if type(flags) is not int or isinstance(flags, bool):
+        raise ValueError(_UNSUPPORTED)
+    priority = [flag for flag in _PRIORITY_CLASSES if flags & flag]
+    rest = flags & ~(_NEW_PROCESS_GROUP | sum(_PRIORITY_CLASSES))
+    if rest or len(priority) > 1 or (priority and priority[0] not in _PRIORITY_NICE):
+        raise ValueError(_UNSUPPORTED)
+    ops, extra = [], {}
+    if flags & _NEW_PROCESS_GROUP:
+        extra["start_new_session"] = True
+    if priority and _PRIORITY_NICE[priority[0]]:
+        ops.append({"op": "nice", "value": _PRIORITY_NICE[priority[0]]})
+    handles = [] if info is None else _handle_list(info)
+    if handles:
+        extra["pass_fds"] = handles
+    return ops, extra
+
+
 def _launch_defaults(
     *,
     pass_fds=(),
@@ -446,6 +494,13 @@ def _launch_defaults(
     pipesize=-1,
     process_group=None,
 ):
+    """Refuse options a shell task cannot honour; return launch ops, pass_fds, extra options."""
+    if _WINDOWS and pass_fds:
+        raise ValueError("pass_fds not supported on Windows.")
+    ops, extra = [], {}
+    if _WINDOWS:
+        ops, extra = _windows_launch(creationflags, startupinfo)
+        creationflags, startupinfo = 0, None
     if (
         not restore_signals
         or creationflags
@@ -456,13 +511,12 @@ def _launch_defaults(
         or pipesize != -1
         or process_group not in (None, -1, 0)
     ):
-        raise ValueError("Unsupported subprocess launch options")
-    ops = []
+        raise ValueError(_UNSUPPORTED)
     if process_group == 0:
         ops.append({"op": "setpgid"})
     if umask != -1:
         ops.append(_umask_op(umask))
-    return ops, _pass_fds(pass_fds)
+    return ops, _pass_fds(pass_fds), extra
 
 
 def _int(value, low, high, what):
@@ -512,6 +566,8 @@ def _preexec(fn):
     """Translate a known declarative preexec_fn into (start_new_session, launch ops)."""
     if fn is None:
         return False, []
+    if _WINDOWS:
+        raise ValueError("preexec_fn is not supported on Windows platforms")
     if _is("os", "setsid", fn):
         return True, []
     if _is("os", "setpgrp", fn):
@@ -535,7 +591,8 @@ def _preexec(fn):
 
 def _launch(options, launch, preexec_fn):
     """Add declarative launch ops and pass_fds to shell options; return descriptors to send."""
-    ops, fds = _launch_defaults(**launch)
+    ops, fds, extra = _launch_defaults(**launch)
+    options.update(extra)
     new_session, more = _preexec(preexec_fn)
     ops += more
     if len(ops) > _MAX_OPS:

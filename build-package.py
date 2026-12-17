@@ -40,6 +40,7 @@ def build(target, output):
         ],
         cwd=root,
         check=True,
+        stdin=subprocess.DEVNULL,
     )
     exe = root / "ports/windows/build-vis/micropython.exe"
     # Windows on ARM can run x64 binaries under emulation. Check the PE machine.

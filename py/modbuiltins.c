@@ -29,6 +29,7 @@
 
 #include "py/smallint.h"
 #include "py/objint.h"
+#include "py/objmodule.h"
 #include "py/objtuple.h"
 #include "py/objstr.h"
 #include "py/objtype.h"
@@ -217,6 +218,20 @@ MP_DEFINE_CONST_FUN_OBJ_1(mp_builtin_chr_obj, mp_builtin_chr);
 
 #if MICROPY_PY_BUILTINS_DIR
 static mp_obj_t mp_builtin_dir(size_t n_args, const mp_obj_t *args) {
+    if (n_args == 1 && mp_obj_is_type(args[0], &mp_type_module)) {
+        // Look up __dir__ directly: probing missing names invokes lazy __getattr__.
+        mp_obj_dict_t *globals = mp_obj_module_get_globals(args[0]);
+        mp_map_elem_t *hook = mp_map_lookup(&globals->map, MP_OBJ_NEW_QSTR(MP_QSTR___dir__), MP_MAP_LOOKUP);
+        if (hook != NULL) {
+            mp_obj_t names = mp_call_function_0(hook->value);
+            return mp_call_function_1(MP_OBJ_FROM_PTR(&mp_builtin_sorted_obj), names);
+        }
+        // Fixed built-in modules like sys may delegate attributes outside the map.
+        if (!globals->map.is_fixed
+            || mp_map_lookup(&globals->map, MP_OBJ_NEW_QSTR(MP_QSTR___getattr__), MP_MAP_LOOKUP) != NULL) {
+            return mp_call_function_1(MP_OBJ_FROM_PTR(&mp_builtin_sorted_obj), MP_OBJ_FROM_PTR(globals));
+        }
+    }
     mp_obj_t dir = mp_obj_new_list(0, NULL);
     if (n_args == 0) {
         // Make a list of names in the local namespace

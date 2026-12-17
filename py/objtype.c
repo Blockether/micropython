@@ -33,6 +33,7 @@
 #include "py/objtype.h"
 #include "py/cstack.h"
 #include "py/runtime.h"
+#include "py/objstr.h"
 
 #if MICROPY_DEBUG_VERBOSE // print debugging info
 #define DEBUG_PRINT (1)
@@ -260,8 +261,29 @@ static void mp_obj_class_lookup(struct class_lookup_data *lookup, const mp_obj_t
     }
 }
 
+static bool native_has_distinct_str(mp_obj_t obj) {
+    return mp_obj_is_str_or_bytes(obj)
+           || (MICROPY_PY_BUILTINS_BYTEARRAY && mp_obj_is_type(obj, &mp_type_bytearray))
+           || mp_obj_is_native_exception_instance(obj);
+}
+
 static void instance_print(const mp_print_t *print, mp_obj_t self_in, mp_print_kind_t kind) {
     mp_obj_instance_t *self = MP_OBJ_TO_PTR(self_in);
+    if (MICROPY_PY_JSON && kind == PRINT_JSON) {
+        // Encode native data, not a display string that may omit fields.
+        const mp_obj_type_t *base;
+        if (instance_count_native_bases(self->base.type, &base)) {
+            mp_obj_t value = self->subobj[0];
+            if (mp_obj_is_dict_or_ordereddict(value) || mp_obj_is_type(value, &mp_type_list)
+                || mp_obj_is_type(value, &mp_type_tuple) || mp_obj_is_str(value)
+                || mp_obj_is_int(value) || mp_obj_is_float(value)) {
+                mp_obj_print_helper(print, value, kind);
+                return;
+            }
+        }
+        mp_raise_TypeError(MP_ERROR_TEXT("object is not JSON serializable"));
+    }
+
     qstr meth = (kind == PRINT_STR) ? MP_QSTR___str__ : MP_QSTR___repr__;
     mp_obj_t member[2] = {MP_OBJ_NULL};
     struct class_lookup_data lookup = {
@@ -272,10 +294,12 @@ static void instance_print(const mp_print_t *print, mp_obj_t self_in, mp_print_k
         .is_type = false,
     };
     mp_obj_class_lookup(&lookup, self->base.type);
-    if (member[0] == MP_OBJ_NULL && kind == PRINT_STR) {
-        // If there's no __str__, fall back to __repr__
+    // A native print slot need not provide a distinct __str__. In that case
+    // look for an inherited __repr__ before falling back to the native slot.
+    if (kind == PRINT_STR && (member[0] == MP_OBJ_NULL
+        || (member[0] == MP_OBJ_SENTINEL && !native_has_distinct_str(self->subobj[0])))) {
+        member[0] = MP_OBJ_NULL;
         lookup.attr = MP_QSTR___repr__;
-        lookup.slot_offset = 0;
         mp_obj_class_lookup(&lookup, self->base.type);
     }
 
@@ -293,7 +317,13 @@ static void instance_print(const mp_print_t *print, mp_obj_t self_in, mp_print_k
     }
 
     if (member[0] != MP_OBJ_NULL) {
-        mp_obj_t r = mp_call_function_1(member[0], self_in);
+        mp_obj_t r = mp_call_method_n_kw(0, 0, member);
+        if (!mp_obj_is_str(r)) {
+            r = mp_obj_cast_to_native_base(r, MP_OBJ_FROM_PTR(&mp_type_str));
+            if (r == MP_OBJ_NULL || !mp_obj_is_str(r)) {
+                mp_raise_msg_varg(&mp_type_TypeError, MP_ERROR_TEXT("%q returned non-string"), lookup.attr);
+            }
+        }
         mp_obj_print_helper(print, r, PRINT_STR);
         return;
     }

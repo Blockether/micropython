@@ -3,6 +3,7 @@
 import asyncio
 import asyncio.core as core
 import binascii
+import builtins
 import hashlib
 import json
 import math
@@ -290,6 +291,23 @@ async def drain(children):
         await asyncio.sleep_ms(1)
 
 
+class Output:
+    def __init__(self, peer, stream):
+        self.peer = peer
+        self.stream = stream
+
+    def write(self, text):
+        if hasattr(_vis, "check_owner"):
+            _vis.check_owner()
+        if not isinstance(text, str):
+            raise TypeError("write() requires a string")
+        self.peer.emit(self.stream, text)
+        return len(text)
+
+    def flush(self):
+        pass
+
+
 class Peer:
     def __init__(self, wire):
         self.wire = wire
@@ -334,10 +352,30 @@ class Peer:
         self.revision = revision
 
     def output(self, *args, sep=" ", end="\n", file=None, flush=False):
-        if file is not None and file is not sys.stdout and file is not sys.stderr:
-            return print(*args, sep=sep, end=end, file=file)
-        stream = "stderr" if file is sys.stderr else "stdout"
-        text = sep.join(str(arg) for arg in args) + end
+        if sep is None:
+            sep = " "
+        if end is None:
+            end = "\n"
+        if not isinstance(sep, str) or not isinstance(end, str):
+            raise TypeError("sep and end must be strings or None")
+        if file is None:
+            file = sys.stdout if hasattr(sys, "stdout") else Output(self, "stdout")
+        # Keep simple prints in one frame. Flush the prefix before calling
+        # user code: __str__ may write to the same stream or raise.
+        parts = []
+        for i, arg in enumerate(args):
+            if i:
+                parts.append(sep)
+            if parts and type(arg) not in (str, int, float, bool, bytes):
+                file.write("".join(parts))
+                parts = []
+            parts.append(str(arg))
+        parts.append(end)
+        file.write("".join(parts))
+        if flush:
+            file.flush()
+
+    def emit(self, stream, text):
         while self.active and text and self.seq < self.limits.get("output_events", 2048):
             size = min(self.remaining, self.limits.get("output_event_bytes", 16384))
             chunk = text[:size]
@@ -441,6 +479,21 @@ class Peer:
         declarations.record(source, self.scope, self.tracked)
 
     async def evaluate(self, frame):
+        # The wire owns separate descriptors. Redirect only for this eval,
+        # including its child tasks and their cancellation handlers.
+        if not hasattr(sys, "stdout"):
+            return await self.run_block(frame)
+        stdout, stderr, original = sys.stdout, sys.stderr, builtins.print
+        try:
+            sys.stdout = Output(self, "stdout")
+            sys.stderr = Output(self, "stderr")
+            builtins.print = self.output
+            return await self.run_block(frame)
+        finally:
+            builtins.print = original
+            sys.stdout, sys.stderr = stdout, stderr
+
+    async def run_block(self, frame):
         source = frame["source"]
         if "blob" in source:
             data = self.blob(frame["id"], source["blob"], self.limits["source_bytes"])

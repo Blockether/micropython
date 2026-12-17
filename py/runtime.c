@@ -124,6 +124,10 @@ void mp_init(void) {
     #if MICROPY_CAN_OVERRIDE_BUILTINS
     // start with no extensions to builtins
     MP_STATE_VM(mp_module_builtins_override_dict) = NULL;
+    #if MICROPY_PY_SYS && MICROPY_PY_SYS_STDFILES
+    MP_STATE_VM(sys_output_override)[0] = MP_OBJ_NULL;
+    MP_STATE_VM(sys_output_override)[1] = MP_OBJ_NULL;
+    #endif
     #endif
 
     #if (MICROPY_EMIT_INLINE_ASM || MICROPY_ENABLE_NATIVE_CODE) && (MICROPY_PERSISTENT_CODE_TRACK_FUN_DATA || MICROPY_PERSISTENT_CODE_TRACK_BSS_RODATA)
@@ -1641,7 +1645,7 @@ mp_obj_t mp_import_name(qstr name, mp_obj_t fromlist, mp_obj_t level) {
     return mp_builtin___import__(5, args);
 }
 
-mp_obj_t mp_import_from(mp_obj_t module, qstr name) {
+static mp_obj_t import_from(mp_obj_t module, qstr name, bool star) {
     DEBUG_printf("import from %p %s\n", module, qstr_str(name));
 
     mp_obj_t dest[2] = {MP_OBJ_NULL, MP_OBJ_NULL};
@@ -1676,6 +1680,16 @@ mp_obj_t mp_import_from(mp_obj_t module, qstr name) {
     qstr dot_name_q = qstr_from_strn(dot_name, dot_name_len);
     mp_local_free(dot_name);
 
+    #if MICROPY_MODULE___ALL__
+    if (star) {
+        mp_obj_t child = mp_import_star_child(dot_name_q, name, module);
+        if (child != MP_OBJ_NULL) {
+            return child;
+        }
+        goto import_error;
+    }
+    #endif
+
     // For fromlist, pass sentinel "non empty" value to force returning of leaf module
     return mp_import_name(dot_name_q, mp_const_true, MP_OBJ_NEW_SMALL_INT(0));
 
@@ -1687,7 +1701,14 @@ mp_obj_t mp_import_from(mp_obj_t module, qstr name) {
     #endif
 
 import_error:
+    if (star) {
+        return mp_load_attr(module, name);
+    }
     mp_raise_msg_varg(&mp_type_ImportError, MP_ERROR_TEXT("can't import name %q"), name);
+}
+
+mp_obj_t mp_import_from(mp_obj_t module, qstr name) {
+    return import_from(module, name, false);
 }
 
 void mp_import_all(mp_obj_t module) {
@@ -1705,8 +1726,7 @@ void mp_import_all(mp_obj_t module) {
         mp_obj_get_array(dest[0], &len, &items);
         for (size_t i = 0; i < len; i++) {
             qstr qname = mp_obj_str_get_qstr(items[i]);
-            mp_load_method(module, qname, dest);
-            mp_store_name(qname, dest[0]);
+            mp_store_name(qname, import_from(module, qname, true));
         }
         return;
     }

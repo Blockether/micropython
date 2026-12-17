@@ -33,6 +33,9 @@ typedef struct _mp_obj_closure_t {
     mp_obj_base_t base;
     mp_obj_t fun;
     size_t n_closed;
+    #if MICROPY_PY_FUNCTION_ATTRS
+    mp_obj_t attrs;
+    #endif
     mp_obj_t closed[];
 } mp_obj_closure_t;
 
@@ -80,9 +83,48 @@ static void closure_print(const mp_print_t *print, mp_obj_t o_in, mp_print_kind_
 
 #if MICROPY_PY_FUNCTION_ATTRS
 static void mp_obj_closure_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
-    // forward to self_in->fun
     mp_obj_closure_t *o = MP_OBJ_TO_PTR(self_in);
-    mp_load_method_maybe(o->fun, attr, dest);
+    bool load = dest[0] == MP_OBJ_NULL;
+    if (attr == MP_QSTR___globals__ || attr == MP_QSTR___code__ || attr == MP_QSTR___closure__) {
+        if (load) {
+            mp_load_method_maybe(o->fun, attr, dest);
+        }
+        return;
+    }
+
+    // Keep decorator metadata local to this closure. Most closures need no dict.
+    if (attr == MP_QSTR___dict__) {
+        if (load) {
+            if (o->attrs == MP_OBJ_NULL) {
+                o->attrs = mp_obj_new_dict(0);
+            }
+            dest[0] = o->attrs;
+        }
+        return;
+    }
+
+    mp_obj_t key = MP_OBJ_NEW_QSTR(attr);
+    if (load) {
+        if (o->attrs != MP_OBJ_NULL) {
+            mp_map_elem_t *elem = mp_map_lookup(mp_obj_dict_get_map(o->attrs), key, MP_MAP_LOOKUP);
+            if (elem != NULL) {
+                dest[0] = elem->value;
+                return;
+            }
+        }
+        mp_load_method_maybe(o->fun, attr, dest);
+    } else if (dest[1] == MP_OBJ_NULL) {
+        if (o->attrs != MP_OBJ_NULL
+            && mp_map_lookup(mp_obj_dict_get_map(o->attrs), key, MP_MAP_LOOKUP_REMOVE_IF_FOUND) != NULL) {
+            dest[0] = MP_OBJ_NULL;
+        }
+    } else {
+        if (o->attrs == MP_OBJ_NULL) {
+            o->attrs = mp_obj_new_dict(1);
+        }
+        mp_obj_dict_store(o->attrs, key, dest[1]);
+        dest[0] = MP_OBJ_NULL;
+    }
 }
 #define CLOSURE_TYPE_ATTR attr, mp_obj_closure_attr,
 #else
@@ -107,6 +149,9 @@ MP_DEFINE_CONST_OBJ_TYPE(
 mp_obj_t mp_obj_new_closure(mp_obj_t fun, size_t n_closed_over, const mp_obj_t *closed) {
     mp_obj_closure_t *o = mp_obj_malloc_var(mp_obj_closure_t, closed, mp_obj_t, n_closed_over, &mp_type_closure);
     o->fun = fun;
+    #if MICROPY_PY_FUNCTION_ATTRS
+    o->attrs = MP_OBJ_NULL;
+    #endif
     o->n_closed = n_closed_over;
     memcpy(o->closed, closed, n_closed_over * sizeof(mp_obj_t));
     return MP_OBJ_FROM_PTR(o);

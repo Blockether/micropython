@@ -6,6 +6,14 @@ import sys
 
 
 CASES = (
+    "basics/vis_closure_attrs",
+    "basics/vis_dict_mapping",
+    "basics/vis_format",
+    "basics/vis_import_children",
+    "basics/vis_module_dir",
+    "extmod/vis_ast_literals",
+    "extmod/vis_importlib",
+    "extmod/vis_instance_print",
     "basics/vis_dict_eval_order",
     "basics/vis_duplicate_kwargs",
     "basics/vis_generic_bases",
@@ -79,6 +87,8 @@ def main(exe):
     # CPython 3.11 can lose the key during the reentrant equality check.
     check(exe, "ok\n", "tests/basics/order_vis.py")
     check_peer(exe)
+    path = "tests/extmod/vis_peer_output.py"
+    check(exe, run(sys.executable, "-X", "utf8", path), path)
     check(sys.executable, "", "examples/vis/test_notices.py", str(Path(exe).parent))
     check(exe, "", "examples/vis/peer/test_declarations.py")
     if sys.platform == "win32":

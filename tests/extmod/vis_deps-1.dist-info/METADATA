@@ -1,0 +1,7 @@
+Metadata-Version: 2.1
+Name: vis-deps
+Version: 1
+Requires-Dist: first>=1
+Requires-Dist: second; python_version >= "3.10"
+
+Requires-Dist: not-a-header

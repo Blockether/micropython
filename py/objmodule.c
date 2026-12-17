@@ -59,9 +59,39 @@ static void module_print(const mp_print_t *print, mp_obj_t self_in, mp_print_kin
 
 static void module_attr_try_delegation(mp_obj_t self_in, qstr attr, mp_obj_t *dest);
 
+#if MICROPY_PY_SYS && MICROPY_PY_SYS_STDFILES && MICROPY_CAN_OVERRIDE_BUILTINS
+MP_REGISTER_ROOT_POINTER(mp_obj_t sys_output_override[2]);
+#endif
+
 static void module_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
     mp_obj_module_t *self = MP_OBJ_TO_PTR(self_in);
+    #if MICROPY_PY_SYS && MICROPY_PY_SYS_STDFILES && MICROPY_CAN_OVERRIDE_BUILTINS
+    // Keep the ROM streams as defaults, including for the native diagnostics path.
+    if (self == &mp_module_sys && (attr == MP_QSTR_stdout || attr == MP_QSTR_stderr)) {
+        mp_obj_t *stream = &MP_STATE_VM(sys_output_override)[attr == MP_QSTR_stderr];
+        if (dest[0] != MP_OBJ_NULL) {
+            *stream = dest[1];
+            dest[0] = MP_OBJ_NULL;
+            return;
+        }
+        if (*stream != MP_OBJ_NULL) {
+            dest[0] = *stream;
+            return;
+        }
+    }
+    #endif
     if (dest[0] == MP_OBJ_NULL) {
+        #if MICROPY_CAN_OVERRIDE_BUILTINS
+        // Explicit builtins.name must see the same override as LOAD_GLOBAL.
+        if (self->globals == &mp_module_builtins_globals && MP_STATE_VM(mp_module_builtins_override_dict) != NULL) {
+            mp_map_t *overrides = &MP_STATE_VM(mp_module_builtins_override_dict)->map;
+            mp_map_elem_t *override = mp_map_lookup(overrides, MP_OBJ_NEW_QSTR(attr), MP_MAP_LOOKUP);
+            if (override != NULL) {
+                dest[0] = override->value;
+                return;
+            }
+        }
+        #endif
         // load attribute
         mp_map_elem_t *elem = mp_map_lookup(&self->globals->map, MP_OBJ_NEW_QSTR(attr), MP_MAP_LOOKUP);
         if (elem != NULL) {

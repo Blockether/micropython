@@ -397,6 +397,22 @@ static mp_obj_t dict_popitem(mp_obj_t self_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(dict_popitem_obj, dict_popitem);
 
+// Only a missing keys attribute allows dict.update to try an iterable of pairs.
+static bool dict_update_from_mapping(mp_obj_dict_t *self, mp_obj_t source) {
+    mp_obj_t dest[2];
+    mp_load_method_protected(source, MP_QSTR_keys, dest, false);
+    if (dest[0] == MP_OBJ_NULL) {
+        return false;
+    }
+    mp_obj_t iter = mp_getiter(mp_call_method_n_kw(0, 0, dest), NULL);
+    mp_obj_t key;
+    while ((key = mp_iternext(iter)) != MP_OBJ_STOP_ITERATION) {
+        mp_obj_t item = mp_obj_subscr(source, key, MP_OBJ_SENTINEL);
+        mp_map_lookup(&self->map, key, MP_MAP_LOOKUP_ADD_IF_NOT_FOUND)->value = item;
+    }
+    return true;
+}
+
 static mp_obj_t dict_update(size_t n_args, const mp_obj_t *args, mp_map_t *kwargs) {
     mp_check_self(mp_obj_is_dict_or_ordereddict(args[0]));
     mp_obj_dict_t *self = MP_OBJ_TO_PTR(args[0]);
@@ -416,7 +432,7 @@ static mp_obj_t dict_update(size_t n_args, const mp_obj_t *args, mp_map_t *kwarg
                     mp_map_lookup(&self->map, elem->key, MP_MAP_LOOKUP_ADD_IF_NOT_FOUND)->value = elem->value;
                 }
             }
-        } else {
+        } else if (!dict_update_from_mapping(self, args[1])) {
             // update from a generic iterable of pairs
             mp_obj_t iter = mp_getiter(args[1], NULL);
             mp_obj_t next = MP_OBJ_NULL;
@@ -693,18 +709,9 @@ mp_obj_t mp_obj_dict_store(mp_obj_t self_in, mp_obj_t key, mp_obj_t value) {
         // STORE_MAP uses a null key for **mapping in a dictionary display.
         mp_obj_t args[] = {self_in, value};
         dict_update(2, args, (mp_map_t *)&mp_const_empty_map);
-    } else {
+    } else if (!dict_update_from_mapping(self, value)) {
         // Unlike dict.update, unpacking must not accept iterables of pairs.
-        mp_obj_t dest[2];
-        mp_load_method_maybe(value, MP_QSTR_keys, dest);
-        if (dest[0] == MP_OBJ_NULL) {
-            mp_raise_TypeError(MP_ERROR_TEXT("expected a mapping"));
-        }
-        mp_obj_t iter = mp_getiter(mp_call_method_n_kw(0, 0, dest), NULL);
-        while ((key = mp_iternext(iter)) != MP_OBJ_STOP_ITERATION) {
-            mp_obj_t item = mp_obj_subscr(value, key, MP_OBJ_SENTINEL);
-            mp_map_lookup(&self->map, key, MP_MAP_LOOKUP_ADD_IF_NOT_FOUND)->value = item;
-        }
+        mp_raise_TypeError(MP_ERROR_TEXT("expected a mapping"));
     }
     return self_in;
 }

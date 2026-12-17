@@ -34,6 +34,7 @@
 #include "py/runtime.h"
 #include "py/cstack.h"
 #include "py/objtuple.h"
+#include "py/objtype.h"
 
 #if MICROPY_PY_BUILTINS_STR_OP_MODULO
 static mp_obj_t str_modulo_format(mp_obj_t pattern, size_t n_args, const mp_obj_t *args, mp_obj_t dict);
@@ -1310,12 +1311,8 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
 
         if (str < top && *str == ':') {
             str++;
-            // {:} is the same as {}, which is the same as {!s}
-            // This makes a difference when passing in a True or False
-            // '{}'.format(True) returns 'True'
-            // '{:d}'.format(True) returns '1'
-            // So we treat {:} as {} and this later gets treated to be {!s}
-            if (*str != '}') {
+            // Both {:} and {} pass an empty spec to __format__.
+            if (str < top && *str != '}') {
                 format_spec = str;
                 for (int nest = 1; str < top;) {
                     if (*str == '{') {
@@ -1392,6 +1389,31 @@ static vstr_t mp_obj_str_format_helper(const char *str, const char *top, int *ar
             }
             arg = args[(*arg_i) + 1];
             (*arg_i)++;
+        }
+        if (!conversion && mp_obj_is_instance_type(mp_obj_get_type(arg))) {
+            // Look on the class first so __getattr__ can't invent a formatter.
+            mp_obj_t method[3];
+            mp_load_method_maybe(MP_OBJ_FROM_PTR(mp_obj_get_type(arg)), MP_QSTR___format__, method);
+            if (method[0] != MP_OBJ_NULL) {
+                // Expand nested fields, but leave the spec syntax to the formatter.
+                if (format_spec) {
+                    mp_cstack_check();
+                    vstr_t spec = mp_obj_str_format_helper(format_spec, str, arg_i, n_args, args, kwargs);
+                    method[2] = mp_obj_new_str_from_vstr(&spec);
+                } else {
+                    method[2] = MP_OBJ_NEW_QSTR(MP_QSTR_);
+                }
+                mp_load_method(arg, MP_QSTR___format__, method);
+                mp_obj_t result = mp_call_method_n_kw(1, 0, method);
+                result = mp_obj_cast_to_native_base(result, MP_OBJ_FROM_PTR(&mp_type_str));
+                if (result == MP_OBJ_NULL) {
+                    mp_raise_TypeError(MP_ERROR_TEXT("__format__ must return a str"));
+                }
+                size_t len;
+                const char *data = mp_obj_str_get_data(result, &len);
+                vstr_add_strn(&vstr, data, len);
+                continue;
+            }
         }
         if (!format_spec && !conversion) {
             conversion = 's';

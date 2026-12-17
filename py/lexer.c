@@ -394,6 +394,7 @@ static void parse_string_literal(mp_lexer_t *lex, bool is_raw, bool is_fstring, 
                 }
                 #endif
                 next_char(lex);
+                bool was_debug = false;
                 if (is_char(lex, '{')) {
                     // "{{" is passed through unchanged to be handled by str.format
                     if (!is_tstring) {
@@ -435,18 +436,15 @@ static void parse_string_literal(mp_lexer_t *lex, bool is_raw, bool is_fstring, 
                         vstr_add_byte(&lex->fstring_args, c);
                         next_char(lex);
                     }
-                    #if MICROPY_PY_TSTRINGS
-                    bool was_debug = false;
-                    #endif
-                    if (lex->fstring_args.buf[lex->fstring_args.len - 1] == '=') {
-                        // if the last character of the arg was '=', then inject "arg=" before the '{'.
-                        // f'{a=}' --> 'a={}'.format(a)
+                    size_t end = lex->fstring_args.len;
+                    while (end > i && unichar_isspace(lex->fstring_args.buf[end - 1])) {
+                        --end;
+                    }
+                    if (end > i && lex->fstring_args.buf[end - 1] == '=') {
+                        // Preserve the label, including whitespace after '='.
                         vstr_add_strn(&lex->vstr, lex->fstring_args.buf + i, lex->fstring_args.len - i);
-                        // remove the trailing '='
-                        lex->fstring_args.len--;
-                        #if MICROPY_PY_TSTRINGS
+                        lex->fstring_args.len = end - 1;
                         was_debug = true;
-                        #endif
                     }
                     #if MICROPY_PY_TSTRINGS
                     if (is_tstring) {
@@ -517,6 +515,10 @@ static void parse_string_literal(mp_lexer_t *lex, bool is_raw, bool is_fstring, 
                     #endif
                 }
                 vstr_add_byte(&lex->vstr, '{');
+                // f'{a=}' becomes 'a={!r}'.format(a), unless ! or : overrides it.
+                if (is_fstring && was_debug && is_char(lex, '}')) {
+                    vstr_add_str(&lex->vstr, "!r");
+                }
                 goto continue_outer;
             }
             #endif

@@ -50,6 +50,22 @@ class Distribution:
         raise ValueError("missing distribution version")
 
     @property
+    def requires(self):
+        items = []
+        requirement = False
+        for line in (self.read_text("METADATA") or "").splitlines():
+            if not line:
+                break
+            if line[0] in " \t":
+                if requirement:
+                    items[-1] += "\n" + line
+                continue
+            requirement = line.lower().startswith("requires-dist:")
+            if requirement:
+                items.append(line[14:].strip())
+        return items or None
+
+    @property
     def entry_points(self):
         items = []
         group = None
@@ -100,6 +116,10 @@ def distribution(name):
 
 def version(name):
     return distribution(name).version
+
+
+def requires(name):
+    return distribution(name).requires
 
 
 def entry_points(*, group=None, name=None):

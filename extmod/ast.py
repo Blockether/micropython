@@ -51,6 +51,20 @@ class Starred(expr):
         self.value = value
 
 
+class UAdd(AST):
+    pass
+
+
+class USub(AST):
+    pass
+
+
+class UnaryOp(expr):
+    def __init__(self, op, operand):
+        self.op = op
+        self.operand = operand
+
+
 class BitOr(AST):
     pass
 
@@ -63,6 +77,10 @@ class BinOp(expr):
 
 
 _CONSTANTS = {"True": True, "False": False, "None": None}
+_KEYWORDS = (
+    "and as assert async await break class continue def del elif else except finally "
+    "for from global if import in is lambda nonlocal not or pass raise return try while with yield"
+).split()
 _ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "f": "\f", "v": "\v"}
 _HEX = {"x": 2, "u": 4, "U": 8}
 
@@ -87,7 +105,7 @@ class _Parser:
         self.space()
         return True
 
-    def name(self):
+    def name(self, allow_constant=False):
         start = self.pos
         c = self.peek()
         if not (c.isalpha() or c == "_"):
@@ -96,6 +114,8 @@ class _Parser:
             self.pos += 1
             c = self.peek()
         name = self.source[start : self.pos]
+        if name in _KEYWORDS or (not allow_constant and name in _CONSTANTS):
+            raise SyntaxError("expected name")
         self.space()
         return name
 
@@ -154,9 +174,15 @@ class _Parser:
             return self.string(c)
         if "0" <= c <= "9":
             start = self.pos
-            while "0" <= self.peek() <= "9":
+            while self.peek() and self.peek() in "0123456789abcdefABCDEFoOxX_":
                 self.pos += 1
-            number = int(self.source[start : self.pos])
+            digits = self.source[start : self.pos]
+            if digits.endswith("_") or "__" in digits:
+                raise SyntaxError("invalid integer literal")
+            try:
+                number = int(digits, 0)
+            except ValueError:
+                raise SyntaxError("invalid integer literal")
             self.space()
             return Constant(number)
         if self.take("..."):
@@ -165,7 +191,7 @@ class _Parser:
             return self.sequence(")")
         if self.take("["):
             return self.sequence("]", True)
-        name = self.name()
+        name = self.name(allow_constant=True)
         if name in _CONSTANTS:
             return Constant(_CONSTANTS[name])
         return Name(name)
@@ -180,10 +206,17 @@ class _Parser:
             else:
                 return node
 
+    def factor(self):
+        if self.take("-"):
+            return UnaryOp(USub(), self.factor())
+        if self.take("+"):
+            return UnaryOp(UAdd(), self.factor())
+        return self.primary()
+
     def union(self):
-        node = self.primary()
+        node = self.factor()
         while self.take("|"):
-            node = BinOp(node, BitOr(), self.primary())
+            node = BinOp(node, BitOr(), self.factor())
         return node
 
 
@@ -198,6 +231,11 @@ def parse(source, filename="<unknown>", mode="exec"):
 
 
 def _primary(node):
+    text = unparse(node)
+    return "(" + text + ")" if isinstance(node, (BinOp, UnaryOp)) else text
+
+
+def _factor(node):
     text = unparse(node)
     return "(" + text + ")" if isinstance(node, BinOp) else text
 
@@ -223,6 +261,9 @@ def unparse(node):
         if isinstance(node, List):
             return "[" + text + "]"
         return "(" + text + (",)" if len(node.elts) == 1 else ")")
+    if isinstance(node, UnaryOp) and isinstance(node.op, (UAdd, USub)):
+        sign = "-" if isinstance(node.op, USub) else "+"
+        return sign + _factor(node.operand)
     if isinstance(node, BinOp) and isinstance(node.op, BitOr):
-        return unparse(node.left) + " | " + _primary(node.right)
+        return unparse(node.left) + " | " + _factor(node.right)
     raise TypeError("unsupported annotation node")

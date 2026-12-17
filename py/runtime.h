@@ -257,6 +257,9 @@ mp_obj_t mp_make_raise_obj(mp_obj_t o);
 
 mp_obj_t mp_import_name(qstr name, mp_obj_t fromlist, mp_obj_t level);
 mp_obj_t mp_import_from(mp_obj_t module, qstr name);
+#if MICROPY_ENABLE_EXTERNAL_IMPORT && MICROPY_MODULE___ALL__
+mp_obj_t mp_import_star_child(qstr full_name, qstr name, mp_obj_t parent);
+#endif
 void mp_import_all(mp_obj_t module);
 
 #if MICROPY_ERROR_REPORTING == MICROPY_ERROR_REPORTING_NONE

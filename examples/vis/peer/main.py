@@ -114,6 +114,7 @@ class Pipes:
     def read_bulk(self, ident, size):
         _vis.check_owner()
         offset = 0
+        data = b""
         while True:
             if self.reader.read(1) != b"\0":
                 raise ValueError("Missing bulk header")
@@ -123,7 +124,7 @@ class Pipes:
             if not length:
                 if offset != size:
                     raise ValueError("Incomplete blob")
-                return bytes(data) if size else b""
+                return bytes(data)
             if length == size:
                 data = self.reader.read(length)
                 if len(data) != length:

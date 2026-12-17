@@ -236,8 +236,12 @@ def _generator():
     yield None
 
 
+def _enclose(x):
+    return lambda: x
+
+
 _method = type(_Example().method)
-_closure = type((lambda x: lambda: x)(None))
+_closure = type(_enclose(None))
 _generator_type = type(_generator())
 
 

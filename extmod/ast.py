@@ -199,6 +199,11 @@ def parse(source, filename="<unknown>", mode="exec", *, type_comments=False, fea
         raise TypeError("expected text or bytes")
     if "\x00" in source:
         raise SyntaxError("source code cannot contain null bytes")
+    if feature_version is not None and ("async" in source or "await" in source):
+        import ast_versions
+
+        if ast_versions.legacy(feature_version):
+            return ast_versions.parse_legacy(source, mode, feature_version, type_comments)
     if mode == "eval":
         import ast_expressions
 
@@ -226,10 +231,14 @@ def unparse(node):
     return ast_unparse.unparse(node)
 
 
+_MISSING = object()
+
+
 def iter_fields(node):
     for field in node._fields:
-        if hasattr(node, field):
-            yield field, getattr(node, field)
+        value = getattr(node, field, _MISSING)
+        if value is not _MISSING:
+            yield field, value
 
 
 def iter_child_nodes(node):
@@ -247,8 +256,17 @@ def walk(node):
     while level:
         children = []
         for current in level:
+            # Queue children before yielding, even if the caller edits this node.
+            # Avoid a generator and a pair allocation for every field.
+            for field in current._fields:
+                value = getattr(current, field, None)
+                if isinstance(value, AST):
+                    children.append(value)
+                elif isinstance(value, list):
+                    for item in value:
+                        if isinstance(item, AST):
+                            children.append(item)
             yield current
-            children.extend(iter_child_nodes(current))
         level = children
 
 
@@ -272,7 +290,7 @@ class NodeTransformer(NodeVisitor):
                         item = self.visit(item)
                         if item is None:
                             continue
-                        if isinstance(item, list):
+                        if not isinstance(item, AST):
                             items.extend(item)
                             continue
                     items.append(item)
@@ -287,9 +305,11 @@ class NodeTransformer(NodeVisitor):
 
 
 def copy_location(new_node, old_node):
-    for name in old_node._attributes:
-        if name in new_node._attributes and hasattr(old_node, name):
-            setattr(new_node, name, getattr(old_node, name))
+    for name in _LOCATION:
+        if name in old_node._attributes and name in new_node._attributes:
+            value = getattr(old_node, name, _MISSING)
+            if value is not _MISSING and (value is not None or name.startswith("end_")):
+                setattr(new_node, name, value)
     return new_node
 
 
@@ -298,8 +318,10 @@ def fix_missing_locations(node):
         if current._attributes:
             inherited = list(inherited)
             for index, name in enumerate(_LOCATION):
-                value = getattr(current, name, None)
-                if value is None:
+                if name not in current._attributes:
+                    continue
+                value = getattr(current, name, _MISSING)
+                if value is _MISSING or (index >= 2 and value is None):
                     setattr(current, name, inherited[index])
                 else:
                     inherited[index] = value
@@ -312,10 +334,15 @@ def fix_missing_locations(node):
 
 def increment_lineno(node, n=1):
     for current in walk(node):
-        if isinstance(current, TypeIgnore) or "lineno" in current._attributes:
+        if isinstance(current, TypeIgnore):
             current.lineno = getattr(current, "lineno", 0) + n
-            if getattr(current, "end_lineno", None) is not None:
-                current.end_lineno += n
+            continue
+        if "lineno" in current._attributes:
+            current.lineno = getattr(current, "lineno", 0) + n
+        if "end_lineno" in current._attributes:
+            end = getattr(current, "end_lineno", 0)
+            if end is not None:
+                current.end_lineno = end + n
     return node
 
 
@@ -327,12 +354,15 @@ def get_source_segment(source, node, *, padded=False):
     data = source.encode("utf-8")
     offsets = [0]
     for i, ch in enumerate(data):
+        if len(offsets) >= end:
+            break
         if ch == 10 or (ch == 13 and data[i + 1 : i + 2] != b"\n"):
             offsets.append(i + 1)
     first = offsets[start - 1]
     segment = data[first + col : offsets[end - 1] + stop].decode("utf-8")
     if padded and start != end:
-        padding = "".join(chr(c) if c in (9, 12) else " " for c in data[first : first + col])
+        prefix = data[first : first + col].decode("utf-8")
+        padding = "".join(c if c in "\t\f" else " " for c in prefix)
         return padding + segment
     return segment
 
@@ -340,44 +370,69 @@ def get_source_segment(source, node, *, padded=False):
 def dump(node, annotate_fields=True, include_attributes=False, *, indent=None):
     if not isinstance(node, AST):
         raise TypeError("expected AST")
-    unit = " " * indent if isinstance(indent, int) else indent
+    if indent is not None and not isinstance(indent, str):
+        indent = " " * indent
+    # Join once: building a string per subtree repeatedly copies its descendants.
+    parts = []
+    append = parts.append
+    separators = []
 
     def render(value, depth):
-        parts = []
-        simple = True
+        if indent is not None and depth == len(separators):
+            pad = "\n" + indent * (depth + 1)
+            separators.append((pad, "," + pad))
         if isinstance(value, AST):
-            prefix, suffix = type(value).__name__ + "(", ")"
-            named = annotate_fields
+            cls = type(value)
+            append(cls.__name__)
+            append("(")
             names = value._fields
-            if include_attributes:
+            count = len(names)
+            if include_attributes and value._attributes:
                 names += value._attributes
-            for key in names:
-                if key in value._attributes:
-                    named = True
-                if not hasattr(value, key):
+            named = annotate_fields
+            simple = True
+            size = 0
+            # Only short nodes with simple children can stay on one line.
+            if indent is not None:
+                marks = []
+            for i, key in enumerate(names):
+                child = getattr(value, key, _MISSING)
+                if child is _MISSING or (child is None and getattr(cls, key, False) is None):
                     named = True
                     continue
-                child = getattr(value, key)
-                if child is None and getattr(type(value), key, False) is None:
-                    named = True
-                    continue
-                text, leaf = render(child, depth + 1)
-                parts.append((key + "=" if named else "") + text)
+                if indent is not None:
+                    if size < 3:
+                        marks.append(len(parts))
+                    append(separators[depth][1 if size else 0])
+                elif size:
+                    append(", ")
+                size += 1
+                if named or i >= count:
+                    append(key)
+                    append("=")
+                leaf = render(child, depth + 1)
                 simple = simple and leaf
-        elif isinstance(value, list):
-            prefix, suffix = "[", "]"
-            parts = [render(item, depth + 1)[0] for item in value]
-            simple = False
-        else:
-            return repr(value), True
-        if not parts:
-            return prefix + suffix, True
-        if unit is None or (simple and len(parts) <= 3):
-            return prefix + ", ".join(parts) + suffix, False
-        pad = "\n" + unit * (depth + 1)
-        return prefix + pad + ("," + pad).join(parts) + suffix, False
+            if indent is not None and simple and 0 < size <= 3:
+                parts[marks[0]] = ""
+                for pos in marks[1:]:
+                    parts[pos] = ", "
+            append(")")
+            return not size
+        if isinstance(value, list):
+            append("[")
+            for i, item in enumerate(value):
+                if indent is not None:
+                    append(separators[depth][1 if i else 0])
+                elif i:
+                    append(", ")
+                render(item, depth + 1)
+            append("]")
+            return not value
+        append(repr(value))
+        return True
 
-    return render(node, 0)[0]
+    render(node, 0)
+    return "".join(parts)
 
 
 def get_docstring(node, clean=True):

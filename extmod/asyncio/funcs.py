@@ -90,18 +90,13 @@ def wait_for_ms(aw, /, timeout):
     return wait_for(aw, timeout, core.sleep_ms)
 
 
-class _Remove:
-    @staticmethod
-    def remove(t, /):
-        pass
-
-
 def gather(*aws, return_exceptions=False):
     # Register callbacks now, even if the caller waits later.
     ts = [core._promote_to_task(aw) for aw in aws]
-    gather_task = None
+    waiters = core.TaskQueue()
     remaining = 0
     error = None
+    cancelling = False
 
     def done(t, er, /):
         nonlocal remaining, error
@@ -110,8 +105,8 @@ def gather(*aws, return_exceptions=False):
             error = er
         elif remaining:
             return
-        if gather_task is not None and gather_task.data is _Remove:
-            core._task_queue.push(gather_task)
+        while waiters.peek():
+            core._task_queue.push(waiters.pop())
 
     for t in ts:
         if t.state is True:
@@ -125,50 +120,43 @@ def gather(*aws, return_exceptions=False):
 
     finished = False
 
-    def wait():
-        nonlocal gather_task, error, finished
-        if finished:
-            if error is not None:
-                raise error
-            return ts
-        gather_task = core.cur_task
-        cancelled = isinstance(error, core.CancelledError)
-        while remaining and (error is None or cancelled):
-            gather_task.data = _Remove
-            try:
-                yield
-            except core.CancelledError as er:
-                # Keep the callbacks until all children have left their finally blocks.
-                error = er
-                cancelled = True
-                for t in ts:
-                    if t.state is done:
-                        t.cancel()
-
-        for i in range(len(ts)):
-            t = ts[i]
-            if t.state is done:
-                # An exception woke us early. Let the other children keep running.
-                t.state = True
-            elif isinstance(t.data, StopIteration):
-                ts[i] = t.data.value
-            else:
-                ts[i] = t.data
-        finished = True
-        gather_task = None
-        if error is not None:
-            raise error
-        return ts
-
     def cancel():
-        nonlocal error
-        if finished or not remaining:
+        nonlocal error, cancelling
+        if error is not None or not remaining:
             return False
         error = core.CancelledError()
+        cancelling = True
         for t in ts:
             if t.state is done:
                 t.cancel()
         return True
+
+    def wait():
+        nonlocal finished
+        # Only cancellation of the group must join all children's cleanup.
+        while remaining and (error is None or cancelling):
+            waiters.push(core.cur_task)
+            core.cur_task.data = waiters
+            try:
+                yield
+            except core.CancelledError:
+                if not cancel() and not cancelling:
+                    raise
+
+        if not finished:
+            finished = True
+            for i in range(len(ts)):
+                t = ts[i]
+                if t.state is done:
+                    # An exception woke us early. Let the other children keep running.
+                    t.state = True
+                elif isinstance(t.data, StopIteration):
+                    ts[i] = t.data.value
+                else:
+                    ts[i] = t.data
+        if error is not None:
+            raise error
+        return ts
 
     return _Group(wait, cancel)
 

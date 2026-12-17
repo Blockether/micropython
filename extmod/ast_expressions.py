@@ -176,7 +176,7 @@ class Parser:
             elif self.take("["):
                 node = self.mark(a.Subscript(node, self._slices(), a.Load()), start)
             elif self.take("("):
-                args, keywords = self.call_args()
+                args, keywords = self.call_args(generator=True)
                 node = self.mark(a.Call(node, args, keywords), start)
             else:
                 return node
@@ -292,7 +292,7 @@ class Parser:
             generators.append(a.comprehension(target, iterable, tests, is_async))
         return generators
 
-    def call_args(self, close=")"):
+    def call_args(self, close=")", generator=False):
         args, keywords = [], []
         unpack = False
         while self.peek() != close:
@@ -313,7 +313,7 @@ class Parser:
                     raise SyntaxError("positional argument after keyword argument")
                 item = self.named()
                 if self.peek() in ("for", "async"):
-                    if args:
+                    if args or not generator:
                         raise SyntaxError("generator expression must be parenthesized")
                     generators = self._generators()
                     self.expect(close)
@@ -324,13 +324,13 @@ class Parser:
         self.expect(close)
         return args, keywords
 
-    def _parameter(self, annotated):
+    def _parameter(self, annotated, vararg=False):
         start = self.pos
         name = self.name()
         annotation = None
         if annotated and self.take(":"):
             pos = self.pos
-            if self.take("*"):
+            if vararg and self.take("*"):
                 annotation = self.mark(a.Starred(self.binary(), a.Load()), pos)
             else:
                 annotation = self.expression()
@@ -355,7 +355,7 @@ class Parser:
                     raise SyntaxError("duplicate *")
                 keyword_only = True
                 if self.peek() != ",":
-                    vararg = self._parameter(annotated)
+                    vararg = self._parameter(annotated, vararg=True)
             else:
                 arg = self._parameter(annotated)
                 default = self.expression() if self.take("=") else None
@@ -376,7 +376,6 @@ class Parser:
         return a.arguments(positional, args, vararg, kwonly, kw_defaults, kwarg, defaults)
 
     def _strings(self):
-        start = self.pos
         parts = []
         formatted = False
         kind = None
@@ -389,7 +388,6 @@ class Parser:
             prefix = text[:q].lower()
             if binary is None:
                 binary = "b" in prefix
-                kind = "u" if text[:q] == "u" else None
             elif binary != ("b" in prefix):
                 raise SyntaxError("cannot mix bytes and nonbytes literals")
             width = 3 if text[q : q + 3] == text[q] * 3 else 1
@@ -397,11 +395,16 @@ class Parser:
             if "f" in prefix:
                 formatted = True
                 formatter = _FString(body, "r" in prefix, self.tokens[self.pos], q + width)
-                parts.extend(formatter.parts(False))
+                parts.extend(formatter.parts(0))
             else:
                 value = _decode(body, "r" in prefix, binary)
                 self.pos += 1
-                parts.append(self.mark(a.Constant(value, kind), self.pos - 1))
+                part_kind = "u" if text[:q] == "u" else None
+                if not parts and not formatted:
+                    kind = part_kind
+                    if _quote(self.peek()) < 0:
+                        return a.Constant(value, kind)
+                parts.append(self.mark(a.Constant(value, part_kind), self.pos - 1))
                 continue
             self.pos += 1
         if not formatted:
@@ -489,16 +492,22 @@ def _decode(text, raw, binary):
 
 
 def _joined(parts):
+    # Fold adjacent constants before dropping empty runs: even an empty
+    # literal contributes its source span and the first literal sets kind.
     nodes = []
-    for node in parts:
+    i = 0
+    while i < len(parts):
+        node = parts[i]
+        i += 1
         if isinstance(node, a.Constant):
+            start = i - 1
+            while i < len(parts) and isinstance(parts[i], a.Constant):
+                i += 1
+            if i > start + 1:
+                node.value = "".join(parts[j].value for j in range(start, i))
+                node.end_lineno = parts[i - 1].end_lineno
+                node.end_col_offset = parts[i - 1].end_col_offset
             if not node.value:
-                continue
-            if nodes and isinstance(nodes[-1], a.Constant):
-                previous = nodes[-1]
-                previous.value += node.value
-                previous.end_lineno = node.end_lineno
-                previous.end_col_offset = node.end_col_offset
                 continue
         nodes.append(node)
     return nodes
@@ -530,7 +539,7 @@ class _FString:
         node.end_lineno, node.end_col_offset = self.location(end)
         return node
 
-    def parts(self, spec):
+    def parts(self, depth):
         result = []
         start = self.pos
         data = self.data
@@ -540,7 +549,7 @@ class _FString:
                 self.pos += 1
                 continue
             literal = _decode(data[start:self.pos].decode(), self.raw, False)
-            if not spec and data[self.pos + 1] == c:
+            if not depth and data[self.pos + 1] == c:
                 self.pos += 2
                 node = a.Constant(literal + chr(c), None)
                 result.append(self.mark(node, self.location(start), self.pos))
@@ -549,12 +558,14 @@ class _FString:
                     node = a.Constant(literal, None)
                     result.append(self.mark(node, self.location(start), self.pos))
                 if c == 125:
-                    if spec:
+                    if depth:
                         return _joined(result)
                     raise SyntaxError("single '}' in f-string")
-                self.field(result)
+                if depth >= 3:
+                    raise SyntaxError("f-string: expressions nested too deeply")
+                self.field(result, depth)
             start = self.pos
-        if spec:
+        if depth:
             raise SyntaxError("missing '}' in f-string")
         if start < self.pos:
             literal = _decode(data[start:self.pos].decode(), self.raw, False)
@@ -588,13 +599,27 @@ class _FString:
             i += 1
         raise SyntaxError("missing '}' in f-string")
 
-    def field(self, result):
+    def skip_space(self, i):
+        data = self.data
+        while True:
+            if data[i] in b" \t\r\n\f":
+                i += 1
+            elif data[i] == 35:
+                i = data.find(b"\n", i)
+                if i < 0:
+                    raise SyntaxError("missing '}' in f-string")
+            elif data[i:i + 2] == b"\\\n":
+                i += 2
+            else:
+                return i
+
+    def field(self, result, depth):
         data = self.data
         begin = self.location(self.pos)
         start = self.pos + 1
         end = self.separator(start)
         # The parentheses allow line breaks and indentation inside a field.
-        tokens = tokenize(b"(" + data[start:end] + b"\n)")
+        tokens = tokenize(b"(" + data[start:end] + b")")
         row, col = begin
         parser = Parser(
             [
@@ -613,22 +638,22 @@ class _FString:
         parser.expect(")")
         debug = data[end] == 61
         if debug:
-            end += 1
-            while data[end] in b" \t\r\n\f":
-                end += 1
+            end = self.skip_space(end + 1)
             literal = data[start:end].decode()
+            if "#" in literal:
+                literal = "\n".join(line.split("#", 1)[0] for line in literal.split("\n"))
             result.append(self.mark(a.Constant(literal, None), self.location(start), end))
         conversion = -1
         if data[end] == 33:
             if data[end + 1] not in b"sra":
                 raise SyntaxError("invalid f-string conversion")
             conversion = data[end + 1]
-            end += 2
+            end = self.skip_space(end + 2)
         spec = None
         self.pos = end + 1
         if data[end] == 58:
             colon = self.location(end)
-            parts = self.parts(True)
+            parts = self.parts(depth + 1)
             spec = self.mark(a.JoinedStr(parts), colon, self.pos)
             self.pos += 1
         elif data[end] != 125:

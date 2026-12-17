@@ -75,10 +75,19 @@ def _path(value):
     if hasattr(value, "__fspath__"):
         value = value.__fspath__()
     if isinstance(value, bytes):
-        return value.decode()
+        value = value.decode()
     if not isinstance(value, str):
         raise TypeError("expected a string, bytes or path-like object")
+    if "\0" in value:
+        raise ValueError("embedded null byte")
     return value
+
+
+def _base64(raw):
+    # MicroPython's Python encoder grows an integer across the entire input.
+    # Split on triples so only the last block can contain padding.
+    return b"".join(binascii.b2a_base64(raw[i:i + 768]).strip()
+                    for i in range(0, len(raw), 768)).decode()
 
 
 def _options(args, shell, cwd, env, stdin):
@@ -98,6 +107,8 @@ def _options(args, shell, cwd, env, stdin):
         requested = {_path(k): _path(v) for k, v in env.items()}
         if sys.platform in ("win32", "windows"):
             requested = {k.upper(): v for k, v in requested.items()}
+        if any("=" in key[1:] for key in requested):
+            raise ValueError("illegal environment variable name")
         inherited = os.environ.copy()
         if not requested or any(k not in requested for k in inherited):
             raise ValueError("Vis subprocesses cannot remove inherited variables. "
@@ -113,7 +124,7 @@ def _options(args, shell, cwd, env, stdin):
             options["stdin"] = data
         else:
             raw = data.encode() if isinstance(data, str) else data
-            options["stdin"] = {"base64": binascii.b2a_base64(raw).strip().decode()}
+            options["stdin"] = {"base64": _base64(raw)}
     elif stdin not in (None, DEVNULL):
         raise ValueError("Unsupported subprocess stdin")
     return options
@@ -135,20 +146,31 @@ class _Pipe:
         self.close()
 
 
+def _send_options(data, last):
+    if isinstance(data, str):
+        yield dict(text=data, is_enter=False, is_last=last)
+        return
+    raw = data if isinstance(data, bytes) else bytes(memoryview(data))
+    # Leave room for both the base64 and the JSON envelope on small heaps.
+    size = 16384
+    for start in range(0, len(raw) or int(last), size):
+        chunk = raw[start:start + size]
+        encoded = _base64(chunk)
+        yield dict(data={"base64": encoded}, is_last=last and start + len(chunk) == len(raw))
+
+
 class _Input(_Pipe):
     def send(self, data, last):
         self._check()
         p = self.process
-        if p.text_mode:
-            if not isinstance(data, str):
-                raise TypeError("expected text input")
-        else:
-            data = bytes(memoryview(data)).decode("utf-8", "replace")
+        if p.text_mode != isinstance(data, str):
+            raise TypeError("expected text input" if p.text_mode else "expected binary input")
         if last:
             self.closed = True
         if p.returncode is None:
             try:
-                p._operation("send", text=data, is_enter=False, is_last=last)
+                for options in _send_options(data, last):
+                    p._operation("send", **options)
                 return
             except Exception:
                 if p.poll() is None:
@@ -160,6 +182,10 @@ class _Input(_Pipe):
         self.send(data, False)
         return len(data)
 
+    def writelines(self, lines):
+        for line in lines:
+            self.write(line)
+
     def flush(self):
         self._check()
 
@@ -168,19 +194,71 @@ class _Input(_Pipe):
             self.send("" if self.process.text_mode else b"", True)
 
 
-class _Output(_Pipe):
+class _Reader(_Pipe):
+    def __init__(self, process):
+        super().__init__(process)
+        self.data = "" if process.text_mode else b""
+        self.pos = 0
+
     def close(self):
         self.closed = True
 
-    def read(self, size=-1):
+    def _update(self, data, final):
+        # Snapshots/logs cover the stream from offset zero. Keep the read cursor
+        # across updates and final delivery, in characters for text and bytes otherwise.
+        if self.process.text_mode:
+            if not final and data.endswith("\r"):
+                data = data[:-1]  # The LF may arrive in the next snapshot.
+            self.data = data.replace("\r\n", "\n").replace("\r", "\n")
+        else:
+            self.data = data.encode()
+
+    def _take(self, size, line, short=False):
+        start = self.pos
+        end = len(self.data)
+        ready = self.process.returncode is not None or (short and start < end)
+        if size is not None and size >= 0 and start + size <= end:
+            end = start + size
+            ready = True
+        if line:
+            newline = self.data.find("\n" if self.process.text_mode else b"\n", start, end)
+            if newline >= 0:
+                end = newline + 1
+                ready = True
+        if ready:
+            self.pos = end
+            value = self.data[start:end]
+            return bytes(value) if isinstance(value, bytearray) else value
+
+
+class _Output(_Reader):
+    def _read(self, size, line):
         self._check()
-        self.process.wait()
-        return self.data.read(size)
+        p = self.process
+        if not line and (size is None or size < 0):
+            p.wait()
+        while True:
+            data = self._take(size, line)
+            if data is not None:
+                return data
+            if self.name in p._raw:
+                if not p._read_page(self.name):
+                    p._wait_once(0.05)
+                continue
+            snapshot = p._operation("snapshot")["snapshot"]
+            p._settle(snapshot)
+            if p.returncode is None:
+                self._update(p._stream(snapshot, self.name), False)
+                data = self._take(size, line)
+                if data is not None:
+                    return data
+                p._wait_once(0.05)
+
+    def read(self, size=-1):
+        return self._read(size, False)
 
     def readline(self, size=-1):
-        self._check()
-        self.process.wait()
-        return self.data.readline(size)
+        return self._read(size, True)
 
     def __iter__(self):
         while True:
@@ -206,6 +284,30 @@ class _Process:
         if stderr != STDOUT:
             self._streams.append(("stderr", stderr, self.stderr))
 
+        # Only separate streams have byte logs. Merged output uses the ordered text log.
+        self._raw = {}
+        for name, sink, pipe in self._streams:
+            if not self.text_mode and name != "out" and sink not in (None, DEVNULL):
+                self._raw[name] = bytearray()
+            if pipe is not None:
+                pipe.name = name
+                if name in self._raw:
+                    pipe.data = self._raw[name]
+
+    def _append_page(self, name, offset, page):
+        buf = self._raw[name]
+        # An async reader and the completion task may request the same page.
+        if offset != len(buf):
+            return True
+        # Limit the decoder's temporary list of single-byte objects.
+        encoded = page["base64"]
+        chunk = b"".join(binascii.a2b_base64(encoded[i:i + 1024].encode())
+                         for i in range(0, len(encoded), 1024))
+        if page["next"] != offset + len(chunk):
+            raise SubprocessError("invalid shell stream offset")
+        buf.extend(chunk)
+        return bool(chunk) and not page["eof"]
+
     def _started(self, started):
         self._handle = {"id": started["id"]}
         if started.get("token"):
@@ -215,7 +317,7 @@ class _Process:
 
     def _logs_needed(self, snapshot):
         for name, sink, _ in self._streams:
-            if sink != DEVNULL and (snapshot.get(name + "_omitted_chars") or (
+            if name not in self._raw and sink != DEVNULL and (snapshot.get(name + "_omitted_chars") or (
                 name == "out" and snapshot.get("is_eof") is False
             )):
                 yield name
@@ -224,12 +326,20 @@ class _Process:
         return await _async("session.shell_operation", handle=self._handle,
                             operation=operation, options=options)
 
+    async def _read_page_async(self, name):
+        offset = len(self._raw[name])
+        page = await self._op_async("read_bytes", stream=name, offset=offset)
+        return self._append_page(name, offset, page)
+
     async def _settle_async(self, snapshot):
         self._snapshot = snapshot
         self.pid = snapshot.get("pid") or self.pid
         if self.returncode is not None or snapshot.get("status") in (None, "running", "starting"):
             return
         # Keep the gateway's bounded snapshot separate from the complete logs.
+        for name in self._raw:
+            while await self._read_page_async(name):
+                pass
         output = snapshot.copy()
         for name in self._logs_needed(snapshot):
             output[name] = await self._op_async("logs", stream=name, offset=0, max_pages=1000000)
@@ -262,12 +372,17 @@ class _Process:
         for name, sink, pipe in self._streams:
             if sink == DEVNULL:
                 continue
+            if name in self._raw:
+                if pipe is None:
+                    data = bytes(self._raw[name])
+                    try:
+                        sink.write(data)
+                    except TypeError:
+                        sink.write(data.decode("utf-8", "replace"))
+                continue
             data = snapshot.get(name) or ""
             if pipe is not None:
-                if self.text_mode:
-                    pipe.data = io.StringIO(data.replace("\r\n", "\n").replace("\r", "\n"))
-                else:
-                    pipe.data = io.BytesIO(data.encode())
+                pipe._update(data, True)
             elif data and sink is None:
                 (sys.stderr if name == "stderr" else sys.stdout).write(data)
             elif data:
@@ -285,6 +400,10 @@ class Popen(_Process):
             raise RuntimeError(_OFF)
         if executable is not None or preexec_fn is not None or not close_fds:
             raise ValueError("Unsupported subprocess launch options")
+        if bufsize is not None and not isinstance(bufsize, int):
+            raise TypeError("bufsize must be an integer")
+        if text is not None and universal_newlines is not None and bool(text) != bool(universal_newlines):
+            raise SubprocessError("text and universal_newlines disagree")
         if encoding and encoding.lower().replace("-", "") != "utf8":
             raise ValueError("Vis shell streams use UTF-8")
         self.text_mode = bool(text or universal_newlines or encoding or errors)
@@ -298,10 +417,26 @@ class Popen(_Process):
         return _host("session.shell_operation", handle=self._handle, operation=operation,
                      options=options)
 
+    def _read_page(self, name):
+        offset = len(self._raw[name])
+        page = self._operation("read_bytes", stream=name, offset=offset)
+        return self._append_page(name, offset, page)
+
+    def _drain_raw(self, name):
+        while self._read_page(name):
+            pass
+
+    def _stream(self, snapshot, name):
+        if name in self._logs_needed(snapshot):
+            return self._operation("logs", stream=name, offset=0, max_pages=1000000)
+        return snapshot.get(name) or ""
+
     def _settle(self, snapshot):
         self.pid = snapshot.get("pid") or self.pid
         if snapshot.get("status") in (None, "running", "starting"):
             return
+        for name in self._raw:
+            self._drain_raw(name)
         for name in self._logs_needed(snapshot):
             snapshot[name] = self._operation("logs", stream=name, offset=0, max_pages=1000000)
         self._deliver(snapshot)
@@ -344,7 +479,25 @@ class Popen(_Process):
 
     def communicate(self, input=None, timeout=None):
         self._feed(input)
-        self.wait(timeout)
+        try:
+            self.wait(timeout)
+        except TimeoutExpired as exc:
+            # Timeouts expose raw bytes even in text mode. Don't move the
+            # cursors: communicate() may be retried after the child exits.
+            if self.stdout is not None or self.stderr is not None:
+                snapshot = self._operation("snapshot")["snapshot"]
+                for name, _, pipe in self._streams:
+                    if pipe is not None:
+                        if name in self._raw:
+                            self._drain_raw(name)
+                            partial = bytes(self._raw[name]) or None
+                        else:
+                            partial = self._stream(snapshot, name).encode() or None
+                        if pipe is self.stdout:
+                            exc.output = exc.stdout = partial
+                        else:
+                            exc.stderr = partial
+            raise
         return tuple(pipe.read() if pipe is not None else None for pipe in (self.stdout, self.stderr))
 
     def kill(self):
@@ -422,9 +575,8 @@ class ShellTask:
         return {key: snapshot[key] for key in keys if key in snapshot}
 
     async def send(self, text, *, eof=False):
-        if not isinstance(text, str):
-            text = bytes(text).decode("utf-8", "replace")
-        await self._process._op_async("send", text=text, is_enter=False, is_last=eof)
+        for options in _send_options(text, eof):
+            await self._process._op_async("send", **options)
 
     def facts(self):
         snapshot = self._process._snapshot
@@ -452,7 +604,14 @@ def run(*popenargs, input=None, capture_output=False, timeout=_DEFAULT, check=Fa
     if input is not None:
         if kwargs.get("stdin") is not None:
             raise ValueError("stdin and input cannot both be used")
-        kwargs["stdin"] = PIPE
+        # Send binary input at launch when no interactive pipe is needed.
+        if isinstance(input, (bytes, bytearray, memoryview)) and not any(
+            kwargs.get(k) for k in ("text", "encoding", "errors", "universal_newlines")
+        ):
+            kwargs["stdin"] = io.BytesIO(bytes(input))
+            input = None
+        else:
+            kwargs["stdin"] = PIPE
     if capture_output:
         if kwargs.get("stdout") is not None or kwargs.get("stderr") is not None:
             raise ValueError("stdout and stderr cannot be used with capture_output")
@@ -467,10 +626,9 @@ def run(*popenargs, input=None, capture_output=False, timeout=_DEFAULT, check=Fa
                     return ShellTask(p, check)
             timeout = None
         return _complete(p, timeout, check)
-    except TimeoutExpired as exc:
+    except TimeoutExpired:
         p.kill()
-        exc.output, exc.stderr = p.communicate()
-        exc.stdout = exc.output
+        p.wait()
         raise
     except BaseException:
         p.kill()
@@ -521,13 +679,14 @@ class _AsyncInput:
 
     def _queue(self, data, last):
         previous = self._pending
-        text = bytes(memoryview(data)).decode("utf-8", "replace")
+        raw = data if isinstance(data, bytes) else bytes(memoryview(data))
 
         async def send():
             if previous is not None:
                 await previous
             if self.process.returncode is None:
-                await self.process._op_async("send", text=text, is_enter=False, is_last=last)
+                for options in _send_options(raw, last):
+                    await self.process._op_async("send", **options)
 
         self._closed = last
         self._pending = asyncio.create_task(send())
@@ -563,17 +722,42 @@ class _AsyncInput:
     wait_closed = drain
 
 
-class _AsyncOutput:
-    def __init__(self, process):
-        self.process = process
+class _AsyncOutput(_Reader):
+    async def _read_async(self, n, line):
+        p = self.process
+        if n < 0 and not line:
+            await p.wait()
+        while True:
+            data = self._take(n, line, not line)
+            if data is not None:
+                return data
+            if p._error is not None:
+                raise p._error
+            if self.name in p._raw:
+                if not await p._read_page_async(self.name) and p.returncode is None:
+                    await asyncio.sleep_ms(50)
+                continue
+            snapshot = (await p._op_async("snapshot"))["snapshot"]
+            if snapshot.get("status") not in (None, "running", "starting"):
+                await p.wait()
+                continue
+            if self.name in p._logs_needed(snapshot):
+                text = await p._op_async("logs", stream=self.name, offset=0, max_pages=1000000)
+            else:
+                text = snapshot.get(self.name) or ""
+            # Completion can deliver the final logs during either await.
+            if p.returncode is None:
+                self._update(text, False)
+                data = self._take(n, line, not line)
+                if data is not None:
+                    return data
+                await asyncio.sleep_ms(50)
 
     async def read(self, n=-1):
-        await self.process.wait()
-        return self.data.read(n)
+        return await self._read_async(n, False)
 
     async def readline(self):
-        await self.process.wait()
-        return self.data.readline()
+        return await self._read_async(-1, True)
 
 
 class Process(_Process):

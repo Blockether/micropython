@@ -39,6 +39,16 @@ class Host:
                 snapshot.update(status="finished", exit=self.exit, stdout="tail",
                                 stdout_omitted_chars=1, stderr="error", duration_ms=345)
             return {"snapshot": snapshot}
+        if args["operation"] == "read_bytes":
+            options = args["options"]
+            assert options["offset"] == 0
+            if self.pending:
+                return dict(base64="", next=0, eof=False)
+            if options["stream"] == "stdout":
+                return dict(base64="b3V0Cg==", next=4, eof=True)
+            if self.exit == 2:
+                return dict(base64="ZXJyb3I=", next=5, eof=True)
+            return dict(base64="b29wcw==", next=4, eof=True)
         if args["operation"] == "logs":
             assert args["options"]["stream"] == "stdout"
             return "out\n"
@@ -157,7 +167,7 @@ async def test_async():
                                          waiting_for_input=True)
     assert task.pid == 43 and task.stdout == "partial" and task.facts()["duration_ms"] == 123
     await task.send(b"answer", eof=True)
-    assert host.calls[-1][1]["options"] == dict(text="answer", is_enter=False, is_last=True)
+    assert host.calls[-1][1]["options"] == dict(data={"base64": "YW5zd2Vy"}, is_last=True)
     host.pending = False
     host.exit = 2
     assert (await task.snapshot())["stdout"] == "tail"

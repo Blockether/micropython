@@ -46,26 +46,37 @@ def _pair(key, value):
     return _text(key) + ": " + _text(value)
 
 
+def _type_comment(node, ignores=None):
+    if ignores and getattr(node, "lineno", None) in ignores:
+        return " # type: ignore" + ignores[node.lineno]
+    value = getattr(node, "type_comment", None)
+    return " # type: " + value if value is not None else ""
+
+
+def _parameter(arg, default=None):
+    text = _text(arg) + ("=" + _text(default) if default else "")
+    comment = _type_comment(arg)
+    # The comma must precede the comment, including on the last parameter.
+    return text + "," + comment + "\n" if comment else text + ","
+
+
 def _arguments(node):
     args = node.posonlyargs + node.args
     start = len(args) - len(node.defaults)
     parts = []
     for i, arg in enumerate(args):
-        part = _text(arg)
-        if i >= start:
-            part += "=" + _text(node.defaults[i - start])
-        parts.append(part)
+        parts.append(_parameter(arg, node.defaults[i - start] if i >= start else None))
         if i + 1 == len(node.posonlyargs):
-            parts.append("/")
+            parts.append("/,")
     if node.vararg:
-        parts.append("*" + _text(node.vararg))
+        parts.append("*" + _parameter(node.vararg))
     elif node.kwonlyargs:
-        parts.append("*")
+        parts.append("*,")
     for arg, default in zip(node.kwonlyargs, node.kw_defaults):
-        parts.append(_text(arg) + ("=" + _text(default) if default else ""))
+        parts.append(_parameter(arg, default))
     if node.kwarg:
-        parts.append("**" + _text(node.kwarg))
-    return ", ".join(parts)
+        parts.append("**" + _parameter(node.kwarg))
+    return " ".join(parts).rstrip(",")
 
 
 def _formatted(node):
@@ -97,12 +108,16 @@ def _text(n, minimum=0):
     if k == "Constant":
         if n.value is Ellipsis:
             return "..."
-        if type(n.value) is float and n.value == float("inf"):
-            return "1e1000"
-        return ("u" if getattr(n, "kind", None) == "u" else "") + repr(n.value)
+        text = repr(n.value)
+        if type(n.value) in (float, complex):
+            text = text.replace("inf", "1e1000")
+        # Edited constants can carry a sign. It binds less tightly than power.
+        if minimum > 13 and text.startswith("-"):
+            return "(" + text + ")"
+        return ("u" if getattr(n, "kind", None) == "u" else "") + text
     if k == "Attribute":
         base = _text(n.value, 16)
-        if _kind(n.value) == "Constant" and type(n.value.value) is int:
+        if _kind(n.value) == "Constant" and type(n.value.value) is int and n.value.value >= 0:
             base += " "
         return base + "." + n.attr
     if k == "Slice":
@@ -270,13 +285,13 @@ def _simple(n):
     return _text(n)
 
 
-def _suite(lines, indent, header, body):
-    lines.append(indent + header + ":")
+def _suite(lines, indent, header, body, ignores, comment=""):
+    lines.append(indent + header + ":" + comment)
     for stmt in body:
-        _statement(lines, indent + "    ", stmt)
+        _statement(lines, indent + "    ", stmt, ignores)
 
 
-def _statement(lines, indent, n, star=False):
+def _statement(lines, indent, n, ignores, star=False):
     k = _kind(n)
     prefix = "async " if k.startswith("Async") else ""
     if k in ("FunctionDef", "AsyncFunctionDef", "ClassDef"):
@@ -295,7 +310,13 @@ def _statement(lines, indent, n, star=False):
     elif k in ("For", "AsyncFor"):
         head = prefix + "for " + _text(n.target) + " in " + _text(n.iter)
     elif k in ("With", "AsyncWith"):
-        head = prefix + "with " + _join(n.items)
+        items = _join(n.items)
+        # A sole parenthesized expression can be read as the manager list.
+        first = n.items[0]
+        if (len(n.items) == 1 and not first.optional_vars
+                and _kind(first.context_expr) in ("Tuple", "GeneratorExp", "Yield", "YieldFrom")):
+            items = "(" + items + ")"
+        head = prefix + "with " + items
     elif k in ("Try", "TryStar"):
         head = "try"
     elif k == "ExceptHandler":
@@ -305,30 +326,31 @@ def _statement(lines, indent, n, star=False):
         if n.name:
             head += " as " + n.name
     elif k == "Match":
-        _suite(lines, indent, "match " + _text(n.subject), n.cases)
+        _suite(lines, indent, "match " + _text(n.subject), n.cases, ignores)
         return
     elif k == "match_case":
         head = "case " + _text(n.pattern) + (" if " + _text(n.guard) if n.guard else "")
     else:
-        lines.append(indent + _simple(n))
+        lines.append(indent + _simple(n) + _type_comment(n, ignores))
         return
-    _suite(lines, indent, head, n.body)
+    _suite(lines, indent, head, n.body, ignores, _type_comment(n, ignores))
     for handler in getattr(n, "handlers", ()):
-        _statement(lines, indent, handler, k == "TryStar")
+        _statement(lines, indent, handler, ignores, k == "TryStar")
     if getattr(n, "orelse", None):
-        _suite(lines, indent, "else", n.orelse)
+        _suite(lines, indent, "else", n.orelse, ignores)
     if getattr(n, "finalbody", None):
-        _suite(lines, indent, "finally", n.finalbody)
+        _suite(lines, indent, "finally", n.finalbody, ignores)
 
 
 def unparse(node):
     """Return source for the current tree, including edits made since parsing."""
     lines = []
+    ignores = {item.lineno: item.tag for item in getattr(node, "type_ignores", ())}
     if _kind(node) in ("Module", "Interactive"):
         node = node.body
     if isinstance(node, list):
         for stmt in node:
-            _statement(lines, "", stmt)
+            _statement(lines, "", stmt, ignores)
     else:
-        _statement(lines, "", node)
+        _statement(lines, "", node, ignores)
     return "\n".join(lines)

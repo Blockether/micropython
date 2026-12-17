@@ -19,7 +19,7 @@ def _require(version, minimum, feature):
         raise SyntaxError(feature + " only supported in Python 3.%d and greater" % minimum)
 
 
-def validate(tree, source, version):
+def _minor(version):
     if isinstance(version, tuple):
         major, version = version
         if major != 3:
@@ -28,6 +28,109 @@ def validate(tree, source, version):
         raise TypeError("feature_version must be an integer or (3, minor)")
     if not 4 <= version <= 12:
         raise ValueError("supported feature versions are Python 3.4 through 3.12")
+    return version
+
+
+def legacy(version):
+    return _minor(version) < 7
+
+
+def _field_keywords(token):
+    from ast_expressions import _FString, _quote
+    from ast_tokens import tokenize
+
+    text = token[0]
+    q = _quote(text)
+    if q <= 0 or "f" not in text[:q].lower():
+        return
+    field = _FString(text, False, token, 0)
+    data = field.data
+    i = 0
+    while True:
+        i = data.find(b"{", i)
+        if i < 0:
+            return
+        if data[i + 1] == 123:
+            i += 2
+            continue
+        row, start = field.location(i)
+        end = field.separator(i + 1)
+        tokens = tokenize(b"(" + data[i + 1:end] + b"\n)")
+        for word, line, col in _soft_keywords(tokens):
+            yield word, row + line - 1, col + start if line == 1 else col
+        i = end
+
+
+def _soft_keywords(tokens):
+    # Before 3.7 only 'async def' and its suite reserve async and await.
+    depth = 0
+    scope = None
+    for i, (word, line, col, _, _) in enumerate(tokens):
+        if word == "<indent>":
+            depth += 1
+        elif word == "<dedent>":
+            depth -= 1
+            if scope == depth:
+                scope = None
+        elif scope is not None:
+            if word == "\n" and depth == scope and tokens[i + 1][0] != "<indent>":
+                scope = None
+        elif word == "async" and tokens[i + 1][0] == "def":
+            scope = depth
+        elif word in ("async", "await"):
+            yield word, line, col
+        elif "async" in word or "await" in word:
+            yield from _field_keywords(tokens[i])
+
+
+def parse_legacy(source, mode, version, type_comments):
+    from ast_tokens import tokenize
+
+    # Substitute only identifier tokens. Equal byte widths keep locations and
+    # type comments intact, including after non-ASCII names.
+    names = {}
+    tokens = tokenize(source)
+    lines = None
+    for word, line, col in _soft_keywords(tokens):
+        if lines is None:
+            raw = source.encode()
+            used = {raw[i:i + 5] for i, c in enumerate(raw) if c == 95}
+            lines = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n").split(b"\n")
+        if word not in names:
+            for i in range(65536):
+                name = "_%04x" % i
+                if name.encode() not in used:
+                    used.add(name.encode())
+                    names[word] = name
+                    break
+            else:
+                raise SyntaxError("too many identifiers")
+        if not isinstance(lines[line - 1], bytearray):
+            lines[line - 1] = bytearray(lines[line - 1])
+        lines[line - 1][col:col + 5] = names[word].encode()
+    if lines is not None:
+        source = b"\n".join(lines).decode()
+    tree = a.parse(source, mode=mode, type_comments=type_comments)
+    validate(tree, source, version)
+    if names:
+        original = {name: word for word, name in names.items()}
+        for node in a.walk(tree):
+            if isinstance(node, (a.Constant, a.TypeIgnore)):
+                continue
+            for field, value in a.iter_fields(node):
+                if isinstance(value, str) and field != "type_comment":
+                    if value in original:
+                        setattr(node, field, original[value])
+                    elif "." in value:
+                        parts = [original.get(part, part) for part in value.split(".")]
+                        setattr(node, field, ".".join(parts))
+                elif field == "names" and isinstance(node, (a.Global, a.Nonlocal)):
+                    node.names = [original.get(item, item) for item in value]
+    return tree
+
+
+def validate(tree, source, version):
+    version = _minor(version)
     if version == 12:
         return
 

@@ -62,7 +62,7 @@ class _Statements(Parser):
         elif self.take("for"):
             target = self.targets()
             self.expect("in")
-            it = self.expressions()
+            it = self._sequence(False)
             kind = a.AsyncFor if is_async else a.For
             node = kind(target, it, self.suite(), self.otherwise(), None)
         elif self.take("with"):
@@ -111,16 +111,28 @@ class _Statements(Parser):
         return self.compound(a.If(test, body, rest), start)
 
     def with_items(self):
-        # A leading '(' can also start a tuple context expression.
-        grouped = self.peek() == "(" and self.after_group() == ":"
-        if grouped:
+        # Prefer grouped items, then retry as a single expression (e.g. a
+        # generator, empty tuple or parenthesized assignment expression).
+        if self.peek() == "(" and self.after_group() == ":":
+            start = self.pos
             self.pos += 1
+            try:
+                return self.item_list(True)
+            except SyntaxError:
+                self.pos = start
+        return self.item_list(False)
+
+    def item_list(self, grouped):
         items = []
         while True:
-            context = self.named() if grouped else self.expression()
+            context = self.expression()
             target = None
             if self.take("as"):
-                target = self.primary()
+                if self.take("*"):
+                    start = self.pos - 1
+                    target = self.mark(a.Starred(self.primary(), a.Store()), start)
+                else:
+                    target = self.primary()
                 set_context(target, a.Store())
             items.append(a.withitem(context, target))
             if not self.take(",") or (grouped and self.peek() == ")"):
@@ -176,7 +188,7 @@ class _Statements(Parser):
         elif self.take("continue"):
             node = a.Continue()
         elif self.take("return"):
-            node = a.Return(None if self.peek() in _END else self.expressions())
+            node = a.Return(None if self.peek() in _END else self._sequence(False))
         elif self.take("raise"):
             exc = None if self.peek() in _END else self.expression()
             node = a.Raise(exc, self.expression() if exc and self.take("from") else None)
@@ -270,8 +282,28 @@ class _Statements(Parser):
             i += 1
         return i > self.pos + 2 and self.tokens[i - 1][0] == ":"
 
+    def subject(self):
+        start = self.pos
+        items = []
+        while True:
+            pos = self.pos
+            if self.take("*"):
+                item = self.mark(a.Starred(self.binary(), a.Load()), pos)
+            else:
+                item = self.named()
+            items.append(item)
+            if not self.take(","):
+                if len(items) == 1:
+                    if isinstance(item, a.Starred):
+                        raise SyntaxError("expected comma")
+                    return item
+                break
+            if self.peek() == ":":
+                break
+        return self.mark(a.Tuple(items, a.Load()), start)
+
     def match_block(self):
-        subject = self.expressions()
+        subject = self.subject()
         self.expect(":")
         self.expect("\n")
         self.expect("<indent>")

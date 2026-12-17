@@ -144,11 +144,6 @@ Functions and types
 
     |see_cpython| `python:dict`.
 
-    The object returned by ``dict.keys()`` does not behave as a set view --
-    set operations such as ``&`` or ``|`` against it are not supported.
-
-    - :ref:`cpydiff_types_dict_keys_set`
-
 .. function:: dir()
               dir(object, /)
 

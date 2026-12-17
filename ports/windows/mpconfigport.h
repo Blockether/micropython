@@ -136,7 +136,7 @@
 
 #define MICROPY_PY_OS               (1)
 #if MICROPY_VIS_PROFILE
-#define MICROPY_PY_OS_INCLUDEFILE   "ports/windows/variants/vis/modos.c"
+#define MICROPY_PY_OS_INCLUDEFILE   "ports/windows/variants/vis/os/modos.c"
 #else
 #define MICROPY_PY_OS_INCLUDEFILE   "ports/unix/modos.c"
 #endif

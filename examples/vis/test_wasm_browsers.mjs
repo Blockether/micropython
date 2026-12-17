@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // From Vis: NODE_PATH=apps/vis-companion/node_modules node target/vis-micropython/examples/vis/test_wasm_browsers.mjs 100
-// Requires Playwright browsers and ports/webassembly/build-vis-pyscript.
+// Requires Playwright browsers and ports/webassembly/build-vis.
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -14,7 +14,7 @@ if (!Number.isSafeInteger(count) || count < 1) throw Error("Expected a positive 
 const files = new Map([["/", ["text/html", "<!doctype html>"]]]);
 for (const name of ["wasm.mjs", "wasm_worker.mjs", "session.py", "peer/adapter.py",
     "peer/declarations.py", "wasm.py", "micropython.mjs", "micropython.wasm"]) {
-    const path = name.startsWith("micropython.") ? `../../ports/webassembly/build-vis-pyscript/${name}` : name;
+    const path = name.startsWith("micropython.") ? `../../ports/webassembly/build-vis/${name}` : name;
     const type = name.endsWith(".wasm") ? "application/wasm" : name.endsWith(".mjs") ? "text/javascript" : "text/plain";
     files.set(`/${name}`, [type, await readFile(new URL(path, import.meta.url))]);
 }

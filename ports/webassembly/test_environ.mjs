@@ -1,4 +1,4 @@
-// Run with node test_environ.mjs ./build-vis-pyscript/micropython.mjs
+// Run with node test_environ.mjs ./build-vis/micropython.mjs
 import assert from "node:assert/strict";
 const { loadMicroPython } = await import(process.argv[2]);
 

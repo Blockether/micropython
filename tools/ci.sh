@@ -1230,11 +1230,15 @@ function ci_webassembly_build {
     make ${MAKEOPTS} -C ports/webassembly VARIANT=pyscript
     make ${MAKEOPTS} -C ports/webassembly VARIANT=browser
     make ${MAKEOPTS} -C ports/webassembly VARIANT=browser NPM_VERSION=0.0.0 npm_pack
+    # The vis variant freezes modules that use the Vis grammar.
+    make ${MAKEOPTS} -C mpy-cross BUILD=build-vis CFLAGS_EXTRA=-DMICROPY_VIS_PROFILE=1
+    MICROPY_MPYCROSS="$PWD/mpy-cross/build-vis/mpy-cross" make ${MAKEOPTS} -C ports/webassembly VARIANT=vis
 }
 
 function ci_webassembly_run_tests {
     make -C ports/webassembly VARIANT=pyscript test_min
     make -C ports/webassembly VARIANT=browser test
+    node ports/webassembly/test_environ.mjs "$PWD/ports/webassembly/build-vis/micropython.mjs"
 }
 
 function ci_webassembly_sanitize_build {

@@ -5,10 +5,10 @@ This is the acceptance plan, not a list of shipped features.
 
 ## Prototype and known gaps
 
-Build both ports. From the fork root run:
+Build the `vis` variant of both ports as in the [README](README.md). From the fork root run:
 
 ```sh
-node tools/vis-check.mjs ports/unix/build-standard/micropython ports/webassembly/build-pyscript/micropython.mjs
+node tools/vis-check.mjs ports/unix/build-vis/micropython ports/webassembly/build-vis/micropython.mjs
 ```
 
 Against `vis-python-runtime` commit `b4f2ea313c35c9224547609d5ff3f7909ed9df8b`, both ports compiled

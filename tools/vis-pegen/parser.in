@@ -1,0 +1,75 @@
+# Copyright (c) 2001-2023 Python Software Foundation. All rights reserved.
+# Derived from CPython v3.12.12 Grammar/python.gram (PSF-2.0; see LICENSE).
+import ast as a
+import ast_statements
+
+@tables
+
+
+class Parser(ast_statements._Statements):
+    def simple(self):
+        start = self.pos
+@statements
+        return super().simple()
+
+    def binary(self, minimum=5):
+        start = self.pos
+        token = self.peek()
+        if minimum <= 3 and self.take('not'):
+            left = self.mark(a.UnaryOp(a.Not(), self.binary(3)), start)
+        elif token in _UNARY:
+            self.pos += 1
+            left = self.mark(a.UnaryOp(_UNARY[token](), self.binary(@factor)), start)
+        elif self.take('await'):
+            left = self.mark(a.Await(self.primary()), start)
+        else:
+            left = self.primary()
+        while True:
+            token = self.peek()
+            entry = _BINARY.get(token)
+            if entry and entry[0] >= minimum:
+                self.pos += 1
+                left = self.mark(a.BinOp(left, entry[2](), self.binary(entry[1])), start)
+            elif minimum <= 4 and (token in _COMPARE or token == 'not'):
+                ops, values = [], []
+                while True:
+                    token = self.peek()
+                    if token == 'not' or (token == 'is' and self.peek(1) == 'not'):
+                        token += ' ' + self.peek(1)
+                        self.pos += 1
+                    elif token not in _COMPARE:
+                        break
+                    if token not in _COMPARE:
+                        raise SyntaxError('invalid comparison')
+                    self.pos += 1
+                    ops.append(_COMPARE[token]())
+                    values.append(self.binary())
+                left = self.mark(a.Compare(left, ops, values), start)
+            elif (minimum <= 2 and token == 'and') or (minimum == 1 and token == 'or'):
+                values = [left]
+                while self.take(token):
+                    values.append(self.binary(3 if token == 'and' else 2))
+                left = self.mark(a.BoolOp(a.And() if token == 'and' else a.Or(), values), start)
+            else:
+                return left
+
+
+def parse(source, mode='exec', type_comments=False):
+    if mode == 'func_type':
+        return a.parse(source, mode=mode, type_comments=type_comments)
+    parser = Parser.from_source(source)
+    if mode == 'eval':
+        tree = a.Expression(parser._sequence(False, False))
+        parser.take('\n')
+    elif mode == 'exec':
+        tree = a.Module(parser.block(), [])
+    elif mode == 'single':
+        tree = a.Interactive(parser.statement())
+    else:
+        raise ValueError('invalid mode')
+    if parser.peek():
+        raise SyntaxError('unexpected token')
+    if type_comments:
+        import ast_comments
+        tree = ast_comments.apply(tree, source)
+    return tree

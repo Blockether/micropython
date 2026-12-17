@@ -2,12 +2,16 @@
 
 python3.12 tools/vis-ast.py --emit > /tmp/ast.jsonl
 python3.12 tools/vis-ast.py /path/to/micropython [--locations] [--roundtrip]
+python3.12 tools/vis-ast.py /path/to/micropython --fuzz 20000 --seed 312
 No fixture source is executed. A failing input is printed with its first difference.
 """
 
 import argparse
 import ast
 import json
+import random
+import re
+from pathlib import Path
 import subprocess
 import sys
 from itertools import product
@@ -243,6 +247,83 @@ def boundaries():
         yield "exec", declaration.format(params) + "\n"
 
 
+def productions():
+    # Read flat alternatives from the pinned grammar. Skip PEG predicates,
+    # groups and gathers. Take one item for + and include trailing optionals.
+    grammar = Path(__file__).with_name('vis-pegen').joinpath('python.gram').read_text()
+    rules = {}
+    active = False
+    for line in grammar.splitlines():
+        header = re.match(r'^(\w+)\[([^]]+)\](?: \(memo\))?:(.*)', line)
+        if header:
+            name, kind, line = header.groups()
+            active = kind in ('expr_ty', 'CmpopExprPair*', 'stmt_ty')
+        elif not line.startswith('    | '):
+            continue
+        if not active or name.startswith('invalid_'):
+            continue
+        rhs = re.sub(r' \{ [^{}]* \}', '', line.strip().removeprefix('|')).split(' {')[0].strip()
+        rhs = re.sub(r'\b\w+=', '', rhs)
+        rhs = rhs.replace('[lambda_params]', '').replace('[arguments]', '')
+        rhs = re.sub(r' \[([^]]+)\]$', r' \1', rhs)
+        tokens = rhs.split()
+        if tokens and 'invalid_' not in rhs and all(re.fullmatch(r'''\w+\+?|'[^']+'|"\w+"''', t) for t in tokens):
+            rules.setdefault(name, []).append([t.removesuffix('+') for t in tokens])
+    return rules
+
+
+def fuzz(count, seed, depth):
+    rng = random.Random(seed)
+    rules = productions()
+    leaves = {'NAME': ('x', 'abc', 'π', 'match'), 'NUMBER': ('0', '42', '1j', '1.2e-6'),
+              'AWAIT': ('await',)}
+    atoms = ['x', 'π', '1', '0xCA_FE', 'True', '...', '"α"', 'None', 'f"{x}"']
+    roots = ('expression lambdef inversion comparison bitwise_or bitwise_xor bitwise_and '
+             'shift_expr sum term factor power await_primary primary star_expressions').split()
+    statements = ('assert_stmt', 'raise_stmt', 'return_stmt', 'yield_expr')
+
+    def expand(name, remaining):
+        if name[0] in "'\"":
+            return name[1:-1]
+        if name in leaves:
+            return rng.choice(leaves[name])
+        if remaining == 0 or name not in rules:
+            return rng.choice(atoms)
+        alt = rng.choice(rules[name])
+        return ' '.join(expand(t, remaining - 1) for t in alt)
+
+    seen = set()
+    for _ in range(count * 50):
+        if len(seen) == count:
+            return
+        mode = rng.choice(('eval', 'eval', 'exec'))
+        source = expand(rng.choice(statements if mode == 'exec' else roots), depth)
+        if source in seen or reference(mode, source, False) is None:
+            continue
+        seen.add(source)
+        yield mode, source
+        if len(seen) == count:
+            return
+        parts = source.split()
+        for attempt in range(16):
+            mutated = parts.copy()
+            i = rng.randrange(len(parts))
+            if attempt == 15:
+                mutated.append(')')
+            elif rng.randrange(2):
+                del mutated[i]
+            else:
+                mutated.insert(i, rng.choice(('=', 'if', ':', '*', ',', 'for', '(', ')')))
+            bad = ' '.join(mutated)
+            if bad not in seen and reference(mode, bad, False) is None:
+                seen.add(bad)
+                yield mode, bad
+                break
+        else:
+            raise ValueError(f'could not mutate {source!r}')
+    raise ValueError('increase depth for more unique programs')
+
+
 def reference(mode, source, locations):
     try:
         return ast.dump(ast.parse(source, mode=mode, type_comments=True), include_attributes=locations)
@@ -269,43 +350,80 @@ for line in sys.stdin:
 """
 
 
+def unparse(mode, source):
+    return ast.unparse(ast.parse(source, mode=mode, type_comments=True))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('exe', nargs='?')
     parser.add_argument('--emit', action='store_true')
     parser.add_argument('--locations', action='store_true')
     parser.add_argument('--roundtrip', action='store_true')
+    parser.add_argument('--fuzz', type=int, help='generate N programs (half invalid) instead of fixtures')
+    parser.add_argument('--depth', type=int, choices=range(2, 10), default=5)
+    parser.add_argument('--seed', type=int, default=312)
     args = parser.parse_args()
     if sys.implementation.name != 'cpython' or sys.version_info[:2] != (3, 12):
         parser.error('generate the reference with CPython 3.12')
-    rows = [(m, s, reference(m, s, args.locations)) for m, s in cases()]
+    if args.fuzz is not None:
+        if args.fuzz < 1:
+            parser.error('--fuzz must be positive')
+        args.locations = args.roundtrip = True
+        inputs = fuzz(args.fuzz, args.seed, args.depth)
+    else:
+        inputs = cases()
+    rows = [(m, s, reference(m, s, args.locations)) for m, s in inputs]
     seen = {(m, s) for m, s, _ in rows}
-    for key in boundaries():
+    for key in (() if args.fuzz else boundaries()):
         if key not in seen:
             seen.add(key)
             rows.append((*key, reference(*key, args.locations)))
     if args.emit:
         for mode, source, expected in rows:
-            print(json.dumps(dict(mode=mode, source=source, dump=expected)))
+            row = dict(mode=mode, source=source, dump=expected)
+            if args.fuzz:
+                row['unparse'] = unparse(mode, source) if expected else None
+            print(json.dumps(row))
         return
     if not args.exe:
         parser.error('pass the staged interpreter or --emit')
     requests = ''.join(json.dumps([m, s, args.locations, args.roundtrip]) + '\n' for m, s, _ in rows)
     output = subprocess.run([args.exe, '-X', 'heapsize=32m', '-c', DRIVER], input=requests,
-                            capture_output=True, encoding='utf-8', timeout=60)
+                            capture_output=True, encoding='utf-8', timeout=300 if args.fuzz else 60)
     if output.returncode:
         sys.exit(output.stderr or output.stdout[-500:] or 'interpreter failed')
     errors = 0
+    samples = {}
     for (mode, source, expected), line in zip(rows, output.stdout.splitlines(), strict=True):
         response = json.loads(line)
         actual = response[0] if response is not None else None
-        if actual == expected and expected is not None and args.roundtrip:
+        if actual == expected and expected is not None and args.fuzz:
+            expected = unparse(mode, source)
+            actual = response[1] if len(response) == 2 else None
+        elif actual == expected and expected is not None and args.roundtrip:
             expected = reference(mode, source, False)
             actual = reference(mode, response[1], False) if len(response) == 2 else None
         if actual != expected:
             errors += 1
-            if errors <= 15:
+            if args.fuzz:
+                if expected is None:
+                    kind = 'accepted invalid'
+                elif response is None:
+                    kind = 'rejected valid'
+                elif expected.startswith(('Module(', 'Expression(')):
+                    kind = 'dump'
+                elif reference(mode, source, False) != reference(mode, actual, False):
+                    kind = 'unparse changed tree'
+                else:
+                    kind = 'unparse spelling'
+                samples.setdefault(kind, []).append((len(source), mode, source, expected, actual))
+            elif errors <= 15:
                 print(repr(source), 'expected', str(expected)[:180], 'got', str(actual)[:180])
+    for kind, examples in samples.items():
+        print(kind, len(examples))
+        for _, mode, source, expected, actual in sorted(examples)[:3]:
+            print(mode, repr(source), 'expected', str(expected)[:180], 'got', str(actual)[:180])
     print(f'{len(rows) - errors}/{len(rows)} matched')
     if errors:
         sys.exit(1)

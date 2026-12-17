@@ -269,6 +269,269 @@ static int mp_format_mantissa(mp_large_float_uint_t mantissa, mp_large_float_uin
     return s - buf;
 }
 
+#if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
+
+// Shortest round-trip repr for doubles, as CPython's repr (David Gay's mode 0).
+// Burger & Dybvig free-format digit generation with exact big integers.
+// Bounds are inclusive when the mantissa is even (round-half-even parsing),
+// and a tie on the last digit rounds half to even.
+
+#define REPR_BN_LIMBS (40) // 1280 bits; the worst case needs about 1140
+
+typedef struct _repr_bn_t {
+    uint32_t d[REPR_BN_LIMBS];
+    int n;
+} repr_bn_t;
+
+static void repr_bn_set(repr_bn_t *b, uint64_t v) {
+    b->d[0] = (uint32_t)v;
+    b->d[1] = (uint32_t)(v >> 32);
+    b->n = b->d[1] ? 2 : (b->d[0] ? 1 : 0);
+}
+
+static void repr_bn_shl(repr_bn_t *b, int bits) {
+    int words = bits / 32;
+    bits %= 32;
+    if (b->n == 0) {
+        return;
+    }
+    uint32_t carry = 0;
+    if (bits) {
+        for (int i = 0; i < b->n; i++) {
+            uint32_t v = b->d[i];
+            b->d[i] = (v << bits) | carry;
+            carry = v >> (32 - bits);
+        }
+        if (carry) {
+            b->d[b->n++] = carry;
+        }
+    }
+    if (words) {
+        for (int i = b->n - 1; i >= 0; i--) {
+            b->d[i + words] = b->d[i];
+        }
+        for (int i = 0; i < words; i++) {
+            b->d[i] = 0;
+        }
+        b->n += words;
+    }
+    assert(b->n <= REPR_BN_LIMBS);
+}
+
+static void repr_bn_mul(repr_bn_t *b, uint32_t m) {
+    uint64_t carry = 0;
+    for (int i = 0; i < b->n; i++) {
+        carry += (uint64_t)b->d[i] * m;
+        b->d[i] = (uint32_t)carry;
+        carry >>= 32;
+    }
+    if (carry) {
+        b->d[b->n++] = (uint32_t)carry;
+    }
+    assert(b->n <= REPR_BN_LIMBS);
+}
+
+static void repr_bn_mul_pow10(repr_bn_t *b, int k) {
+    static const uint32_t pow10[10] = {
+        1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000,
+    };
+    for (; k >= 9; k -= 9) {
+        repr_bn_mul(b, pow10[9]);
+    }
+    if (k > 0) {
+        repr_bn_mul(b, pow10[k]);
+    }
+}
+
+static int repr_bn_cmp(const repr_bn_t *a, const repr_bn_t *b) {
+    if (a->n != b->n) {
+        return a->n < b->n ? -1 : 1;
+    }
+    for (int i = a->n - 1; i >= 0; i--) {
+        if (a->d[i] != b->d[i]) {
+            return a->d[i] < b->d[i] ? -1 : 1;
+        }
+    }
+    return 0;
+}
+
+// Compare a + b with c.
+static int repr_bn_cmp_sum(const repr_bn_t *a, const repr_bn_t *b, const repr_bn_t *c) {
+    repr_bn_t sum;
+    int n = a->n > b->n ? a->n : b->n;
+    uint64_t carry = 0;
+    for (int i = 0; i < n; i++) {
+        carry += (uint64_t)(i < a->n ? a->d[i] : 0) + (i < b->n ? b->d[i] : 0);
+        sum.d[i] = (uint32_t)carry;
+        carry >>= 32;
+    }
+    if (carry) {
+        sum.d[n++] = (uint32_t)carry;
+    }
+    sum.n = n;
+    return repr_bn_cmp(&sum, c);
+}
+
+// a -= b, where a >= b.
+static void repr_bn_sub(repr_bn_t *a, const repr_bn_t *b) {
+    int64_t borrow = 0;
+    for (int i = 0; i < a->n; i++) {
+        borrow += (int64_t)a->d[i] - (i < b->n ? b->d[i] : 0);
+        a->d[i] = (uint32_t)borrow;
+        borrow >>= 32;
+    }
+    while (a->n > 0 && a->d[a->n - 1] == 0) {
+        a->n--;
+    }
+}
+
+// Write the shortest digits of f > 0 (finite) into digits; return their count.
+// The value is 0.d1d2...dn * 10**(*decpt).
+static int repr_shortest_digits(double f, char *digits, int *decpt) {
+    union {
+        double f;
+        uint64_t i;
+    } u = { f };
+    uint64_t mant = u.i & (((uint64_t)1 << 52) - 1);
+    int bexp = (int)((u.i >> 52) & 0x7ff);
+    int e2;
+    if (bexp == 0) {
+        e2 = -1074;
+    } else {
+        mant |= (uint64_t)1 << 52;
+        e2 = bexp - 1075;
+    }
+    bool even = !(mant & 1);
+    // Upper gap is twice the lower one at a power of two (except the smallest normal).
+    bool unequal = mant == ((uint64_t)1 << 52) && bexp > 1;
+
+    repr_bn_t r, s, mp, mm;
+    repr_bn_set(&r, mant);
+    repr_bn_set(&s, 1);
+    repr_bn_set(&mp, 1);
+    if (e2 >= 0) {
+        repr_bn_shl(&r, e2 + (unequal ? 2 : 1));
+        repr_bn_shl(&s, unequal ? 2 : 1);
+        repr_bn_shl(&mp, e2 + (unequal ? 1 : 0));
+        repr_bn_set(&mm, 1);
+        repr_bn_shl(&mm, e2);
+    } else {
+        repr_bn_shl(&r, unequal ? 2 : 1);
+        repr_bn_shl(&s, -e2 + (unequal ? 2 : 1));
+        repr_bn_set(&mm, 1);
+        repr_bn_shl(&mp, unequal ? 1 : 0);
+    }
+
+    // Estimate k = ceil(log10(f)); it is exact or one too small.
+    int top_bit = e2 + 63 - __builtin_clzll(mant);
+    int k = (int)ceil(top_bit * 0.30102999566398114 - 1e-10);
+    if (k >= 0) {
+        repr_bn_mul_pow10(&s, k);
+    } else {
+        repr_bn_mul_pow10(&r, -k);
+        repr_bn_mul_pow10(&mp, -k);
+        repr_bn_mul_pow10(&mm, -k);
+    }
+    int c = repr_bn_cmp_sum(&r, &mp, &s);
+    if (even ? c >= 0 : c > 0) {
+        repr_bn_mul(&s, 10);
+        k++;
+    }
+
+    int n = 0;
+    for (;;) {
+        repr_bn_mul(&r, 10);
+        repr_bn_mul(&mp, 10);
+        repr_bn_mul(&mm, 10);
+        int d = 0;
+        while (repr_bn_cmp(&r, &s) >= 0) {
+            repr_bn_sub(&r, &s);
+            d++;
+        }
+        c = repr_bn_cmp(&r, &mm);
+        bool low = even ? c <= 0 : c < 0;
+        c = repr_bn_cmp_sum(&r, &mp, &s);
+        bool high = even ? c >= 0 : c > 0;
+        if (!low && !high) {
+            digits[n++] = (char)('0' + d);
+            continue;
+        }
+        if (low && high) {
+            c = repr_bn_cmp_sum(&r, &r, &s);
+            high = c > 0 || (c == 0 && (d & 1));
+        }
+        if (high) {
+            // Round the last digit up; drop trailing nines into the carry.
+            while (d == 9 && n > 0) {
+                d = digits[--n] - '0';
+            }
+            if (d == 9) {
+                d = 0;
+                k++;
+            }
+            d++;
+        }
+        digits[n++] = (char)('0' + d);
+        break;
+    }
+    *decpt = k;
+    return n;
+}
+
+// Format a finite non-negative double like CPython's float repr,
+// without the trailing ".0" (callers add it when needed).
+static int repr_format_double(double f, char *buf) {
+    char *s = buf;
+    if (f == 0.0) {
+        *s++ = '0';
+        *s = '\0';
+        return 1;
+    }
+    char digits[20];
+    int decpt;
+    int n = repr_shortest_digits(f, digits, &decpt);
+    if (decpt <= -4 || decpt > 16) {
+        *s++ = digits[0];
+        if (n > 1) {
+            *s++ = '.';
+            for (int i = 1; i < n; i++) {
+                *s++ = digits[i];
+            }
+        }
+        int e = decpt - 1;
+        *s++ = 'e';
+        *s++ = e < 0 ? '-' : '+';
+        if (e < 0) {
+            e = -e;
+        }
+        if (e >= 100) {
+            *s++ = (char)('0' + e / 100);
+        }
+        *s++ = (char)('0' + (e / 10) % 10);
+        *s++ = (char)('0' + e % 10);
+    } else if (decpt <= 0) {
+        *s++ = '0';
+        *s++ = '.';
+        for (int i = decpt; i < 0; i++) {
+            *s++ = '0';
+        }
+        for (int i = 0; i < n; i++) {
+            *s++ = digits[i];
+        }
+    } else {
+        for (int i = 0; i < n || i < decpt; i++) {
+            if (i == decpt) {
+                *s++ = '.';
+            }
+            *s++ = i < n ? digits[i] : '0';
+        }
+    }
+    *s = '\0';
+    return s - buf;
+}
+
+#endif
+
 // minimal value expected for buf_size, to avoid checking everywhere for overflow
 #define MIN_BUF_SIZE (MAX_MANTISSA_DIGITS + 10)
 
@@ -316,6 +579,12 @@ int mp_format_float(mp_float_t f_entry, char *buf_entry, size_t buf_size, char f
     } else {
         fmt_flags |= FMT_MODE_E;
     }
+
+    #if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE
+    if (prec == MP_FLOAT_REPR_PREC && lofmt == 'g') {
+        return buf + repr_format_double(f, buf) - buf_entry;
+    }
+    #endif
 
     // When precision is unspecified, default to 6
     if (prec < 0) {

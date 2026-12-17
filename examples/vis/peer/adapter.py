@@ -163,7 +163,7 @@ def state_row(entry, line=None):
     return data
 
 
-def state_value(value, nodes, reading, depth=0):
+def state_value(value, nodes, writing=None, depth=0):
     nodes[0] -= 1
     if nodes[0] < 0 or depth > 24:
         raise ValueError("State value is too complex")
@@ -177,31 +177,37 @@ def state_value(value, nodes, reading, depth=0):
         return value
     if kind is float:
         return value
-    if reading:
+    if writing is None:
         if kind is not list or len(value) != 2 or type(value[1]) is not list:
             raise ValueError("Invalid state collection")
         tag, items = value
         if tag == "list":
-            return [state_value(item, nodes, True, depth + 1) for item in items]
+            return [state_value(item, nodes, None, depth + 1) for item in items]
         if tag == "dict":
             result = {}
             for pair in items:
                 if type(pair) is not list or len(pair) != 2 or type(pair[0]) is not str:
                     raise ValueError("Invalid state pair")
-                key = state_value(pair[0], nodes, True, depth + 1)
+                key = state_value(pair[0], nodes, None, depth + 1)
                 if key in result:
                     raise ValueError("Duplicate state key")
-                result[key] = state_value(pair[1], nodes, True, depth + 1)
+                result[key] = state_value(pair[1], nodes, None, depth + 1)
             return result
-    elif kind is list:
-        return ["list", [state_value(item, nodes, False, depth + 1) for item in value]]
-    elif kind is dict:
+    elif kind is list or kind is dict:
+        # Rows have no references. Never restore a shared container as two copies.
+        saved, pending = writing
+        ident = id(value)
+        if ident in saved or ident in pending:
+            raise ValueError("Shared or cyclic checkpoint container")
+        pending.add(ident)
+        if kind is list:
+            return ["list", [state_value(item, nodes, writing, depth + 1) for item in value]]
         pairs = []
         for key, item in value.items():
             if type(key) is not str:
                 raise ValueError("Non-string key")
-            pairs.append([state_value(key, nodes, False, depth + 1),
-                          state_value(item, nodes, False, depth + 1)])
+            pairs.append([state_value(key, nodes, writing, depth + 1),
+                          state_value(item, nodes, writing, depth + 1)])
         return ["dict", pairs]
     raise ValueError("Unsupported checkpoint value")
 
@@ -269,7 +275,7 @@ def restore_state(data, scope):
         name, value = entry
         if not state_name(name) or name in result:
             raise ValueError("Invalid or conflicting state name")
-        result[name] = state_value(value, nodes, True)
+        result[name] = state_value(value, nodes)
         start = end + 1
     return result, tracked
 
@@ -366,7 +372,7 @@ class Peer:
         for i, arg in enumerate(args):
             if i:
                 parts.append(sep)
-            if parts and type(arg) not in (str, int, float, bool, bytes):
+            if parts and arg is not None and type(arg) not in (str, int, float, bool, bytes):
                 file.write("".join(parts))
                 parts = []
             parts.append(str(arg))
@@ -560,6 +566,7 @@ class Peer:
                 raise ValueError("State definitions exceed the capture limit")
             data.extend(header)
         declared = {row[0] for row in rows}
+        saved = set()
         for name, value in scope.items():
             if name in injected or name in declared or type(name) is str and name.startswith("__"):
                 continue
@@ -567,10 +574,12 @@ class Peer:
             try:
                 if not valid:
                     raise ValueError("Invalid state name")
-                row = state_row([name, state_value(value, nodes, False)]) + b"\n"
+                pending = set()
+                row = state_row([name, state_value(value, nodes, (saved, pending))]) + b"\n"
                 if len(data) + len(row) > maximum:
                     raise ValueError("State value exceeds the capture limit")
                 data.extend(row)
+                saved.update(pending)
             except (TypeError, ValueError, OverflowError) as error:
                 omission = dict(name=name if valid else "<invalid>", reason=str(error))
                 metadata += len(encode(omission)) + 1

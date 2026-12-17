@@ -2353,6 +2353,15 @@ static void compile_async_with_stmt(compiler_t *comp, mp_parse_node_struct_t *pn
     compile_async_with_stmt_helper(comp, n, nodes, pns->nodes[1]);
 }
 
+static bool scope_allows_async(scope_t *scope) {
+    #if MICROPY_COMP_ALLOW_TOP_LEVEL_AWAIT
+    if (scope->kind == SCOPE_MODULE) {
+        return mp_compile_allow_top_level_await;
+    }
+    #endif
+    return scope->scope_flags & MP_SCOPE_FLAG_GENERATOR;
+}
+
 static void compile_async_stmt(compiler_t *comp, mp_parse_node_struct_t *pns) {
     assert(MP_PARSE_NODE_IS_STRUCT(pns->nodes[0]));
     mp_parse_node_struct_t *pns0 = (mp_parse_node_struct_t *)pns->nodes[0];
@@ -2362,9 +2371,7 @@ static void compile_async_stmt(compiler_t *comp, mp_parse_node_struct_t *pns) {
         scope_t *fscope = (scope_t *)pns0->nodes[4];
         fscope->scope_flags |= MP_SCOPE_FLAG_GENERATOR;
     } else {
-        // async for/with; first verify the scope is a generator
-        int scope_flags = comp->scope_cur->scope_flags;
-        if (!(scope_flags & MP_SCOPE_FLAG_GENERATOR)) {
+        if (!scope_allows_async(comp->scope_cur)) {
             compile_syntax_error(comp, (mp_parse_node_t)pns0,
                 MP_ERROR_TEXT("async for/with outside async function"));
             return;
@@ -2900,6 +2907,16 @@ static void compile_comprehension(compiler_t *comp, mp_parse_node_struct_t *pns,
         EMIT_ARG(get_iter, false);
     }
     EMIT_ARG(call_function, 1, 0, 0);
+    #if MICROPY_PY_ASYNC_AWAIT
+    if (kind != SCOPE_GEN_EXPR) {
+        if (comp->pass == MP_PASS_SCOPE) {
+            // The child scope has not been visited yet. Budget for yield from.
+            reserve_labels_for_native(comp, 3);
+        } else if (this_scope->scope_flags & MP_SCOPE_FLAG_GENERATOR) {
+            compile_yield_from(comp);
+        }
+    }
+    #endif
 }
 
 static void compile_atom_paren(compiler_t *comp, mp_parse_node_struct_t *pns) {
@@ -3172,10 +3189,14 @@ static void compile_yield_expr(compiler_t *comp, mp_parse_node_struct_t *pns) {
 #if MICROPY_PY_ASYNC_AWAIT
 static void compile_atom_expr_await(compiler_t *comp, mp_parse_node_struct_t *pns) {
     if (comp->scope_cur->kind != SCOPE_FUNCTION && comp->scope_cur->kind != SCOPE_LAMBDA) {
-        #if MICROPY_COMP_ALLOW_TOP_LEVEL_AWAIT
-        if (!mp_compile_allow_top_level_await)
-        #endif
-        {
+        // An eager comprehension must await its nested comprehensions too.
+        // Mark them before their callers start the stack-size pass.
+        scope_t *scope = comp->scope_cur;
+        while (SCOPE_IS_COMP_LIKE(scope->kind) && scope->kind != SCOPE_GEN_EXPR) {
+            scope->scope_flags |= MP_SCOPE_FLAG_GENERATOR;
+            scope = scope->parent;
+        }
+        if (scope->kind != SCOPE_GEN_EXPR && !scope_allows_async(scope)) {
             compile_syntax_error(comp, (mp_parse_node_t)pns, MP_ERROR_TEXT("'await' outside function"));
             return;
         }

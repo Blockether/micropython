@@ -52,8 +52,9 @@ def sleep_ms(t, sgen=SingletonGenerator()):
 
 
 # Pause task execution for the given time (in seconds)
-def sleep(t):
-    return sleep_ms(int(t * 1000))
+async def sleep(delay, result=None):
+    await sleep_ms(int(delay * 1000))
+    return result
 
 
 ################################################################################
@@ -288,37 +289,64 @@ def new_event_loop():
 
 # Workers receive values, not proxies. Tag containers so tuples, bytes and
 # non-string dictionary keys survive the JSON round trip in both directions.
-def _pack(value):
+def _pack(value, memo=None):
     import binascii
 
     t = type(value)
-    if value is None or t in (bool, int, str):
+    # Small integers are immediate values on the 32-bit WASM port.
+    if value is None or t is bool or (t is int and -(1 << 30) <= value < (1 << 30)):
         return value
-    if t is float:
-        return ["float", repr(value)]
-    if t is bytes:
-        return ["bytes", binascii.hexlify(value).decode()]
-    if t in (tuple, list):
-        return [t.__name__, [_pack(x) for x in value]]
-    if t is dict:
-        return ["dict", [[_pack(k), _pack(v)] for k, v in value.items()]]
-    raise TypeError("cannot transfer " + t.__name__ + " to or from a worker")
+    # Number objects in traversal order. Only completed objects can be reused.
+    if memo is None:
+        memo = {}
+    key = id(value)
+    if key in memo:
+        if memo[key] is None:
+            raise TypeError("cannot transfer cyclic values to or from a worker")
+        return ["ref", memo[key]]
+    index = len(memo)
+    memo[key] = None
+    if t in (int, str):
+        data = value
+    elif t is float:
+        data = repr(value)
+    elif t is bytes:
+        data = binascii.hexlify(value).decode()
+    elif t in (tuple, list):
+        data = [_pack(x, memo) for x in value]
+    elif t is dict:
+        data = [[_pack(k, memo), _pack(v, memo)] for k, v in value.items()]
+    else:
+        raise TypeError("cannot transfer " + t.__name__ + " to or from a worker")
+    memo[key] = index
+    return [t.__name__, data]
 
 
-def _unpack(value):
+def _unpack(value, memo=None):
     import binascii
 
     if type(value) is not list:
         return value
     tag, data = value
-    if tag == "float":
-        return float(data)
-    if tag == "bytes":
-        return binascii.unhexlify(data)
-    if tag == "dict":
-        return {_unpack(k): _unpack(v) for k, v in data}
-    items = [_unpack(x) for x in data]
-    return tuple(items) if tag == "tuple" else items
+    if tag == "ref":
+        return memo[data]
+    if memo is None:
+        memo = []
+    index = len(memo)
+    memo.append(None)
+    if tag in ("int", "str"):
+        result = data
+    elif tag == "float":
+        result = float(data)
+    elif tag == "bytes":
+        result = binascii.unhexlify(data)
+    elif tag == "dict":
+        result = {_unpack(k, memo): _unpack(v, memo) for k, v in data}
+    else:
+        items = [_unpack(x, memo) for x in data]
+        result = tuple(items) if tag == "tuple" else items
+    memo[index] = result
+    return result
 
 
 def _worker_call(request):

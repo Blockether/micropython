@@ -540,9 +540,11 @@ const byte mp_binary_op_method_name[MP_BINARY_OP_NUM_RUNTIME] = {
     // If an inplace method is not found a normal method will be used as a fallback
     [MP_BINARY_OP_INPLACE_ADD] = MP_QSTR___iadd__,
     [MP_BINARY_OP_INPLACE_SUBTRACT] = MP_QSTR___isub__,
+    #if MICROPY_PY_ALL_SPECIAL_METHODS || MICROPY_PY_ALL_INPLACE_SPECIAL_METHODS
+    [MP_BINARY_OP_INPLACE_MAT_MULTIPLY] = MP_QSTR___imatmul__,
+    #endif
     #if MICROPY_PY_ALL_INPLACE_SPECIAL_METHODS
     [MP_BINARY_OP_INPLACE_MULTIPLY] = MP_QSTR___imul__,
-    [MP_BINARY_OP_INPLACE_MAT_MULTIPLY] = MP_QSTR___imatmul__,
     [MP_BINARY_OP_INPLACE_FLOOR_DIVIDE] = MP_QSTR___ifloordiv__,
     [MP_BINARY_OP_INPLACE_TRUE_DIVIDE] = MP_QSTR___itruediv__,
     [MP_BINARY_OP_INPLACE_MODULO] = MP_QSTR___imod__,
@@ -612,7 +614,16 @@ static mp_obj_t instance_binary_op(mp_binary_op_t op, mp_obj_t lhs_in, mp_obj_t 
 
     mp_obj_t res;
     if (dest[0] == MP_OBJ_SENTINEL) {
-        res = mp_binary_op(op, lhs->subobj[0], rhs_in);
+        if (op == MP_BINARY_OP_INPLACE_MAT_MULTIPLY || op == MP_BINARY_OP_MAT_MULTIPLY || op == MP_BINARY_OP_REVERSE_MAT_MULTIPLY) {
+            // Let the outer dispatch try fallbacks with the original instance.
+            const mp_obj_type_t *base = mp_obj_get_type(lhs->subobj[0]);
+            if (!MP_OBJ_TYPE_HAS_SLOT(base, binary_op)) {
+                return MP_OBJ_NULL;
+            }
+            res = MP_OBJ_TYPE_GET_SLOT(base, binary_op)(op, lhs->subobj[0], rhs_in);
+        } else {
+            res = mp_binary_op(op, lhs->subobj[0], rhs_in);
+        }
     } else if (dest[0] != MP_OBJ_NULL) {
         dest[2] = rhs_in;
         res = mp_call_method_n_kw(1, 0, dest);

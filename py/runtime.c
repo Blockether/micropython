@@ -384,6 +384,22 @@ mp_obj_t mp_unary_op(mp_unary_op_t op, mp_obj_t arg) {
     }
 }
 
+#if MICROPY_PY_REVERSE_SPECIAL_METHODS && MICROPY_PY_ALL_SPECIAL_METHODS
+static bool overrides_rmatmul(const mp_obj_type_t *lhs, const mp_obj_type_t *rhs) {
+    if (!mp_obj_is_instance_type(rhs) || !mp_obj_is_subclass_fast(MP_OBJ_FROM_PTR(rhs), MP_OBJ_FROM_PTR(lhs))) {
+        return false;
+    }
+    // Compare the methods on the classes, not bound methods on the operands.
+    mp_obj_t right[2], left[2];
+    mp_load_method_maybe(MP_OBJ_FROM_PTR(rhs), MP_QSTR___rmatmul__, right);
+    if (right[0] == MP_OBJ_NULL) {
+        return false;
+    }
+    mp_load_method_maybe(MP_OBJ_FROM_PTR(lhs), MP_QSTR___rmatmul__, left);
+    return right[0] != left[0] || right[1] != left[1];
+}
+#endif
+
 mp_obj_t MICROPY_WRAP_MP_BINARY_OP(mp_binary_op)(mp_binary_op_t op, mp_obj_t lhs, mp_obj_t rhs) {
     DEBUG_OP_printf("binary " UINT_FMT " %q %p %p\n", op, mp_binary_op_method_name[op], lhs, rhs);
 
@@ -634,6 +650,22 @@ mp_obj_t MICROPY_WRAP_MP_BINARY_OP(mp_binary_op)(mp_binary_op_t op, mp_obj_t lhs
     const mp_obj_type_t *type;
 generic_binary_op:
     type = mp_obj_get_type(lhs);
+    #if MICROPY_PY_REVERSE_SPECIAL_METHODS && MICROPY_PY_ALL_SPECIAL_METHODS
+    bool skip_reverse = false;
+    if (op == MP_BINARY_OP_MAT_MULTIPLY) {
+        const mp_obj_type_t *rhs_type = mp_obj_get_type(rhs);
+        if (type == rhs_type) {
+            skip_reverse = true;
+        } else if (overrides_rmatmul(type, rhs_type)) {
+            // A subclass override gets first refusal, but never a second try.
+            skip_reverse = true;
+            mp_obj_t result = MP_OBJ_TYPE_GET_SLOT(rhs_type, binary_op)(MP_BINARY_OP_REVERSE_MAT_MULTIPLY, rhs, lhs);
+            if (result != MP_OBJ_NULL) {
+                return result;
+            }
+        }
+    }
+    #endif
     if (MP_OBJ_TYPE_HAS_SLOT(type, binary_op)) {
         mp_obj_t result = MP_OBJ_TYPE_GET_SLOT(type, binary_op)(op, lhs, rhs);
         if (result != MP_OBJ_NULL) {
@@ -651,6 +683,11 @@ generic_binary_op:
     }
 
     #if MICROPY_PY_REVERSE_SPECIAL_METHODS
+    #if MICROPY_PY_ALL_SPECIAL_METHODS
+    if (skip_reverse) {
+        goto unsupported_op;
+    }
+    #endif
     if (op >= MP_BINARY_OP_OR && op <= MP_BINARY_OP_POWER) {
         mp_obj_t t = rhs;
         rhs = lhs;

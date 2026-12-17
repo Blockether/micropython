@@ -96,85 +96,87 @@ class _Remove:
         pass
 
 
-# async
 def gather(*aws, return_exceptions=False):
-    def done(t, er, /):
-        # Sub-task "t" has finished, with exception "er".
-        nonlocal state
-        if gather_task.data is not _Remove:
-            # The main gather task has already been scheduled, so do nothing.
-            # This happens if another sub-task already raised an exception and
-            # woke the main gather task (via this done function), or if the main
-            # gather task was cancelled externally.
-            return
-        elif not return_exceptions and not isinstance(er, StopIteration):
-            # A sub-task raised an exception, indicate that to the gather task.
-            state = er
-        else:
-            state -= 1
-            if state:
-                # Still some sub-tasks running.
-                return
-        # Gather waiting is done, schedule the main gather task.
-        core._task_queue.push(gather_task)
-
-    # Prepare the sub-tasks for the gather.
-    # The `state` variable counts the number of tasks to wait for, and can be negative
-    # if the gather should not run at all (because a task already had an exception).
+    # Register callbacks now, even if the caller waits later.
     ts = [core._promote_to_task(aw) for aw in aws]
-    state = 0
-    for i in range(len(ts)):
-        if ts[i].state is True:
-            # Task is running, register the callback to call when the task is done.
-            ts[i].state = done
-            state += 1
-        elif not ts[i].state:
-            # Task finished already.
-            if not isinstance(ts[i].data, StopIteration):
-                # Task finished by raising an exception.
-                if not return_exceptions:
-                    # Do not run this gather at all.
-                    state = -len(ts)
+    gather_task = None
+    remaining = 0
+    error = None
+
+    def done(t, er, /):
+        nonlocal remaining, error
+        remaining -= 1
+        if error is None and not return_exceptions and not isinstance(er, StopIteration):
+            error = er
+        elif remaining:
+            return
+        if gather_task is not None and gather_task.data is _Remove:
+            core._task_queue.push(gather_task)
+
+    for t in ts:
+        if t.state is True:
+            t.state = done
+            remaining += 1
+        elif not t.state:
+            if error is None and not return_exceptions and not isinstance(t.data, StopIteration):
+                error = t.data
         else:
-            # Task being waited on, gather not currently supported for this case.
             raise RuntimeError("can't gather")
 
-    # Set the state for execution of the gather.
-    gather_task = core.cur_task
-    cancel_all = False
+    finished = False
 
-    # Wait for a sub-task to need attention (if there are any to wait for).
-    if state > 0:
-        gather_task.data = _Remove
-        try:
-            yield
-        except core.CancelledError as er:
-            cancel_all = True
-            state = er
+    def wait():
+        nonlocal gather_task, error, finished
+        if finished:
+            if error is not None:
+                raise error
+            return ts
+        gather_task = core.cur_task
+        cancelled = isinstance(error, core.CancelledError)
+        while remaining and (error is None or cancelled):
+            gather_task.data = _Remove
+            try:
+                yield
+            except core.CancelledError as er:
+                # Keep the callbacks until all children have left their finally blocks.
+                error = er
+                cancelled = True
+                for t in ts:
+                    if t.state is done:
+                        t.cancel()
 
-    # Clean up tasks.
-    for i in range(len(ts)):
-        if ts[i].state is done:
-            # Sub-task is still running, deregister the callback and cancel if needed.
-            ts[i].state = True
-            if cancel_all:
-                ts[i].cancel()
-        elif isinstance(ts[i].data, StopIteration):
-            # Sub-task ran to completion, get its return value.
-            ts[i] = ts[i].data.value
-        else:
-            # Sub-task had an exception.
-            if return_exceptions:
-                # Get the sub-task exception to return in the list of return values.
-                ts[i] = ts[i].data
-            elif isinstance(state, int):
-                # Raise the sub-task exception, if there is not already an exception to raise.
-                state = ts[i].data
+        for i in range(len(ts)):
+            t = ts[i]
+            if t.state is done:
+                # An exception woke us early. Let the other children keep running.
+                t.state = True
+            elif isinstance(t.data, StopIteration):
+                ts[i] = t.data.value
+            else:
+                ts[i] = t.data
+        finished = True
+        gather_task = None
+        if error is not None:
+            raise error
+        return ts
 
-    # Either this gather was cancelled, or one of the sub-tasks raised an exception with
-    # return_exceptions==False, so reraise the exception here.
-    if state:
-        raise state
+    def cancel():
+        nonlocal error
+        if finished or not remaining:
+            return False
+        error = core.CancelledError()
+        for t in ts:
+            if t.state is done:
+                t.cancel()
+        return True
 
-    # Return the list of return values of each sub-task.
-    return ts
+    return _Group(wait, cancel)
+
+
+class _Group:
+    def __init__(self, wait, cancel):
+        self.wait = wait
+        self.cancel = cancel
+
+    def __iter__(self):
+        return self.wait()

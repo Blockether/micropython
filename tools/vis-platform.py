@@ -6,6 +6,15 @@ import sys
 
 
 CASES = (
+    "basics/vis_matmul_dispatch",
+    "extmod/vis_ast_strings",
+    "extmod/vis_async_block",
+    "extmod/vis_asyncio_results",
+    "extmod/vis_gather",
+    "extmod/vis_checkpoint_aliases",
+    "extmod/vis_metadata",
+    "extmod/vis_vars",
+    "extmod/vis_windows_resources",
     "basics/vis_closure_attrs",
     "basics/vis_dict_mapping",
     "basics/vis_format",
@@ -57,7 +66,11 @@ CASES = (
 
 
 def run(exe, *args):
-    return subprocess.check_output([exe, *args], encoding="utf-8", timeout=20)
+    try:
+        return subprocess.check_output([exe, *args], encoding="utf-8", timeout=20)
+    except subprocess.CalledProcessError as error:
+        print(error.stdout, file=sys.stderr)
+        raise
 
 
 def check(exe, expected, *args):
@@ -97,7 +110,7 @@ def main(exe):
     else:
         check(sys.executable, "", "examples/vis/peer/test_drain.py", exe)
         check(sys.executable, "", "examples/vis/peer/test_task_lifetime.py", exe)
-        for case in ("ast_vis", "collections_abc_vis", "contextvars_vis", "dataclasses_runtime",
+        for case in ("vis_environ", "vis_thread_shutdown", "ast_vis", "collections_abc_vis", "contextvars_vis", "dataclasses_runtime",
                      "threading_vis", "typing_records", "weakref_vis"):
             path = f"tests/extmod/{case}.py"
             check(exe, run(sys.executable, "-X", "utf8", path), path)

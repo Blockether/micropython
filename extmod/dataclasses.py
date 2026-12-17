@@ -1,9 +1,11 @@
 """Dataclass records for MicroPython. Slots restrict writes, not object layout."""
 
 from collections import OrderedDict
+from types import MappingProxyType
 from typing import ClassVar, _annotations, get_origin
 
 MISSING = object()
+_EMPTY_METADATA = MappingProxyType({})
 
 
 class FrozenInstanceError(AttributeError):
@@ -11,20 +13,21 @@ class FrozenInstanceError(AttributeError):
 
 
 class Field:
-    def __init__(self, default, default_factory, init, repr, compare, kw_only):
+    def __init__(self, default, default_factory, init, repr, compare, metadata, kw_only):
         self.default = default
         self.default_factory = default_factory
         self.init = init
         self.repr = repr
         self.compare = compare
+        self.metadata = _EMPTY_METADATA if metadata is None else MappingProxyType(metadata)
         self.kw_only = kw_only
 
 
 def field(*, default=MISSING, default_factory=MISSING, init=True, repr=True, compare=True,
-          kw_only=MISSING):
+          metadata=None, kw_only=MISSING):
     if default is not MISSING and default_factory is not MISSING:
         raise ValueError("cannot specify both default and default_factory")
-    return Field(default, default_factory, init, repr, compare, kw_only)
+    return Field(default, default_factory, init, repr, compare, metadata, kw_only)
 
 
 def is_dataclass(obj):

@@ -32,6 +32,45 @@
 #include "py/runtime.h"
 #include "py/mphal.h"
 
+#if !defined(_WIN32)
+#if defined(__APPLE__)
+#include <crt_externs.h>
+#else
+extern char **environ;
+#endif
+
+// Copy while holding the GIL. Never keep libc pointers across Python calls.
+static mp_obj_t mp_os_environ_copy(void) {
+    mp_obj_t result = mp_obj_new_dict(0);
+    #if defined(__APPLE__)
+    char **entry = *_NSGetEnviron();
+    #else
+    char **entry = environ;
+    #endif
+    for (; entry != NULL && *entry != NULL; ++entry) {
+        const char *eq = strchr(*entry, '=');
+        if (eq != NULL && eq != *entry) {
+            mp_obj_t key = mp_obj_new_str(*entry, eq - *entry);
+            mp_obj_dict_store(result, key, mp_obj_new_str_from_cstr(eq + 1));
+        }
+    }
+    return result;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mp_os_environ_copy_obj, mp_os_environ_copy);
+
+static const mp_rom_map_elem_t environ_globals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__environ) },
+    { MP_ROM_QSTR(MP_QSTR_copy), MP_ROM_PTR(&mp_os_environ_copy_obj) },
+};
+static MP_DEFINE_CONST_DICT(environ_globals, environ_globals_table);
+
+const mp_obj_module_t mp_module_environ = {
+    .base = { &mp_type_module },
+    .globals = (mp_obj_dict_t *)&environ_globals,
+};
+MP_REGISTER_MODULE(MP_QSTR__environ, mp_module_environ);
+#endif
+
 static mp_obj_t mp_os_getenv(size_t n_args, const mp_obj_t *args) {
     const char *s = getenv(mp_obj_str_get_str(args[0]));
     if (s == NULL) {

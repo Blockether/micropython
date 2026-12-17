@@ -433,6 +433,28 @@ static void sys_set_excecutable(char *argv0) {
 #define PATHLIST_SEP_CHAR ':'
 #endif
 
+#if MICROPY_PY_THREAD
+// Join Python workers before exit callbacks, without importing threading.
+static void shutdown_threads(void) {
+    mp_map_elem_t *threading = mp_map_lookup(&MP_STATE_VM(mp_loaded_modules_dict).map,
+        MP_OBJ_NEW_QSTR(MP_QSTR_threading), MP_MAP_LOOKUP);
+    if (threading == NULL) {
+        return;
+    }
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        mp_obj_t method[2];
+        mp_load_method_maybe(threading->value, MP_QSTR__shutdown, method);
+        if (method[0] != MP_OBJ_NULL) {
+            mp_call_method_n_kw(0, 0, method);
+        }
+        nlr_pop();
+    } else {
+        mp_obj_print_exception(&mp_plat_print, MP_OBJ_FROM_PTR(nlr.ret_val));
+    }
+}
+#endif
+
 MP_NOINLINE int main_(int argc, char **argv);
 
 int main(int argc, char **argv) {
@@ -710,6 +732,10 @@ MP_NOINLINE int main_(int argc, char **argv) {
 
     #if MICROPY_PY_SYS_SETTRACE
     MP_STATE_THREAD(prof_trace_callback) = MP_OBJ_NULL;
+    #endif
+
+    #if MICROPY_PY_THREAD
+    shutdown_threads();
     #endif
 
     #if MICROPY_PY_SYS_ATEXIT

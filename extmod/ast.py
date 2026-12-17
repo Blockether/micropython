@@ -87,21 +87,24 @@ _HEX = {"x": 2, "u": 4, "U": 8}
 
 class _Parser:
     def __init__(self, source):
-        self.source = source
+        # MicroPython scans UTF-8 from the start for each string slice.
+        self.source = list(source)
+        self.source.append("")
+        self.depth = 0
         self.pos = 0
         self.space()
 
     def peek(self):
-        return self.source[self.pos : self.pos + 1]
+        return self.source[self.pos]
 
     def space(self):
         while self.peek().isspace():
             self.pos += 1
 
     def take(self, token):
-        if self.source[self.pos : self.pos + len(token)] != token:
+        if self.source[self.pos] != token:
             return False
-        self.pos += len(token)
+        self.pos += 1
         self.space()
         return True
 
@@ -113,7 +116,7 @@ class _Parser:
         while c.isalpha() or c == "_" or "0" <= c <= "9":
             self.pos += 1
             c = self.peek()
-        name = self.source[start : self.pos]
+        name = "".join(self.source[start : self.pos])
         if name in _KEYWORDS or (not allow_constant and name in _CONSTANTS):
             raise SyntaxError("expected name")
         self.space()
@@ -126,16 +129,30 @@ class _Parser:
             c = self.peek()
             self.pos += 1
             if c == quote:
+                start = self.pos
                 self.space()
-                return Constant("".join(chars))
+                quote = self.peek()
+                if quote != "'" and quote != '"':
+                    return Constant("".join(chars))
+                if not self.depth and any(c in "\r\n" for c in self.source[start : self.pos]):
+                    raise SyntaxError("unexpected newline")
+                self.pos += 1
+                continue
             if not c or c in "\r\n":
                 raise SyntaxError("unterminated string")
             if c == "\\":
                 c = self.peek()
                 self.pos += 1
-                if c in _HEX:
+                if not c:
+                    raise SyntaxError("unterminated string")
+                if "0" <= c <= "7":
+                    start = self.pos - 1
+                    while self.pos < start + 3 and "0" <= self.peek() <= "7":
+                        self.pos += 1
+                    c = chr(int("".join(self.source[start : self.pos]), 8))
+                elif c in _HEX:
                     end = self.pos + _HEX[c]
-                    digits = self.source[self.pos : end]
+                    digits = "".join(self.source[self.pos : end])
                     if len(digits) != _HEX[c] or any(
                         d not in "0123456789abcdefABCDEF" for d in digits
                     ):
@@ -147,6 +164,7 @@ class _Parser:
             chars.append(c)
 
     def sequence(self, close, as_list=False):
+        self.depth += 1
         items = []
         comma = False
         while self.peek() != close:
@@ -158,6 +176,7 @@ class _Parser:
             comma = True
         if not self.take(close):
             raise SyntaxError("expected " + close)
+        self.depth -= 1
         if as_list:
             return List(items)
         if not items and close == "]":
@@ -176,7 +195,7 @@ class _Parser:
             start = self.pos
             while self.peek() and self.peek() in "0123456789abcdefABCDEFoOxX_":
                 self.pos += 1
-            digits = self.source[start : self.pos]
+            digits = "".join(self.source[start : self.pos])
             if digits.endswith("_") or "__" in digits:
                 raise SyntaxError("invalid integer literal")
             try:
@@ -185,7 +204,9 @@ class _Parser:
                 raise SyntaxError("invalid integer literal")
             self.space()
             return Constant(number)
-        if self.take("..."):
+        if c == "." and "".join(self.source[self.pos : self.pos + 3]) == "...":
+            self.pos += 3
+            self.space()
             return Constant(Ellipsis)
         if self.take("("):
             return self.sequence(")")

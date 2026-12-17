@@ -204,10 +204,21 @@ class Thread:
         self._args = args
         self._kwargs = {} if kwargs is None else kwargs
         self.name = name or "Thread-%s" % id(self)
-        self.daemon = current_thread().daemon if daemon is None else daemon
+        self._daemon = current_thread().daemon if daemon is None else daemon
         self.ident = None
         self._done = False
         self._locals = {}
+
+    @property
+    def daemon(self):
+        return self._daemon
+
+    @daemon.setter
+    def daemon(self, value):
+        with _registry:
+            if self.ident is not None:
+                raise RuntimeError("cannot set daemon status of active thread")
+            self._daemon = value
 
     def start(self):
         if _thread is None:
@@ -247,6 +258,17 @@ class Thread:
 _main = Thread(name="MainThread", daemon=False)
 _main.ident = get_ident()
 _active[_main.ident] = _main
+
+
+def _shutdown():
+    # Workers may join the main thread or start more workers as they finish.
+    _main._done = True
+    while True:
+        workers = [t for t in enumerate() if t is not _main and not t.daemon]
+        if not workers:
+            return
+        for worker in workers:
+            worker.join()
 
 
 def main_thread():

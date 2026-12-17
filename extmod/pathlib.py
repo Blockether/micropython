@@ -1,16 +1,29 @@
-"""POSIX paths for the Vis SDK on MicroPython VFS."""
+"""Paths for the Vis SDK on MicroPython VFS."""
 
 import errno
 import os
+import sys
 
 
 class PurePosixPath:
+    _windows = False
+
     def __init__(self, *segments):
         parts = []
         for segment in segments:
             segment = os.fspath(segment)
             if not isinstance(segment, str):
                 raise TypeError("expected a text path")
+            if self._windows:
+                segment = segment.replace("\\", "/")
+                if segment[1:3] == ":/" and segment[0].isalpha():
+                    parts = [segment[:3]]
+                    segment = segment[3:].lstrip("/")
+                elif segment.startswith("//"):
+                    share = segment[2:].split("/", 2)
+                    if len(share) >= 2 and share[0] and share[1]:
+                        parts = ["//" + share[0] + "/" + share[1] + "/"]
+                        segment = share[2].lstrip("/") if len(share) == 3 else ""
             if segment.startswith("/"):
                 parts = ["/"]
             for part in segment.split("/"):
@@ -20,7 +33,7 @@ class PurePosixPath:
 
     def __str__(self):
         if self.is_absolute():
-            return "/" + "/".join(self.parts[1:])
+            return self.parts[0] + "/".join(self.parts[1:])
         return "/".join(self.parts) or "."
 
     __fspath__ = __str__
@@ -47,7 +60,7 @@ class PurePosixPath:
         return type(self)(other, self)
 
     def is_absolute(self):
-        return bool(self.parts) and self.parts[0] == "/"
+        return bool(self.parts) and self.parts[0].endswith("/")
 
     def is_relative_to(self, other):
         other = type(self)(other)
@@ -64,7 +77,7 @@ class PurePosixPath:
 
     @property
     def name(self):
-        return self.parts[-1] if self.parts and self.parts[-1] != "/" else ""
+        return self.parts[-1] if self.parts and not self.parts[-1].endswith("/") else ""
 
     @property
     def parent(self):
@@ -90,6 +103,8 @@ class PurePosixPath:
         return self.name[: -len(self.suffix) or None]
 
     def with_name(self, name):
+        if self._windows and "\\" in name:
+            raise ValueError("invalid path name")
         if not self.name or not name or name == "." or "/" in name:
             raise ValueError("invalid path name")
         return self.parent / name
@@ -104,6 +119,8 @@ PurePath = PurePosixPath
 
 
 class Path(PurePosixPath):
+    _windows = sys.platform == "win32"
+
     @classmethod
     def cwd(cls):
         return cls(os.getcwd())
@@ -127,8 +144,9 @@ class Path(PurePosixPath):
         # VFS lacks readlink. Do not promise strict symlink resolution.
         if strict:
             raise NotImplementedError("strict resolution requires readlink")
-        result = type(self)("/")
-        for part in self.absolute().parts[1:]:
+        parts = self.absolute().parts
+        result = type(self)(parts[0])
+        for part in parts[1:]:
             result = result.parent if part == ".." else result / part
         return result
 

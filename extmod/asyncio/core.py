@@ -55,8 +55,9 @@ def sleep_ms(t, sgen=SingletonGenerator(), /):
 
 
 # Pause task execution for the given time (in seconds)
-def sleep(t, /):
-    return sleep_ms(int(t * 1000))
+async def sleep(delay, result=None):
+    await sleep_ms(int(delay * 1000))
+    return result
 
 
 ################################################################################

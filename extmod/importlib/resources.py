@@ -24,6 +24,10 @@ class _Resource:
 
     def joinpath(self, *parts):
         for part in parts:
+            if Path._windows:
+                if ":" in part:
+                    raise ValueError("expected a relative resource path")
+                part = part.replace("\\", "/")
             if part.startswith("/") or ".." in part.split("/") or "\x00" in part:
                 raise ValueError("expected a relative resource path")
         return _Resource(self._path.joinpath(*parts))

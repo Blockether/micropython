@@ -284,10 +284,9 @@ class _Process:
         if stderr != STDOUT:
             self._streams.append(("stderr", stderr, self.stderr))
 
-        # Only separate streams have byte logs. Merged output uses the ordered text log.
         self._raw = {}
         for name, sink, pipe in self._streams:
-            if not self.text_mode and name != "out" and sink not in (None, DEVNULL):
+            if not self.text_mode and sink not in (None, DEVNULL):
                 self._raw[name] = bytearray()
             if pipe is not None:
                 pipe.name = name

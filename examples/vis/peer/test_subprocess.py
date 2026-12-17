@@ -41,9 +41,13 @@ class Host:
             return {"snapshot": snapshot}
         if args["operation"] == "read_bytes":
             options = args["options"]
+            if options["stream"] == "out" and options["offset"] == 8:
+                return dict(base64="", next=8, eof=True)
             assert options["offset"] == 0
             if self.pending:
                 return dict(base64="", next=0, eof=False)
+            if options["stream"] == "out":
+                return dict(base64="b3V0Cm9vcHM=", next=8, eof=True)
             if options["stream"] == "stdout":
                 return dict(base64="b3V0Cg==", next=4, eof=True)
             if self.exit == 2:
@@ -79,7 +83,7 @@ assert host.calls[0][1] == {"options": {"argv": ["x", "a; b"], "cwd": ".",
 assert host.calls[1][1]["options"] == dict(is_enter=False, is_last=True, text="abc")
 assert host.calls[2][1]["steerable"] and host.calls[2][1]["timeout"] == 10
 assert sp.check_output("cmd", shell=True, stderr=sp.STDOUT) == b"out\noops"
-assert host.calls[-2][1] == {"options": {"command": "cmd"}}
+assert host.calls[-3][1] == {"options": {"command": "cmd"}}
 
 host.pending = True
 with sp.Popen(cmd, stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.DEVNULL) as p:

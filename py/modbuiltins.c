@@ -797,18 +797,18 @@ static mp_obj_t match_class(mp_obj_t obj, mp_obj_t cls, mp_obj_t names) {
             }
             mp_obj_get_array(attr[0], &n_args, &args);
         } else if (cls == MP_OBJ_FROM_PTR(&mp_type_int) || cls == MP_OBJ_FROM_PTR(&mp_type_bool)
-            || cls == MP_OBJ_FROM_PTR(&mp_type_str) || cls == MP_OBJ_FROM_PTR(&mp_type_bytes)
-            || cls == MP_OBJ_FROM_PTR(&mp_type_dict) || cls == MP_OBJ_FROM_PTR(&mp_type_tuple)
-            #if MICROPY_PY_BUILTINS_FLOAT
-            || cls == MP_OBJ_FROM_PTR(&mp_type_float)
-            #endif
-            #if MICROPY_PY_BUILTINS_SET
-            || cls == MP_OBJ_FROM_PTR(&mp_type_set)
-            #endif
-            #if MICROPY_PY_BUILTINS_BYTEARRAY
-            || cls == MP_OBJ_FROM_PTR(&mp_type_bytearray)
-            #endif
-            || mp_obj_is_subclass_fast(cls, MP_OBJ_FROM_PTR(&mp_type_list))) {
+                   || cls == MP_OBJ_FROM_PTR(&mp_type_str) || cls == MP_OBJ_FROM_PTR(&mp_type_bytes)
+                   || cls == MP_OBJ_FROM_PTR(&mp_type_dict) || cls == MP_OBJ_FROM_PTR(&mp_type_tuple)
+                   #if MICROPY_PY_BUILTINS_FLOAT
+                   || cls == MP_OBJ_FROM_PTR(&mp_type_float)
+                   #endif
+                   #if MICROPY_PY_BUILTINS_SET
+                   || cls == MP_OBJ_FROM_PTR(&mp_type_set)
+                   #endif
+                   #if MICROPY_PY_BUILTINS_BYTEARRAY
+                   || cls == MP_OBJ_FROM_PTR(&mp_type_bytearray)
+                   #endif
+                   || mp_obj_is_subclass_fast(cls, MP_OBJ_FROM_PTR(&mp_type_list))) {
             n_args = 1;
         }
     }

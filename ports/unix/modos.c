@@ -26,6 +26,7 @@
  */
 
 #include <errno.h>
+#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -178,6 +179,17 @@ static mp_obj_t mp_os_setpgrp(void) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mp_os_setpgrp_obj, mp_os_setpgrp);
+
+static mp_obj_t mp_os_pipe(void) {
+    int fds[2];
+    // CPython creates pipes non-inheritable; exec closes them unless passed.
+    RAISE_ERRNO(pipe(fds), errno);
+    fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+    fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+    mp_obj_t items[2] = { MP_OBJ_NEW_SMALL_INT(fds[0]), MP_OBJ_NEW_SMALL_INT(fds[1]) };
+    return mp_obj_new_tuple(2, items);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mp_os_pipe_obj, mp_os_pipe);
 
 static mp_obj_t mp_os_errno(size_t n_args, const mp_obj_t *args) {
     if (n_args == 0) {

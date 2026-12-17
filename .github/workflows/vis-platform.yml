@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.11'
+          python-version: '3.12'
       - name: Build Unix port with Vis peer
         run: |
           MAKEFLAGS=-j2 sh build-package "${{ matrix.target }}" "$RUNNER_TEMP/package"
@@ -55,7 +55,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.11'
+          python-version: '3.12'
           architecture: ${{ matrix.arch }}
       - name: Install Windows build tools
         shell: C:/msys64/usr/bin/bash.exe --noprofile --norc -eo pipefail {0}

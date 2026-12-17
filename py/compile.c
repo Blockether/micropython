@@ -1024,12 +1024,13 @@ static void c_del_stmt(compiler_t *comp, mp_parse_node_t pn) {
             goto cannot_delete;
         }
 
-    } else if (MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_atom_paren)) {
+    } else if (MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_atom_paren) || MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_atom_bracket)) {
         pn = ((mp_parse_node_struct_t *)pn)->nodes[0];
         if (MP_PARSE_NODE_IS_NULL(pn)) {
-            goto cannot_delete;
+            return;
+        } else if (!MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_testlist_comp)) {
+            c_del_stmt(comp, pn);
         } else {
-            assert(MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_testlist_comp));
             mp_parse_node_struct_t *pns = (mp_parse_node_struct_t *)pn;
             if (MP_PARSE_NODE_TESTLIST_COMP_HAS_COMP_FOR(pns)) {
                 goto cannot_delete;

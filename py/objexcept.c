@@ -197,6 +197,12 @@ void mp_obj_exception_print(const mp_print_t *print, mp_obj_t o_in, mp_print_kin
         }
     }
 
+    if (k == PRINT_REPR && o->args != NULL && o->args->len == 1) {
+        mp_print_str(print, "(");
+        mp_obj_print_helper(print, o->args->items[0], PRINT_REPR);
+        mp_print_str(print, ")");
+        return;
+    }
     mp_obj_tuple_print(print, MP_OBJ_FROM_PTR(o->args), kind);
 }
 

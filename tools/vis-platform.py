@@ -1,4 +1,4 @@
-"""Run from the fork root with CPython 3.11 and a native MicroPython path."""
+"""Run from the fork root with CPython 3.12 and a native MicroPython path."""
 
 from pathlib import Path
 import subprocess
@@ -6,6 +6,7 @@ import sys
 
 
 CASES = (
+    "basics/vis_python312",
     "extmod/ast_api",
     "extmod/vis_ast_expressions",
     "extmod/vis_ast_statements",

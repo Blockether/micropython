@@ -248,6 +248,23 @@ def seq_fields():
 SEQ = seq_fields()
 
 
+def node_fields():
+    """Constructor field names, read from CPython's ASDL docstrings."""
+    import ast
+
+    out = {}
+    for name in dir(ast):
+        cls = getattr(ast, name)
+        doc = getattr(cls, "__doc__", "") or ""
+        if isinstance(cls, type) and issubclass(cls, ast.AST) and doc.startswith(name + "("):
+            inner = doc[len(name) + 1 : -1]
+            out[name] = [f.split()[-1] for f in inner.split(", ")] if inner else []
+    return out
+
+
+FIELDS = node_fields()
+
+
 class CTrans:
     """Translate one pegen C action into a Python expression."""
 
@@ -415,9 +432,13 @@ class CTrans:
                 "(%s or [])" % x if i in seqs and re.fullmatch(r"v_\w+", x) else x
                 for i, x in enumerate(args)
             ]
-            if args and args[-1] == "EXTRA":
-                return "self.at(_A.%s(%s), _m)" % (cls, ", ".join(args[:-1]))
-            return "_A.%s(%s)" % (cls, ", ".join(args))
+            extra = bool(args) and args[-1] == "EXTRA"
+            if extra:
+                args = args[:-1]
+            # A node class has no __init__ of its own, so setting the fields directly is the same.
+            new = ("_new_" if cls in FIELDS and len(args) == len(FIELDS[cls]) else "_A.") + cls
+            out = "%s(%s)" % (new, ", ".join(args))
+            return "self.at(%s, _m)" % out if extra else out
         if name.startswith("_PyPegen_"):
             args = self.args()
             if args and args[0] == "p":
@@ -438,6 +459,29 @@ _TOKENS = {
 # Strings arrive as whole tokens. The runtime decodes them like CPython's
 # string_parser.c, and f-string fields re-enter this parser.
 _OVERRIDE = {"strings"}
+# Memo tables that cost more than they save: with left recursion as loops and
+# shared alternative prefixes, they hit fewer than 1 in 100 lookups on CPython's
+# Lib and the Vis asyncio sources. expression keeps its memo and bounds reparsing.
+_NO_MEMO = {
+    "disjunction",
+    "conjunction",
+    "inversion",
+    "bitwise_or",
+    "bitwise_xor",
+    "bitwise_and",
+    "shift_expr",
+    "sum",
+    "term",
+    "factor",
+    "await_primary",
+    "primary",
+    "star_expression",
+    "star_target",
+    "target_with_star_atom",
+}
+# Rules that try a lone NAME or NUMBER before the full descent. Elsewhere the
+# check costs more than it saves: few entries there end at a lone name.
+_FAST = {"expression", "star_expressions"}
 _ROOTS = (
     "file",
     "interactive",
@@ -469,8 +513,10 @@ def item_nullable(it, null):
         return True
     if k == "group":
         return any(all(item_nullable(x, null) for _, x in items) for items, _ in it[1])
-    if k in ("loop1", "gather"):
+    if k == "loop1":
         return item_nullable(it[1], null)
+    if k == "gather":
+        return item_nullable(it[2], null)
     return k == "ref" and it[1] in null
 
 
@@ -496,7 +542,9 @@ def first(it, null, out):
                 first(x, null, out)
                 if not item_nullable(x, null):
                     break
-    elif k in ("opt", "loop0", "loop1", "gather"):
+    elif k == "gather":
+        first(it[2], null, out)
+    elif k in ("opt", "loop0", "loop1"):
         first(it[1], null, out)
     return out
 
@@ -525,6 +573,30 @@ def leaders(rules):
         chosen.append(found[0])
 
 
+ANY = object()
+
+
+def negate(gate):
+    """The opposite of a gate from Emitter.gate."""
+    if gate.startswith("t[self.pos] == "):
+        return "t[self.pos] != " + gate[len("t[self.pos] == ") :]
+    return "t[self.pos] not in " + gate[len("t[self.pos] in ") :]
+
+
+def drop_unused_text(lines):
+    """Drop `t = self.text` from a method that never reads t."""
+    if any(re.search(r"\bt\[", line) for line in lines):
+        return lines
+    return [line for line in lines if line != "        t = self.text"]
+
+
+def var_name(label, n, value):
+    """The variable for item n: v_<label> when the action uses it, else _<n>."""
+    if label and (value is None or re.search(r"\bv_%s\b" % label, value)):
+        return "v_" + label
+    return "_%d" % n
+
+
 class Emitter:
     """Write one Python method per rule and per group, loop or gather."""
 
@@ -534,6 +606,223 @@ class Emitter:
         self.out = []
         self.helpers = []
         self.count = 0
+        self.null = nullable_rules(rules)
+        self.edges = {
+            n: first(("group", alts), self.null, set()) & set(rules) for n, alts in rules.items()
+        }
+        self.fs = self.first_sets()
+        self.gates = {}
+        self.fastpaths = {n: self.chain(n) for n in _FAST}
+        assert None not in self.fastpaths.values()
+
+    def first_sets(self):
+        """Fixpoint of the token texts that can start each rule; ANY when a NAME-like token can."""
+        fs = {n: set() for n in self.rules}
+        self.fs = fs
+        changed = True
+        while changed:
+            changed = False
+            for name, alts in self.rules.items():
+                new = self.alts_first(alts)
+                if new != fs[name]:
+                    fs[name] = new
+                    changed = True
+        return fs
+
+    def alts_first(self, alts):
+        out = set()
+        for items, _ in alts:
+            out |= self.seq_first([it for _, it in items])
+        return out
+
+    def seq_first(self, items):
+        out = set()
+        for it in items:
+            if it[0] in ("neg", "pos", "cut", "empty"):
+                continue
+            out |= self.item_first(it)
+            if ANY in out or not item_nullable(it, self.null):
+                return out
+        return out | {ANY}
+
+    def item_first(self, it):
+        k = it[0]
+        text = self.token(it)
+        if text is not None:
+            return {text}
+        if k == "ref" and it[1] in self.rules:
+            return self.fs[it[1]]
+        if k == "group":
+            return self.alts_first(it[1])
+        if k == "gather":
+            return self.item_first(it[2])
+        if k in ("opt", "loop0", "loop1"):
+            return self.item_first(it[1])
+        return {ANY}
+
+    def gate(self, it):
+        """Code for a test that the next token can start it, or None."""
+        if item_nullable(it, self.null) or self.token(it) is not None:
+            return None
+        f = self.item_first(it)
+        if ANY in f or not f:
+            return None
+        f = tuple(sorted(f))
+        if len(f) == 1:
+            return "t[self.pos] == %r" % f[0]
+        if len(f) <= 3:
+            return "t[self.pos] in %r" % (f,)
+        return "t[self.pos] in %s" % self.gate_set(f)
+
+    def chain(self, top, bottom="primary"):
+        """(prefix, stop) token sets for a fast path from top to bottom, or None.
+
+        When the next token is not in prefix, every rule from top down calls the
+        next one until bottom. When the token after bottom's result is not in stop,
+        every rule on the way back returns that result unchanged.
+        """
+        prefix, stop, r, path = set(), set(), top, []
+        while r != bottom:
+            if r in path or r not in self.rules:
+                return None
+            path.append(r)
+            alts = self.rules[r]
+            split = self.direct_lr(r, alts) if r in self.lead else None
+            if split:
+                for items, _ in split[0]:
+                    f = self.seq_first([it for _, it in items[1:]])
+                    if ANY in f:
+                        return None
+                    stop |= f
+                alts = split[1]
+            plain = [
+                items[0][1][1]
+                for items, action in alts
+                if len(items) == 1 and not action and items[0][1][0] == "ref"
+            ]
+            plain = [x for x in plain if x in self.rules and ANY in self.fs[x]]
+            if len(plain) != 1:
+                return None
+            nxt = plain[0]
+            for items, action in alts:
+                if len(items) == 1 and not action and items[0][1] == ("ref", nxt):
+                    continue
+                if items[0][1] == ("ref", nxt):
+                    f = self.seq_first([it for _, it in items[1:]])
+                    if ANY in f:
+                        return None
+                    stop |= f
+                    continue
+                f = self.seq_first([it for _, it in items])
+                if ANY in f:
+                    return None
+                prefix |= f
+            r = nxt
+        return prefix, stop
+
+    def fast(self, name, w, key):
+        """Emit the fast path of name, if it has one."""
+        sets = self.fastpaths.get(name)
+        if sets is None:
+            return
+        w("        if t[_m] not in %s:" % self.gate_set(sets[0]))
+        w("            v = self.r_primary()")
+        w("            if v is None or t[self.pos] not in %s:" % self.gate_set(sets[1]))
+        if key is not None:
+            w("                self.memo[_k] = (v, self.pos)")
+        w("                return v")
+        w("            self._pp = (_m, v, self.pos)")
+        w("            self.pos = _m")
+
+    def gate_set(self, f):
+        f = tuple(sorted(f))
+        if f not in self.gates:
+            self.gates[f] = "_F%d" % len(self.gates)
+        return self.gates[f]
+
+    def direct_lr(self, name, alts):
+        """Split a directly left-recursive rule into (recursive, base) alternatives, or None."""
+        rec, base = [], []
+        for items, action in alts:
+            if items and items[0][1] == ("ref", name):
+                if base or any(it[0] == "cut" or name in refs(it, set()) for _, it in items[1:]):
+                    return None
+                rec.append((items, action))
+            elif name in refs(items, set()):
+                return None
+            else:
+                base.append((items, action))
+        if not rec or not base:
+            return None
+        seen, todo = set(), list(first(("group", base), self.null, set()) & set(self.rules))
+        while todo:
+            n = todo.pop()
+            if n == name:
+                return None
+            if n not in seen:
+                seen.add(n)
+                todo.extend(self.edges[n])
+        return rec, base
+
+    def lr_rule(self, name, rec, base, w):
+        """Parse the base once, then extend it with recursive alternatives while they match."""
+        memo = name not in _NO_MEMO
+        w("    def r_%s(self):" % name)
+        w("        _m = self.pos")
+        if memo:
+            w("        _k = _m * %d + %d" % (len(self.rules), self.ids[name]))
+            w("        m = self.memo.get(_k)")
+            w("        if m is not None:")
+            w("            self.pos = m[1]")
+            w("            return m[0]")
+        w("        t = self.text")
+        self.fast(name, w, True if memo else None)
+        if name == "primary" and self.fastpaths:
+            w("        pp = self._pp")
+            w("        if pp[0] == _m:")
+            w("            self.pos = pp[2]")
+            w("            return pp[1]")
+        w("        res = " + self.expr(("group", base)))
+        w("        if res is None:")
+        if memo:
+            w("            self.memo[_k] = (None, _m)")
+        w("            return None")
+        w("        while True:")
+        w("            _e = self.pos")
+        gate = set()
+        for items, _ in rec:
+            gate |= self.seq_first([it for _, it in items[1:]])
+        if gate and ANY not in gate:
+            w("            if t[_e] not in %r:" % (tuple(sorted(gate)),))
+            w("                break")
+        w("            _d = 0")
+        w("            nxt = None")
+        sub = lambda s: w("        " + s)
+        for n, (items, action) in enumerate(rec):
+            if n:
+                w("            if not _d:")
+                w("                self.pos = _e")
+            else:
+                w("            if 1:")
+            w("                while True:")
+            value = CTrans(action).run() if action else None
+            values = [var_name(items[0][0], 0, value)]
+            sub("            %s = res" % values[0])
+            for i, (lab, it) in enumerate(items[1:], 1):
+                self.item(var_name(lab, i, value), it, sub, values)
+            if value is None:
+                value = values[0] if len(values) == 1 else "True"
+            w("                    nxt = " + value)
+            w("                    _d = 1")
+            w("                    break")
+        w("            if nxt is None:")
+        w("                break")
+        w("            res = nxt")
+        w("        self.pos = _e")
+        if memo:
+            w("        self.memo[_k] = (res, _e)")
+        w("        return res")
+        w("")
 
     def expr(self, it):
         """Code that returns a value or None and keeps the position on failure."""
@@ -568,12 +857,13 @@ class Emitter:
             return _TOKENS[it[1]]
         return None
 
-    def alts(self, alts, w, key=None):
-        """Emit alternatives; each runs once inside `while True` and breaks on failure."""
-        if key is None:
-            w("        _m = self.pos")
-        else:
-            w("        _m = self.pos")
+    def alts(self, alts, w, key=None, name=None):
+        """Emit alternatives; each runs once inside `while True` and breaks on failure.
+
+        Consecutive alternatives that start with the same rule share one call of it.
+        """
+        w("        _m = self.pos")
+        if key is not None:
             w("        _k = _m * %d + %d" % key)
             w("        m = self.memo.get(_k)")
             w("        if m is not None:")
@@ -581,14 +871,38 @@ class Emitter:
             w("            return m[0]")
         fail = ["return None"] if key is None else ["self.memo[_k] = (None, _m)", "return None"]
         body = []
-        for items, action in alts:
-            self.alternative(items, action, key, fail, body.append)
-        if any("t[self.pos]" in line for line in body):
+        if name:
+            self.fast(name, body.append, key)
+        i = 0
+        while i < len(alts):
+            j = i + 1
+            head = alts[i][0][0][1] if alts[i][0] else None
+            if head and head[0] == "ref" and head[1] in self.rules:
+                while j < len(alts) and alts[j][0] and alts[j][0][0][1] == head:
+                    j += 1
+            group = alts[i:j]
+            if len(group) > 1 and not any(it[0] == "cut" for items, _ in group for _, it in items):
+                self.shared(head, group, body.append, key)
+            else:
+                for items, action in group:
+                    self.alternative(items, action, key, fail, body.append)
+            i = j
+        if any(re.search(r"\bt\[", line) for line in body):
             w("        t = self.text")
         for line in body:
             w(line)
         for line in fail:
             w("        " + line)
+
+    def success(self, value, values, w, key, pad=""):
+        if value is None:
+            value = values[0] if len(values) == 1 else "True"
+        if key is None:
+            w(pad + "            return " + value)
+        else:
+            w(pad + "            _v = " + value)
+            w(pad + "            self.memo[_k] = (_v, self.pos)")
+            w(pad + "            return _v")
 
     def alternative(self, items, action, key, fail, w):
         cut = any(it[0] == "cut" for _, it in items)
@@ -598,18 +912,33 @@ class Emitter:
         value = CTrans(action).run() if action else None
         values = []
         for n, (label, it) in enumerate(items):
-            var = "_%d" % n
-            if label and (value is None or re.search(r"\bv_%s\b" % label, value)):
-                var = "v_" + label
-            self.item(var, it, w, values)
-        if value is None:
-            value = values[0] if len(values) == 1 else "True"
-        w("            return " + (value if key is None else "self.memo_put(_k, %s)" % value))
+            self.item(var_name(label, n, value), it, w, values)
+        self.success(value, values, w, key)
         w("        self.pos = _m")
         if cut:
             w("        if _cut:")
             for line in fail:
                 w("            " + line)
+
+    def shared(self, head, group, w, key):
+        """Alternatives with the same first rule: call it once, then try each rest."""
+        sub = lambda s: w("    " + s)
+        w("        while True:")
+        values = []
+        self.item("_f", head, w, values)
+        w("            _e = self.pos")
+        for n, (items, action) in enumerate(group):
+            if n:
+                w("            self.pos = _e")
+            w("            while True:")
+            value = CTrans(action).run() if action else None
+            values = [var_name(items[0][0], 0, value)]
+            w("                %s = _f" % values[0])
+            for i, (lab, it) in enumerate(items[1:], 1):
+                self.item(var_name(lab, i, value), it, sub, values)
+            self.success(value, values, sub, key)
+        w("            break")
+        w("        self.pos = _m")
 
     def item(self, var, it, w, values):
         k = it[0]
@@ -632,7 +961,7 @@ class Emitter:
                 w("                break")
                 return
             w("            _p = self.pos")
-            w("            _ok = %s is None" % self.expr(inner))
+            w("            _ok = %s is None" % self.guarded(inner))
             w("            self.pos = _p")
             w("            if %s_ok:" % ("" if k == "pos" else "not "))
             w("                break")
@@ -642,21 +971,47 @@ class Emitter:
             w("            %s = None" % var)
             return
         if k == "opt":
-            w("            %s = %s" % (var, self.expr(it[1])))
+            text = self.token(it[1])
+            if text is None:
+                w("            %s = %s" % (var, self.guarded(it[1])))
+                return
+            w("            %s = None" % var)
+            w("            if t[self.pos] == %r:" % text)
+            w("                %s = self.pos" % var)
+            w("                self.pos += 1")
             return
         text = self.token(it)
         if text is not None:
-            w("            if t[self.pos] != %r:" % text)
-            w("                break")
             w("            %s = self.pos" % var)
-            w("            self.pos += 1")
+            w("            if t[%s] != %r:" % (var, text))
+            w("                break")
+            w("            self.pos = %s + 1" % var)
             return
+        g = self.gate(it)
+        if g:
+            w("            if %s:" % negate(g))
+            w("                break")
         w("            %s = %s" % (var, self.expr(it)))
         w("            if %s is None:" % var)
         w("                break")
 
+    def guarded(self, it):
+        """Code like expr(it) that skips the call when the next token cannot start it."""
+        g = self.gate(it)
+        return "(%s if %s else None)" % (self.expr(it), g) if g else self.expr(it)
+
     def rule(self, name, alts, w):
+        body = []
+        self.rule_body(name, alts, body.append)
+        for line in drop_unused_text(body):
+            w(line)
+
+    def rule_body(self, name, alts, w):
         n = len(self.rules)
+        split = self.direct_lr(name, alts) if name in self.lead else None
+        if split:
+            self.lr_rule(name, split[0], split[1], w)
+            return
         if name in self.lead:
             w("    def r_%s(self):" % name)
             w("        mark = self.pos")
@@ -680,29 +1035,37 @@ class Emitter:
             w("    def _%s(self):" % name)
         else:
             w("    def r_%s(self):" % name)
-            if name in self.memo:
-                self.alts(alts, w, (n, self.ids[name]))
+            if name in self.memo and name not in _NO_MEMO:
+                self.alts(alts, w, (n, self.ids[name]), name)
                 w("")
                 return
-        self.alts(alts, w)
+        self.alts(alts, w, name=name)
         w("")
 
     def helper(self, name, it, w):
+        body = []
+        self.helper_body(name, it, body.append)
+        for line in drop_unused_text(body):
+            w(line)
+
+    def helper_body(self, name, it, w):
         w("    def %s(self):" % name)
         k = it[0]
+        if k != "group":
+            w("        t = self.text")
         if k == "group":
             self.alts(it[1], w)
         elif k == "opt":
-            w("        return " + self.expr(it[1]))
+            w("        return " + self.guarded(it[1]))
         elif k in ("loop0", "loop1"):
             w("        res = []")
             w("        while True:")
-            w("            v = " + self.expr(it[1]))
+            w("            v = " + self.guarded(it[1]))
             w("            if v is None:")
             w("                return res" + (" or None" if k == "loop1" else ""))
             w("            res.append(v)")
         elif k == "gather":
-            w("        v = " + self.expr(it[2]))
+            w("        v = " + self.guarded(it[2]))
             w("        if v is None:")
             w("            return None")
             w("        res = [v]")
@@ -710,7 +1073,7 @@ class Emitter:
             w("            p = self.pos")
             w("            if %s is None:" % self.expr(it[1]))
             w("                return res")
-            w("            v = " + self.expr(it[2]))
+            w("            v = " + self.guarded(it[2]))
             w("            if v is None:")
             w("                self.pos = p")
             w("                return res")
@@ -724,6 +1087,7 @@ HEADER = """# Generated by tools/vis-pegen/generate.py from CPython v3.12.12 Gra
 # Do not edit. Copyright (c) 2001-2023 Python Software Foundation (PSF-2.0; see
 # tools/vis-pegen/LICENSE). invalid_ rules only shape CPython's error messages
 # and are left out.
+# ruff: noqa: C901
 import ast as _A
 from ast_expressions import Actions
 """
@@ -764,8 +1128,19 @@ def generate():
     lines = [HEADER]
     lines += ["_%s = _A.%s()" % (s, s) for s in used]
     lines.append("KEYWORDS = frozenset(%r)" % (keywords,))
+    lines.append("_new = object.__new__")
+    for cls in sorted(set(re.findall(r"\b_new_(\w+)\(", code))):
+        fields = FIELDS[cls]
+        lines.append("\n\ndef _new_%s(%s):" % (cls, ", ".join(fields)))
+        lines.append("    n = _new(_A.%s)" % cls)
+        lines += ["    n.%s = %s" % (f, f) for f in fields]
+        lines.append("    return n")
+    lines.append("")
+    lines += ["%s = {%s}" % (v, ", ".join(map(repr, f))) for f, v in em.gates.items()]
     lines.append("\n\nclass Parser(Actions):")
-    lines.append("    keywords = KEYWORDS\n")
+    lines.append("    keywords = KEYWORDS")
+    # Last primary that a fast path parsed: (start, node, end).
+    lines.append("    _pp = (-1, None, 0)\n")
     lines.append(code)
     lines.append(TRAILER)
     return "\n".join(lines)

@@ -168,6 +168,53 @@ finally:
         del sys.modules["_vis"]
     else:
         sys.modules["_vis"] = real_vis
+
+# On Windows, creationflags and a STARTUPINFO handle_list become shell options;
+# preexec_fn and pass_fds fail with CPython's Windows messages.
+
+
+class StartupInfo:
+    def __init__(self, handles, flags=0):
+        self.dwFlags, self.wShowWindow = flags, 0
+        self.hStdInput = self.hStdOutput = self.hStdError = None
+        self.lpAttributeList = {"handle_list": handles}
+
+
+sp._bind(host.call)
+sp._WINDOWS = True
+try:
+    def launched(**kwargs):
+        host.calls.clear()
+        sp.run("x", capture_output=True, **kwargs)
+        return host.calls[0][1]["options"]
+
+    assert launched(creationflags=0x200) == {"argv": ["x"], "start_new_session": True}
+    assert launched(creationflags=0x20) == {"argv": ["x"]}
+    assert launched(creationflags=0x4000)["launch_ops"] == [{"op": "nice", "value": 10}]
+    assert launched(creationflags=0x240) == {"argv": ["x"], "start_new_session": True,
+                                             "launch_ops": [{"op": "nice", "value": 19}]}
+    assert launched(startupinfo=StartupInfo([0x2C, 0x14, 0x2C])) == {
+        "argv": ["x"], "pass_fds": [0x14, 0x2C]}
+    assert launched(startupinfo=StartupInfo([])) == {"argv": ["x"]}
+    host.calls.clear()
+    for bad in ({"creationflags": 0x80}, {"creationflags": 0x8000},
+                {"creationflags": 0x4040}, {"creationflags": 0x10},
+                {"startupinfo": StartupInfo([4], 1)}, {"startupinfo": StartupInfo([0])},
+                {"startupinfo": StartupInfo(["4"])}):
+        error = raises(ValueError, sp.run, "x", **bad)
+        assert str(error) == "Unsupported subprocess launch options", bad
+    error = raises(ValueError, sp.run, "x", preexec_fn=lambda: 0)
+    assert str(error) == "preexec_fn is not supported on Windows platforms"
+    error = raises(ValueError, sp.run, "x", pass_fds=(3,))
+    assert str(error) == "pass_fds not supported on Windows."
+    assert not host.calls
+finally:
+    sp._WINDOWS = False
+
+# Unix still refuses Windows launch options.
+for bad in ({"creationflags": 0x200}, {"startupinfo": StartupInfo([4])}):
+    raises(ValueError, sp.run, "x", **bad)
+assert not host.calls
 sp._bind(host.call)
 host.calls.clear()
 

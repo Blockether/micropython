@@ -28,7 +28,7 @@ def build(target, output):
         git submodule update --init --checkout -- lib/micropython-lib
         make -C mpy-cross -j2 PYTHON=python "${flags[@]}"
         make -C ports/windows -j2 PYTHON=python VARIANT=vis FROZEN_MANIFEST=../../examples/vis/manifest.py "${flags[@]}"
-    """, "build-package", target], cwd=root, check=True)
+    """, "build-package", target], cwd=root, check=True, stdin=subprocess.DEVNULL)
     exe = root / "ports/windows/build-vis/micropython.exe"
     # Windows on ARM can run x64 binaries under emulation. Check the PE machine.
     with exe.open("rb") as stream:

@@ -144,13 +144,15 @@ def checked_result(result, expected, sdk):
         if not isinstance(result, dict):
             from dataclasses import fields, is_dataclass
             if is_dataclass(result) and not isinstance(result, type):
-                record = type(result).__name__
+                record = result
                 result = {f.name: getattr(result, f.name) for f in fields(result) if not f.name.startswith("_")}
+        if record is not None and sdk:
+            from blockether.vis._record_wire import _derived_names, _derived_text, add_properties, record_value
+            add_properties(record, result, _derived_names(type(record)))
         if (type(result) is dict and len(result) == len(expected)
                 and all(type(result.get(k)) is v for k, v in expected.items())):
-            if record and sdk:
-                from blockether.vis._record_wire import record_value
-                return record_value(record, result)
+            if record is not None and sdk:
+                return record_value(type(record).__name__, result, text=_derived_text(record))
             return result
     elif type(result) is expected:
         return result

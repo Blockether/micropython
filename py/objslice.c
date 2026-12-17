@@ -46,6 +46,7 @@ static void slice_print(const mp_print_t *print, mp_obj_t o_in, mp_print_kind_t 
     mp_print_str(print, ")");
 }
 
+#if MICROPY_VIS_PROFILE
 static mp_obj_t slice_unary_op(mp_unary_op_t op, mp_obj_t o_in) {
     if (op != MP_UNARY_OP_HASH) {
         return MP_OBJ_NULL;
@@ -66,6 +67,20 @@ static mp_obj_t slice_binary_op(mp_binary_op_t op, mp_obj_t lhs, mp_obj_t rhs) {
     return mp_obj_new_bool(mp_obj_equal(a->start, b->start)
         && mp_obj_equal(a->stop, b->stop) && mp_obj_equal(a->step, b->step));
 }
+
+static mp_obj_t slice_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
+    mp_arg_check_num(n_args, n_kw, 1, 3, false);
+    return mp_obj_new_slice(n_args == 1 ? mp_const_none : args[0], args[n_args == 1 ? 0 : 1],
+        n_args == 3 ? args[2] : mp_const_none);
+}
+#define SLICE_TYPE_VIS_SLOTS make_new, slice_make_new, binary_op, slice_binary_op,
+#else
+static mp_obj_t slice_unary_op(mp_unary_op_t op, mp_obj_t o_in) {
+    // Explicitly opt out of the default identity hash.
+    return MP_OBJ_NULL;
+}
+#define SLICE_TYPE_VIS_SLOTS
+#endif
 
 #if MICROPY_PY_BUILTINS_SLICE_INDICES
 static mp_obj_t slice_indices(mp_obj_t self_in, mp_obj_t length_obj) {
@@ -121,19 +136,12 @@ static MP_DEFINE_CONST_DICT(slice_locals_dict, slice_locals_dict_table);
 #define SLICE_TYPE_ATTR_OR_LOCALS_DICT
 #endif
 
-static mp_obj_t slice_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
-    mp_arg_check_num(n_args, n_kw, 1, 3, false);
-    return mp_obj_new_slice(n_args == 1 ? mp_const_none : args[0], args[n_args == 1 ? 0 : 1],
-        n_args == 3 ? args[2] : mp_const_none);
-}
-
 MP_DEFINE_CONST_OBJ_TYPE(
     mp_type_slice,
     MP_QSTR_slice,
     MP_TYPE_FLAG_NONE,
-    make_new, slice_make_new,
+    SLICE_TYPE_VIS_SLOTS
     unary_op, slice_unary_op,
-    binary_op, slice_binary_op,
     SLICE_TYPE_ATTR_OR_LOCALS_DICT
     print, slice_print
     );

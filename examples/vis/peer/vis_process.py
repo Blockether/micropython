@@ -4,7 +4,6 @@ import asyncio
 import binascii
 import io
 import math
-import os
 import sys
 import time
 
@@ -109,13 +108,8 @@ def _options(args, shell, cwd, env, stdin):
             requested = {k.upper(): v for k, v in requested.items()}
         if any("=" in key[1:] for key in requested):
             raise ValueError("illegal environment variable name")
-        inherited = os.environ.copy()
-        if not requested or any(k not in requested for k in inherited):
-            raise ValueError("Vis subprocesses cannot remove inherited variables. "
-                             "Use env=None or start with os.environ.copy() and set overrides.")
-        changed = {k: v for k, v in requested.items() if inherited.get(k) != v}
-        if changed:
-            options["env"] = changed
+        options["inherit_env"] = False
+        options["env"] = requested
     if stdin == PIPE:
         options["is_stdin_open"] = True
     elif hasattr(stdin, "read"):
@@ -391,10 +385,29 @@ class _Process:
                     sink.write(data)
 
 
+def _launch_defaults(*, pass_fds=(), start_new_session=False, restore_signals=True,
+                     creationflags=0, startupinfo=None, group=None, extra_groups=None,
+                     user=None, umask=-1, pipesize=-1, process_group=None):
+    if (pass_fds or start_new_session or not restore_signals or creationflags
+            or startupinfo is not None or group is not None or extra_groups is not None
+            or user is not None or umask != -1 or pipesize != -1
+            or process_group not in (None, -1)):
+        raise ValueError("Unsupported subprocess launch options")
+
+
+def _signal_task(process, sig):
+    if sig == 0:
+        return
+    if sig not in (9, 15):
+        raise ValueError("Vis shell tasks support only termination signals")
+    process.kill()
+
+
 class Popen(_Process):
     def __init__(self, args, bufsize=-1, executable=None, stdin=None, stdout=None, stderr=None,
                  preexec_fn=None, close_fds=True, shell=False, cwd=None, env=None,
-                 universal_newlines=None, *, text=None, encoding=None, errors=None):
+                 universal_newlines=None, *, text=None, encoding=None, errors=None, **launch):
+        _launch_defaults(**launch)
         if _call is None:
             raise RuntimeError(_OFF)
         if executable is not None or preexec_fn is not None or not close_fds:
@@ -507,8 +520,8 @@ class Popen(_Process):
 
     terminate = kill
 
-    def send_signal(self, signal):
-        self.kill()
+    def send_signal(self, sig):
+        _signal_task(self, sig)
 
     def __enter__(self):
         return self
@@ -804,11 +817,12 @@ class Process(_Process):
 
     terminate = kill
 
-    def send_signal(self, signal):
-        self.kill()
+    def send_signal(self, sig):
+        _signal_task(self, sig)
 
 
-async def _create_async(args, stdin, stdout, stderr, limit, *, shell, cwd=None, env=None):
+async def _create_async(args, stdin, stdout, stderr, limit, *, shell, cwd=None, env=None, **launch):
+    _launch_defaults(**launch)
     if _call_async is None:
         raise RuntimeError(_OFF)
     if limit <= 0:

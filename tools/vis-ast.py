@@ -50,6 +50,25 @@ def cases():
     yield 'func_type', '(int, str) -> bool'
 
 
+    # Systematically exercise parentheses, precedence and UTF-8 byte offsets.
+    operators = ('+', '-', '*', '/', '**', 'and', 'or', '==', '<', 'is not', '<<', '|')
+    for first, second in product(operators, repeat=2):
+        yield 'eval', f'(α {first} b) {second} c'
+        yield 'eval', f'a {first} (β {second} c)'
+    for expr, wrapper in product(
+        ('-x', 'not x', 'a + b', 'a or b', 'a if b else c', '(x := 2)',
+         'lambda a: a', 'f(x, *xs)', 'obj[1:3]', 'x < y < z', 'π', 'await g()'),
+        ('[{}]', '({})[0]', 'f({})', 'f(x={})', 'lambda: {}', '({}) + 1',
+         '{{"x": {}}}', '[{} for i in xs]', '({}).name', '({}) if x else y'),
+    ):
+        yield 'eval', wrapper.format(expr)
+    for pat, guard in product(
+        ('[a, *rest]', 'C(x, z=y)', '1 | 2 | 3', '{"name": arg}', 'True', '[]', 'C() as obj'),
+        ('', ' if a', ' if (x := f())'),
+    ):
+        yield 'exec', f'match value:\n    case {pat}{guard}: pass\n'
+
+
 def reference(mode, source, locations):
     try:
         return ast.dump(ast.parse(source, mode=mode, type_comments=True), include_attributes=locations)

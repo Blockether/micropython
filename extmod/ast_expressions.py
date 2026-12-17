@@ -218,7 +218,7 @@ class Parser:
         elif text in ("(", "[", "{"):
             self.pos += 1
             return self._display(text, start)
-        elif text and (text[0].isdigit() or text[0] == "."):
+        elif text and (text[0].isdigit() or (text[0] == "." and len(text) > 1)):
             self.pos += 1
             node = a.Constant(_number(text), None)
         elif _quote(text) >= 0:

@@ -2,7 +2,7 @@
 
 
 class AST:
-    _fields = ()
+    _fields = __match_args__ = ()
     _attributes = ()
 
     def __init__(self, *args, **kwargs):
@@ -96,7 +96,24 @@ Compare = _node("Compare", expr, "left ops comparators")
 Call = _node("Call", expr, "func args keywords")
 FormattedValue = _node("FormattedValue", expr, "value conversion format_spec?")
 JoinedStr = _node("JoinedStr", expr, "values")
-Constant = _node("Constant", expr, "value kind?")
+
+
+class Constant(expr):
+    _fields = __match_args__ = ("value", "kind")
+    kind = None
+
+    # Python 3.12 still exposes the old Num and Str attributes.
+    @property
+    def n(self):
+        return self.value
+
+    @n.setter
+    def n(self, value):
+        self.value = value
+
+    s = n
+
+
 Attribute = _node("Attribute", expr, "value attr ctx")
 Subscript = _node("Subscript", expr, "value slice ctx")
 Starred = _node("Starred", expr, "value ctx")
@@ -270,10 +287,34 @@ def walk(node):
         level = children
 
 
+_CONSTANT_VISITS = {
+    bool: "visit_NameConstant",
+    type(None): "visit_NameConstant",
+    int: "visit_Num",
+    float: "visit_Num",
+    complex: "visit_Num",
+    str: "visit_Str",
+    bytes: "visit_Bytes",
+    type(...): "visit_Ellipsis",
+}
+
+
 class NodeVisitor:
     def visit(self, node):
         method = getattr(self, "visit_" + type(node).__name__, self.generic_visit)
         return method(node)
+
+    def visit_Constant(self, node):
+        value = node.value
+        name = _CONSTANT_VISITS.get(type(value))
+        if name is None:
+            for cls, candidate in _CONSTANT_VISITS.items():
+                if isinstance(value, cls):
+                    name = candidate
+                    break
+        if name is not None:
+            return getattr(self, name, self.generic_visit)(node)
+        return self.generic_visit(node)
 
     def generic_visit(self, node):
         for child in iter_child_nodes(node):
@@ -388,14 +429,18 @@ def dump(node, annotate_fields=True, include_attributes=False, *, indent=None):
             names = value._fields
             count = len(names)
             if include_attributes and value._attributes:
-                names += value._attributes
+                # Never extend a custom node's mutable _fields in place.
+                names = tuple(names) + tuple(value._attributes)
+            if not names:
+                append(")")
+                return True
             named = annotate_fields
             simple = True
             size = 0
             # Only short nodes with simple children can stay on one line.
             if indent is not None:
                 marks = []
-            for i, key in enumerate(names):
+            for key in names:
                 child = getattr(value, key, _MISSING)
                 if child is _MISSING or (child is None and getattr(cls, key, False) is None):
                     named = True
@@ -407,11 +452,16 @@ def dump(node, annotate_fields=True, include_attributes=False, *, indent=None):
                 elif size:
                     append(", ")
                 size += 1
-                if named or i >= count:
+                # A skipped field already forced keyword notation.
+                if named or size > count:
                     append(key)
                     append("=")
-                leaf = render(child, depth + 1)
-                simple = simple and leaf
+                # Render integer positions without a recursive call.
+                if include_attributes and type(child) is int:
+                    append(repr(child))
+                else:
+                    leaf = render(child, depth + 1)
+                    simple = simple and leaf
             if indent is not None and simple and 0 < size <= 3:
                 parts[marks[0]] = ""
                 for pos in marks[1:]:

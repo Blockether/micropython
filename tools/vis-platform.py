@@ -6,6 +6,13 @@ import sys
 
 
 CASES = (
+    "extmod/vis_ast_expressions34",
+    "extmod/vis_ast_helpers34",
+    "extmod/vis_ast_unparse34",
+    "extmod/vis_comments_versions34",
+    "extmod/vis_compound34",
+    "extmod/vis_gather_cancel34",
+    "extmod/vis_lexemes34",
     "basics/vis_python312",
     "extmod/ast_api",
     "extmod/vis_ast_expressions",

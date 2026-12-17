@@ -1,14 +1,16 @@
 """Python tokens with UTF-8 byte columns and logical line boundaries."""
 
 _PAIRS = {40: 41, 91: 93, 123: 125}
-_DOUBLE = (
-    b"->", b":=", b"==", b"!=", b"<=", b">=", b"**", b"//", b"<<", b">>", b"+=", b"-=", b"*=",
-    b"@=", b"/=", b"%=", b"&=", b"|=", b"^=",
-)
 _RADIX = {120: b"0123456789abcdefABCDEF_", 98: b"01_", 111: b"01234567_"}
-# Identifier byte classes: 1 continues, 2 starts, 3 needs Unicode validation.
+# Identifier byte classes: 1 continues, 2 starts (including non-ASCII).
 _NAME = bytes(1 if 48 <= c <= 57 else 2 if 65 <= c <= 90 or 97 <= c <= 122 or c == 95 else 0
-              for c in range(128)) + b"\x03" * 128
+              for c in range(128)) + b"\x02" * 128
+# First-byte dispatch also distinguishes quotes, whitespace and line boundaries.
+_KIND = bytearray(_NAME)
+for _kind, _chars in ((3, b"'\""), (4, b" \t\f"), (5, b"\n\\#\x00")):
+    for _char in _chars:
+        _KIND[_char] = _kind
+_KIND = bytes(_KIND)
 
 
 def _check_name(name):
@@ -28,7 +30,7 @@ def _check_name(name):
 
 
 def _digits(data, i):
-    while 48 <= data[i] <= 57 or data[i] == 95:
+    while data[i] in b"0123456789_":
         i += 1
     return i
 
@@ -40,7 +42,13 @@ def _number(data, i):
         while data[i] in digits:
             i += 1
         return i
+    start = i
     i = _digits(data, i)
+    # CPython 3.12 limits decimal integer conversion, not floats or imaginaries.
+    if i - start > 4300 and data[start] != 48 and data[i] not in b".jJ":
+        exponent = data[i] in b"eE" and data[i + 1] in b"0123456789+-"
+        if not exponent and i - start - data[start:i].count(b"_") > 4300:
+            raise SyntaxError("decimal integer exceeds 4300 digits")
     if data[i] == 46:
         i = _digits(data, i + 1)
     if data[i] in b"eE" and data[i + 1] in b"0123456789+-":
@@ -53,7 +61,7 @@ def _number(data, i):
     return i
 
 
-def _field(data, i, size):
+def _field(data, i, size, delimiter):
     # PEP 701: a replacement expression can reuse the outer quote,
     # include comments and contain further formatted strings.
     depth = 0
@@ -74,13 +82,17 @@ def _field(data, i, size):
                 return i + 1
             depth -= 1
         elif c == 58 and not depth:
-            # In a format spec, quotes and '#' are text, not Python tokens.
+            # Format text still ends at the outer string delimiter.
             i += 1
             while i < size:
                 if data[i] == 125:
                     return i + 1
-                if data[i] == 123:
-                    i = _field(data, i + 1, size)
+                if data[i] == delimiter[0] and data[i:i + len(delimiter)] == delimiter:
+                    raise SyntaxError("unterminated f-string")
+                if data[i] == 92 and data[i + 1] in (92, delimiter[0]):
+                    i += 2
+                elif data[i] == 123:
+                    i = _field(data, i + 1, size, delimiter)
                 else:
                     i += 1
             break
@@ -108,7 +120,7 @@ def _string(data, i, size, formatted=False):
             if data[i + 1] == 123:
                 i += 2
             else:
-                i = _field(data, i + 1, size)
+                i = _field(data, i + 1, size, delimiter)
             continue
         elif data[i] == 92 and not (formatted and data[i + 1] == 123):
             i += 1
@@ -131,7 +143,9 @@ def tokenize(source):
     tokens = []
     stack = []
     indents = [(0, 0)]
+    kinds = _KIND
     names = _NAME
+    unicode_names = set()
     line = 1
     i = base = 0
     logical_start = True
@@ -174,15 +188,19 @@ def tokenize(source):
                     raise IndentationError("inconsistent use of tabs and spaces")
                 logical_start = False
         c = data[i]
-        if c in b" \t\f\x00":
+        kind = kinds[c]
+        while kind == 4:
             i += 1
-            continue
-        if c == 35:
-            i = data.find(b"\n", i)
-            if i < 0:
-                i = size
-            continue
-        if c == 10 or c == 92:
+            c = data[i]
+            kind = kinds[c]
+        if kind == 5:
+            if not c:
+                break
+            if c == 35:
+                i = data.find(b"\n", i)
+                if i < 0:
+                    i = size
+                continue
             if c == 92:
                 i += 1
                 if data[i] != 10 or i + 1 == size:
@@ -195,7 +213,7 @@ def tokenize(source):
             base = i
             continue
         start, row, col = i, line, i - base
-        if names[c] >= 2:
+        if kind == 2:
             i += 1
             while names[data[i]]:
                 i += 1
@@ -205,13 +223,14 @@ def tokenize(source):
                 i = _string(data, i, size, b"f" in data[start:i].lower())
             else:
                 name = data[start:i].decode()
-                if len(name) != i - start:
+                if len(name) != i - start and name not in unicode_names:
                     _check_name(name)
+                    unicode_names.add(name)
                 tokens.append((name, row, col, row, i - base))
                 continue
-        elif c in b"'\"":
+        elif kind == 3:
             i = _string(data, i, size)
-        elif 48 <= c <= 57 or (c == 46 and 48 <= data[i + 1] <= 57):
+        elif kind == 1 or (c == 46 and 48 <= data[i + 1] <= 57):
             i = _number(data, i)
             tokens.append((data[start:i].decode(), row, col, row, i - base))
             continue
@@ -226,10 +245,12 @@ def tokenize(source):
                     raise SyntaxError("unmatched closing bracket")
             elif c == 46 and data[i] == data[i + 1] == 46:
                 i += 2
-            elif c in b"-:=!<>*/+@%&|^" and data[start:i + 1] in _DOUBLE:
+            elif data[i] == 61 and c in b"-:=!<>*/+@%&|^":
                 i += 1
-                if c in b"*/<>" and data[start + 1] == c and data[i] == 61:
-                    i += 1
+            elif data[i] == c and c in b"*/<>":
+                i += 2 if data[i + 1] == 61 else 1
+            elif c == 45 and data[i] == 62:
+                i += 1
             text = chr(c) if i == start + 1 else data[start:i].decode()
             tokens.append((text, row, col, row, i - base))
             continue

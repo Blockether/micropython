@@ -1041,6 +1041,12 @@ typedef double mp_float_t;
 #define MICROPY_FLOAT_HIGH_QUALITY_HASH (MICROPY_CONFIG_ROM_LEVEL_AT_LEAST_EVERYTHING)
 #endif
 
+// Vis packages and their mpy-cross compiler opt in with -DMICROPY_VIS_PROFILE=1.
+// Keep upstream language and container semantics for other builds.
+#ifndef MICROPY_VIS_PROFILE
+#define MICROPY_VIS_PROFILE (0)
+#endif
+
 // Enable features which improve CPython compatibility
 // but may lead to more code size/memory usage.
 // TODO: Originally intended as generic category to not

@@ -381,11 +381,11 @@ class _Statements(Parser):
             self.expect("}")
             node = a.MatchMapping(keys, patterns, rest)
         elif text in ("None", "True", "False"):
-            node = a.MatchSingleton(self.primary().value)
+            node = a.MatchSingleton(self.atom().value)
         elif self.peek(1) in (".", "("):
-            cls = self.mark(a.Name(self.name(), a.Load()), start)
-            while self.take("."):
-                cls = self.mark(a.Attribute(cls, self.name(), a.Load()), start)
+            if text == "_":
+                raise SyntaxError("expected pattern")
+            cls = self.pattern_name()
             if self.take("("):
                 args, attrs, values = [], [], []
                 while self.peek() != ")":
@@ -410,20 +410,39 @@ class _Statements(Parser):
             node = a.MatchValue(self.pattern_value())
         return self.mark(node, start)
 
+    def pattern_name(self):
+        start = self.pos
+        value = self.mark(a.Name(self.name(), a.Load()), start)
+        while self.take("."):
+            value = self.mark(a.Attribute(value, self.name(), a.Load()), start)
+        return value
+
     def pattern_value(self):
+        # Mapping keys allow dotted names, but not arbitrary primary expressions.
+        if self.peek(1) == ".":
+            return self.pattern_name()
         start = self.pos
         negative = self.take("-")
-        value = self.primary()
-        if isinstance(value, a.Attribute) and not negative:
+        if self.peek() in ("(", "[", "{"):
+            raise SyntaxError("expected literal pattern")
+        value = self.atom()
+        if isinstance(value, a.JoinedStr) and not negative:
             return value
         if not isinstance(value, a.Constant) or value.value is Ellipsis:
             raise SyntaxError("expected literal pattern")
+        kind = type(value.value)
         if negative:
+            if kind not in (int, float, complex):
+                raise SyntaxError("expected number")
             value = self.mark(a.UnaryOp(a.USub(), value), start)
         if self.peek() in ("+", "-"):
+            if kind not in (int, float):
+                raise SyntaxError("expected real number")
             op = a.Add() if self.peek() == "+" else a.Sub()
             self.pos += 1
-            imag = self.primary()
+            if self.peek() == "(":
+                raise SyntaxError("expected imaginary number")
+            imag = self.atom()
             if not isinstance(imag, a.Constant) or not isinstance(imag.value, complex):
                 raise SyntaxError("expected imaginary number")
             value = self.mark(a.BinOp(value, op, imag), start)
@@ -437,8 +456,15 @@ def parse(source, mode="exec"):
         args = []
         if parser.peek() != ")":
             while True:
-                if not parser.take("*"):
-                    parser.take("**")
+                if parser.take("**"):
+                    args.append(parser.expression())
+                    break
+                if parser.take("*"):
+                    args.append(parser.expression())
+                    if parser.take(","):
+                        parser.expect("**")
+                        args.append(parser.expression())
+                    break
                 args.append(parser.expression())
                 if not parser.take(","):
                     break

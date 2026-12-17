@@ -15,6 +15,7 @@ def build(target, output):
     root = Path(__file__).resolve().parent
     bash = Path(os.environ.get("MSYS2_ROOT", "C:/msys64")) / "usr/bin/bash.exe"
     subprocess.run([bash, "--noprofile", "--norc", "-ec", """
+        export CFLAGS_EXTRA="-DMICROPY_VIS_PROFILE=1"
         flags=()
         if [[ $1 == windows-arm64 ]]; then
             export PATH="/clangarm64/bin:/usr/bin:$PATH"

@@ -70,6 +70,7 @@ jobs:
           python build-package.py windows-${{ matrix.arch }} $package
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tools/vis-platform.py "$package/micropython.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tools/vis-ast.py --locations --roundtrip "$package/micropython.exe"
       - name: Stress Windows thread GC and check for handle leaks
         shell: pwsh

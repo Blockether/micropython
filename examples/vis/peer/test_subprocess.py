@@ -67,10 +67,14 @@ assert "shell commands are off" in str(raises(RuntimeError, sp.run, "x", shell=T
 raises(RuntimeError, sp.getoutput, "x")
 host = Host()
 sp._bind(host.call)
-raises(ValueError, sp.run, "x", env={})
+raises(ValueError, sp.run, "x", env={"BAD=KEY": "value"})
 raises(TypeError, sp.run, ["x"], shell=True)
 raises(ValueError, sp.run, "x", stdout=sp.PIPE, capture_output=True)
 assert not host.calls
+
+sp.run("x", env={}, capture_output=True)
+assert host.calls[0][1] == {"options": {"argv": ["x"], "inherit_env": False, "env": {}}}
+host.calls.clear()
 
 env = os.environ.copy()
 env["VIS_TEST_SUBPROCESS_OVERRIDE"] = "value"
@@ -78,7 +82,7 @@ cmd = [b"x", "a; b"]
 r = sp.run(cmd, input="abc", cwd=".", env=env, text=True, capture_output=True, check=True)
 assert (r.args, r.returncode, r.stdout, r.stderr) == (cmd, 0, "out\n", "oops")
 assert host.calls[0][1] == {"options": {"argv": ["x", "a; b"], "cwd": ".",
-                                       "env": {"VIS_TEST_SUBPROCESS_OVERRIDE": "value"},
+                                       "inherit_env": False, "env": env,
                                        "is_stdin_open": True}}
 assert host.calls[1][1]["options"] == dict(is_enter=False, is_last=True, text="abc")
 assert host.calls[2][1]["steerable"] and host.calls[2][1]["timeout"] == 10
@@ -141,7 +145,9 @@ async def test_async():
     assert await p.communicate(b"b") == (b"out\n", b"oops")
     assert await p.wait() == 0
     p = await asyncio.create_subprocess_shell("x", stdout=asyncio.subprocess.PIPE,
-                                               stderr=sp.STDOUT)
+                                               stderr=sp.STDOUT, env={b"ONLY": b"value"})
+    assert host.calls[-1][1] == {"options": {"command": "x", "inherit_env": False,
+                                            "env": {"ONLY": "value"}}}
     assert await p.stdout.readline() == b"out\n"
     assert await p.stdout.read() == b"oops"
     host.pending = True

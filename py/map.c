@@ -147,12 +147,16 @@ static void dict_resize(mp_map_t *map, size_t n, bool all_qstrs) {
 }
 
 void mp_map_init_dict(mp_map_t *map, size_t n) {
+    #if MICROPY_VIS_PROFILE
     mp_map_init(map, 0);
     map->is_ordered = 1;
     map->is_indexed = 1;
     if (n) {
         dict_resize(map, n, true);
     }
+    #else
+    mp_map_init(map, n);
+    #endif
 }
 
 #if MICROPY_ENABLE_GC

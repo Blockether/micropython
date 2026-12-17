@@ -31,10 +31,18 @@ def _parameters(args, tokens, starts, sites):
             i += 1
 
 
+def _compound(node):
+    return hasattr(node, "body") or isinstance(node, a.Match)
+
+
 def _sites(tree, tokens):
     starts = {t[1:3]: i for i, t in enumerate(tokens)}
     sites = {}
+    suites = {}
     for node in a.walk(tree):
+        if isinstance(node, (a.stmt, a.ExceptHandler)) and _compound(node):
+            end = node.end_lineno, node.end_col_offset
+            suites.setdefault(end, []).append(node)
         if isinstance(node, a.Assign):
             i = starts[node.lineno, node.col_offset]
             while tokens[i][3:5] < (node.end_lineno, node.end_col_offset):
@@ -51,7 +59,20 @@ def _sites(tree, tokens):
                     sites[i] = node
             if isinstance(node, _FUNCTION):
                 _parameters(node.args, tokens, starts, sites)
-    return sites
+    return sites, suites, starts
+
+
+def _with_comment(node, tokens, start):
+    # Only the ungrouped grammar accepts TYPE_COMMENT. In that grammar
+    # (a, b) is a tuple expression and (a as b) is invalid.
+    start += 2 if isinstance(node, a.AsyncWith) else 1
+    if tokens[start][0] == "(":
+        from ast_statements import _Statements
+
+        parser = _Statements(tokens)
+        parser.pos = start
+        node.items = parser.item_list(False)
+        parser.expect(":")
 
 
 def _ignore(value):
@@ -101,6 +122,7 @@ def apply(tree, source):
     i = 0
     lines = source.encode().replace(b"\r\n", b"\n").replace(b"\r", b"\n").split(b"\n")
     fields = None
+    simple = isinstance(tree, a.Interactive) and not _compound(tree.body[0])
     for line, raw in enumerate(lines, 1):
         # Only the gap after the last real token can hold a comment. A
         # multiline string consumes all the intervening physical lines.
@@ -109,6 +131,8 @@ def apply(tree, source):
                 break
             i += 1
         prev = tokens[i - 1] if i else None
+        if simple and prev and prev[0] == "\n":
+            break
         if b"type:" not in raw:
             continue
         if prev and prev[3] > line:
@@ -129,6 +153,9 @@ def apply(tree, source):
         comment = raw[pos + 1:].lstrip(b" \t")
         if not comment.startswith(b"type:"):
             continue
+        # Only exec supplies a final newline after a bare type marker.
+        if comment == b"type:" and line == len(lines) and not isinstance(tree, a.Module):
+            continue
         value = comment[5:].lstrip(b" \t").decode()
         if _ignore(value):
             if isinstance(tree, a.Module):
@@ -138,11 +165,16 @@ def apply(tree, source):
         if fields and line in fields:
             raise SyntaxError("invalid type comment in f-string")
         if sites is None:
-            sites = _sites(tree, tokens)
+            sites, suites, starts = _sites(tree, tokens)
         node = sites.get(i - 1)
         if node is None or node.type_comment is not None:
             raise SyntaxError("invalid or duplicate type comment")
         node.type_comment = value
         if isinstance(node, a.Assign):
+            # A final assignment also ends every enclosing suite.
+            for parent in suites.get((node.end_lineno, node.end_col_offset), ()):
+                parent.end_lineno, parent.end_col_offset = line, len(raw)
             node.end_lineno, node.end_col_offset = line, len(raw)
+        elif isinstance(node, (a.With, a.AsyncWith)):
+            _with_comment(node, tokens, starts[node.lineno, node.col_offset])
     return tree

@@ -24,8 +24,12 @@ def _minor(version):
         major, version = version
         if major != 3:
             raise ValueError("Unsupported major version")
+    if not isinstance(version, int) and hasattr(type(version), "__index__"):
+        version = version.__index__()
     if not isinstance(version, int):
         raise TypeError("feature_version must be an integer or (3, minor)")
+    if not -(1 << 31) <= version < (1 << 31):
+        raise OverflowError("Python int too large to convert to C int")
     if not 4 <= version <= 12:
         raise ValueError("supported feature versions are Python 3.4 through 3.12")
     return version
@@ -56,6 +60,10 @@ def _field_keywords(token):
         row, start = field.location(i)
         end = field.separator(i + 1)
         tokens = tokenize(b"(" + data[i + 1:end] + b"\n)")
+        # Legacy async lookahead consumes a field-closing brace or colon
+        # in 3.12. The last three tokens are the wrapper ')', newline and EOF.
+        if tokens[-4][0] == "async" and data[end] in b"}:":
+            raise SyntaxError("invalid f-string field after async")
         for word, line, col in _soft_keywords(tokens):
             yield word, row + line - 1, col + start if line == 1 else col
         i = end
@@ -81,6 +89,25 @@ def _soft_keywords(tokens):
             yield word, line, col
         elif "async" in word or "await" in word:
             yield from _field_keywords(tokens[i])
+
+
+def _restore_debug(node, lines, original):
+    # Debug fields copy the expression into the preceding literal. Replace
+    # only that suffix: the decoded literal may itself contain a placeholder.
+    previous = None
+    for part in node.values:
+        if isinstance(part, a.FormattedValue) and isinstance(previous, a.Constant):
+            if (previous.end_lineno, previous.end_col_offset) > (part.lineno, part.col_offset):
+                rows = lines[part.lineno - 1:previous.end_lineno]
+                rows[-1] = rows[-1][:previous.end_col_offset]
+                rows[0] = rows[0][part.col_offset + 1:]
+                suffix = "\n".join(row.decode().split("#", 1)[0] for row in rows)
+                if suffix and previous.value.endswith(suffix):
+                    text = suffix
+                    for name, word in original.items():
+                        text = text.replace(name, word)
+                    previous.value = previous.value[:-len(suffix)] + text
+        previous = part
 
 
 def parse_legacy(source, mode, version, type_comments):
@@ -115,6 +142,8 @@ def parse_legacy(source, mode, version, type_comments):
     if names:
         original = {name: word for word, name in names.items()}
         for node in a.walk(tree):
+            if isinstance(node, a.JoinedStr):
+                _restore_debug(node, lines, original)
             if isinstance(node, (a.Constant, a.TypeIgnore)):
                 continue
             for field, value in a.iter_fields(node):

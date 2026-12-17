@@ -273,6 +273,7 @@ mp_obj_t mp_obj_dict_copy(mp_obj_t self_in) {
     mp_obj_dict_t *self = MP_OBJ_TO_PTR(self_in);
     mp_obj_t other_out = dict_new(self->base.type, self->map.is_indexed ? 0 : self->map.alloc);
     mp_obj_dict_t *other = MP_OBJ_TO_PTR(other_out);
+    #if MICROPY_VIS_PROFILE
     if (self->map.is_indexed) {
         if (self->map.alloc) {
             size_t size = mp_map_table_size(&self->map);
@@ -286,6 +287,12 @@ mp_obj_t mp_obj_dict_copy(mp_obj_t self_in) {
         mp_obj_t args[] = {other_out, self_in};
         dict_update(2, args, (mp_map_t *)&mp_const_empty_map);
     }
+    #else
+    other->map.used = self->map.used;
+    other->map.all_keys_are_qstrs = self->map.all_keys_are_qstrs;
+    other->map.is_ordered = self->map.is_ordered;
+    memcpy(other->map.table, self->map.table, self->map.alloc * sizeof(mp_map_elem_t));
+    #endif
     return other_out;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(dict_copy_obj, mp_obj_dict_copy);
@@ -432,7 +439,7 @@ static mp_obj_t dict_update(size_t n_args, const mp_obj_t *args, mp_map_t *kwarg
                     mp_map_lookup(&self->map, elem->key, MP_MAP_LOOKUP_ADD_IF_NOT_FOUND)->value = elem->value;
                 }
             }
-        } else if (!dict_update_from_mapping(self, args[1])) {
+        } else if (!MICROPY_VIS_PROFILE || !dict_update_from_mapping(self, args[1])) {
             // update from a generic iterable of pairs
             mp_obj_t iter = mp_getiter(args[1], NULL);
             mp_obj_t next = MP_OBJ_NULL;

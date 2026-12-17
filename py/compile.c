@@ -609,7 +609,9 @@ static void c_assign(compiler_t *comp, mp_parse_node_t pn, assign_kind_t assign_
                     goto cannot_assign;
                 }
                 if (MP_PARSE_NODE_IS_NULL(pns->nodes[0])) {
-                    // Empty tuple and list targets still check that the iterable is empty.
+                    if (!MICROPY_VIS_PROFILE && MP_PARSE_NODE_STRUCT_KIND(pns) == PN_atom_paren) {
+                        goto cannot_assign;
+                    }
                     c_assign_tuple(comp, 0, NULL);
                 } else if (MP_PARSE_NODE_IS_STRUCT_KIND(pns->nodes[0], PN_testlist_comp)) {
                     pns = (mp_parse_node_struct_t *)pns->nodes[0];
@@ -1024,9 +1026,13 @@ static void c_del_stmt(compiler_t *comp, mp_parse_node_t pn) {
             goto cannot_delete;
         }
 
-    } else if (MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_atom_paren) || MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_atom_bracket)) {
+    } else if (MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_atom_paren)
+        || (MICROPY_VIS_PROFILE && MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_atom_bracket))) {
         pn = ((mp_parse_node_struct_t *)pn)->nodes[0];
         if (MP_PARSE_NODE_IS_NULL(pn)) {
+            if (!MICROPY_VIS_PROFILE) {
+                goto cannot_delete;
+            }
             return;
         } else if (!MP_PARSE_NODE_IS_STRUCT_KIND(pn, PN_testlist_comp)) {
             c_del_stmt(comp, pn);
@@ -3151,9 +3157,14 @@ static void compile_subscript(compiler_t *comp, mp_parse_node_struct_t *pns) {
 #endif // MICROPY_PY_BUILTINS_SLICE
 
 static void compile_dictorsetmaker_item(compiler_t *comp, mp_parse_node_struct_t *pns) {
+    #if MICROPY_VIS_PROFILE
     compile_node(comp, pns->nodes[0]); // key
     compile_node(comp, pns->nodes[1]); // value
     EMIT(rot_two); // STORE_MAP and STORE_COMP expect the key on top.
+    #else
+    compile_node(comp, pns->nodes[1]); // value
+    compile_node(comp, pns->nodes[0]); // key
+    #endif
 }
 
 static void compile_dict_unpack(compiler_t *comp, mp_parse_node_struct_t *pns) {

@@ -86,15 +86,24 @@ def _formatted(node):
     if node.conversion != -1:
         value += "!" + chr(node.conversion)
     if node.format_spec:
-        value += ":" + _fbody(node.format_spec)
+        value += ":" + _fbody(node.format_spec, spec=True)
     return "{" + value + "}"
 
 
-def _fbody(node):
+def _fbody(node, spec=False):
     parts = []
     for item in node.values:
         if _kind(item) == "Constant":
-            text = repr(item.value)[1:-1].replace("{", "{{").replace("}", "}}")
+            if not spec and getattr(item, "kind", None) == "u":
+                # Only a separate adjacent literal can carry the u prefix.
+                parts.append('" ' + _text(item) + ' f"')
+                continue
+            text = repr(item.value)[1:-1]
+            if spec:
+                # Doubled braces here open a nested field or close this one.
+                text = text.replace("{", r"\x7b").replace("}", r"\x7d")
+            else:
+                text = text.replace("{", "{{").replace("}", "}}")
             parts.append(text.replace('"', r'\"'))
         else:
             parts.append(_formatted(item))
@@ -151,9 +160,8 @@ def _text(n, minimum=0):
         return n.arg + (": " + _text(n.annotation) if n.annotation else "")
     if k in ("JoinedStr", "FormattedValue"):
         body = _fbody(n) if k == "JoinedStr" else _formatted(n)
-        # Avoid closing the outer literal on a nested string token.
-        quote = '"""' if '"' in body else '"'
-        return "f" + quote + body + quote
+        # Python 3.12 allows the same quote inside a replacement field.
+        return 'f"' + body + '"'
     if k == "comprehension":
         prefix = " async" if n.is_async else ""
         tests = "".join(" if " + _text(test, 3) for test in n.ifs)

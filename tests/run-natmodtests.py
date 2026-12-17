@@ -16,6 +16,7 @@ from test_utils import (
     TEST_MAXIMUM_RAW_REPL_FAILURES,
     test_instance_epilog,
     get_test_instance,
+    create_test_list,
     create_test_report,
 )
 
@@ -154,6 +155,12 @@ def run_tests(target_truth, target, args, resolved_arch):
                 break
         else:
             print("----  {} - no matching mpy".format(test_file))
+            continue
+
+        # Native modules are built without the Vis profile (MICROPY_VIS_PROFILE).
+        if "vis-profile" in create_test_list([test_file])[0].requires_feature:
+            test_results.append((test_file, "skip", "requires: vis-profile"))
+            print("skip  {} (requires: vis-profile)".format(test_file))
             continue
 
         # Read test script

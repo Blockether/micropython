@@ -41,5 +41,7 @@ assert isinstance(ast.parse("class C((x for x in xs)): pass").body[0].bases[0], 
 invalid("def f(x: *Ts): pass", "exec")
 invalid("def f(**kw: *Ts): pass", "exec")
 if sys.implementation.name == "micropython" or sys.version_info[:2] >= (3, 11):
-    assert isinstance(ast.parse("def f(*xs: *Ts): pass").body[0].args.vararg.annotation, ast.Starred)
+    assert isinstance(
+        ast.parse("def f(*xs: *Ts): pass").body[0].args.vararg.annotation, ast.Starred
+    )
 print("ok")

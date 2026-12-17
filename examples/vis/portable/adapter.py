@@ -38,13 +38,10 @@ def same(a, b):
 
 
 def check_declaration(declaration, backend=None):
-    if (
-        not isinstance(declaration, dict)
-        or declaration.get("implementations") not in (
-            {"python": "extension.py"},
-            {"micropython": "extension.py"},
-            {"python": "extension.py", "micropython": "extension.py"},
-        )
+    if not isinstance(declaration, dict) or declaration.get("implementations") not in (
+        {"python": "extension.py"},
+        {"micropython": "extension.py"},
+        {"python": "extension.py", "micropython": "extension.py"},
     ):
         raise Fault("unsupported", "Expected a Python tools package.")
     if backend is not None:
@@ -60,23 +57,46 @@ def check_tools(declaration, services=False):
         or not isinstance(declaration.get("prompt", ""), str)
         or not isinstance(declaration.get("tools"), list)
         or not isinstance(declaration.get("groups", []), list)
-        or any(k not in ("contract_version", "name", "version", "description", "category",
-                         "alias", "tools", "groups", "implementations", "prompt") + extra for k in declaration)
+        or any(
+            k
+            not in (
+                "contract_version",
+                "name",
+                "version",
+                "description",
+                "category",
+                "alias",
+                "tools",
+                "groups",
+                "implementations",
+                "prompt",
+            )
+            + extra
+            for k in declaration
+        )
     ):
         raise Fault("unsupported", "Expected a Python tools package.")
     groups = {None: declaration["tools"]}
     for group in declaration.get("groups", []):
-        if (not isinstance(group, dict) or len(group) != 2 or not name(group.get("namespace"))
-                or group["namespace"] in groups or not isinstance(group.get("methods"), list)
-                or not group["methods"]):
+        if (
+            not isinstance(group, dict)
+            or len(group) != 2
+            or not name(group.get("namespace"))
+            or group["namespace"] in groups
+            or not isinstance(group.get("methods"), list)
+            or not group["methods"]
+        ):
             raise Fault("unsupported", "Expected unique tool groups with methods.")
         groups[group["namespace"]] = group["methods"]
     tools = {}
     for namespace, rows in groups.items():
         for tool in rows:
-            if (not isinstance(tool, dict) or not name(tool.get("id"))
-                    or any(k not in ("id", "doc", "parameters", "result") for k in tool)
-                    or not isinstance(tool.get("parameters"), list)):
+            if (
+                not isinstance(tool, dict)
+                or not name(tool.get("id"))
+                or any(k not in ("id", "doc", "parameters", "result") for k in tool)
+                or not isinstance(tool.get("parameters"), list)
+            ):
                 raise Fault("unsupported", "Expected a tool with parameters.")
             target = tool["id"]
             if namespace is not None:
@@ -85,7 +105,10 @@ def check_tools(declaration, services=False):
                 target = namespace + "." + target
             if target in tools:
                 raise Fault("unsupported", "Duplicate tool.")
-            tools[target] = parameters(tool["parameters"]), result_type(tool.get("result"), services)
+            tools[target] = (
+                parameters(tool["parameters"]),
+                result_type(tool.get("result"), services),
+            )
     if not 1 <= len(tools) <= 4096:
         raise Fault("unsupported", "Expected 1 to 4096 tools.")
     return tools
@@ -96,7 +119,12 @@ def value_types(kind):
         return (SCALARS[kind],)
     if kind == "array":
         return (list,)
-    if isinstance(kind, list) and len(kind) == 2 and kind[1] == "null" and kind[0] in tuple(SCALARS):
+    if (
+        isinstance(kind, list)
+        and len(kind) == 2
+        and kind[1] == "null"
+        and kind[0] in tuple(SCALARS)
+    ):
         return (SCALARS[kind[0]], type(None))
     raise Fault("unsupported", "Expected a scalar, nullable scalar or array.")
 
@@ -105,10 +133,13 @@ def parameters(rows):
     params = {}
     names = set()
     for row in rows:
-        if (not isinstance(row, dict) or not name(row.get("name"))
-                or type(row.get("required")) is not bool
-                or not isinstance(row.get("aliases", []), list)
-                or any(k not in ("name", "doc", "type", "required", "default", "aliases") for k in row)):
+        if (
+            not isinstance(row, dict)
+            or not name(row.get("name"))
+            or type(row.get("required")) is not bool
+            or not isinstance(row.get("aliases", []), list)
+            or any(k not in ("name", "doc", "type", "required", "default", "aliases") for k in row)
+        ):
             raise Fault("unsupported", "Invalid parameter.")
         for key in [row["name"]] + row.get("aliases", []):
             if not name(key) or key in names:
@@ -129,11 +160,22 @@ def result_type(schema, services=False):
             return SCALARS[schema["type"]]
         props = schema.get("properties")
         required = schema.get("required")
-        if (len(schema) == 4 and schema.get("type") == "object"
-                and schema.get("additionalProperties") is False and isinstance(props, dict)
-                and isinstance(required, list) and len(required) == len(props)
-                and all(name(k) and k in required and isinstance(v, dict) and len(v) == 1
-                        and v.get("type") in tuple(SCALARS) for k, v in props.items())):
+        if (
+            len(schema) == 4
+            and schema.get("type") == "object"
+            and schema.get("additionalProperties") is False
+            and isinstance(props, dict)
+            and isinstance(required, list)
+            and len(required) == len(props)
+            and all(
+                name(k)
+                and k in required
+                and isinstance(v, dict)
+                and len(v) == 1
+                and v.get("type") in tuple(SCALARS)
+                for k, v in props.items()
+            )
+        ):
             return {k: SCALARS[v["type"]] for k, v in props.items()}
     raise Fault("unsupported", "Expected a scalar or closed scalar record result.")
 
@@ -143,14 +185,28 @@ def checked_result(result, expected, sdk):
         record = None
         if not isinstance(result, dict):
             from dataclasses import fields, is_dataclass
+
             if is_dataclass(result) and not isinstance(result, type):
                 record = result
-                result = {f.name: getattr(result, f.name) for f in fields(result) if not f.name.startswith("_")}
+                result = {
+                    f.name: getattr(result, f.name)
+                    for f in fields(result)
+                    if not f.name.startswith("_")
+                }
         if record is not None and sdk:
-            from blockether.vis._record_wire import _derived_names, _derived_text, add_properties, record_value
+            from blockether.vis._record_wire import (
+                _derived_names,
+                _derived_text,
+                add_properties,
+                record_value,
+            )
+
             add_properties(record, result, _derived_names(type(record)))
-        if (type(result) is dict and len(result) == len(expected)
-                and all(type(result.get(k)) is v for k, v in expected.items())):
+        if (
+            type(result) is dict
+            and len(result) == len(expected)
+            and all(type(result.get(k)) is v for k, v in expected.items())
+        ):
             if record is not None and sdk:
                 return record_value(type(record).__name__, result, text=_derived_text(record))
             return result
@@ -164,6 +220,7 @@ class BoundMethod:
     # CPython's __func__ and __self__ attributes on them.
     def __init__(self, method):
         from inspect import signature
+
         self.method = method
         self.__signature__ = signature(method)
 
@@ -207,6 +264,7 @@ def bind(source, declaration, bindings, source_dir, backend=None):
     views = None
     if "apps" in declaration or "app_actions" in declaration:
         from views import Digest, Views, require_sync
+
         views = Views(declaration, tools, backend)
     if source_dir is not None:
         sys.path.extend(source_dir)
@@ -219,7 +277,9 @@ def bind(source, declaration, bindings, source_dir, backend=None):
         # Aliases are resolved by the host. SDK alias wrappers for direct Python
         # calls need dict.keys().isdisjoint, which MicroPython does not provide.
         declaration = json.loads(json.dumps(declaration))
-        for group in [declaration["tools"]] + [g["methods"] for g in declaration.get("groups", [])]:
+        for group in [declaration["tools"]] + [
+            g["methods"] for g in declaration.get("groups", [])
+        ]:
             for tool in group:
                 for row in tool["parameters"]:
                     row.pop("aliases", None)
@@ -304,8 +364,11 @@ class Worker:
     async def dispatch(self, request):
         op = request.get("op")
         fields = FIELDS.get(op)
-        if self.stopped or fields is None or len(request) != len(fields) + 2 or any(
-            key not in request for key in fields
+        if (
+            self.stopped
+            or fields is None
+            or len(request) != len(fields) + 2
+            or any(key not in request for key in fields)
         ):
             raise Fault("unsupported", "Unexpected operation or fields.")
         if op == "stop":
@@ -315,8 +378,12 @@ class Worker:
             return None
         if op == "hello":
             limits = request["limits"]
-            if (self.ready or not same(request["protocol_version"], 1)
-                    or request["role"] != "extension" or not isinstance(limits, dict)):
+            if (
+                self.ready
+                or not same(request["protocol_version"], 1)
+                or request["role"] != "extension"
+                or not isinstance(limits, dict)
+            ):
                 raise Fault("protocol-mismatch", "Expected the extension role.")
             maximum = limits.get("frame_bytes", FRAME_BYTES)
             if not number(maximum) or maximum < 256:
@@ -331,7 +398,9 @@ class Worker:
                 raise Fault("unsupported", "Prepared data is not supported.")
             source, trusted, source_dir = self.load(request["package_dir"])
             if not same(trusted, request["declaration"]):
-                raise Fault("invalid-declaration", "Declaration differs from the reviewed package.")
+                raise Fault(
+                    "invalid-declaration", "Declaration differs from the reviewed package."
+                )
             # Never reuse a VM after guest imports, even if registration fails.
             self.load = None
             backend = self.backend if self.bindings is not None else None
@@ -352,16 +421,24 @@ class Worker:
                 return None
             target = request["target"]
             callback = request["kind"] == "callback" and self.views is not None
-            if not name(target) or not (callback or request["kind"] == "tool" and target in self.tools):
+            if not name(target) or not (
+                callback or request["kind"] == "tool" and target in self.tools
+            ):
                 raise Fault("unknown-target", "Select a bound tool.")
             context = request["context"]
-            if (not isinstance(context, dict)
-                    or any(k not in ("session", "has_attachment_store") for k in context)
-                    or not isinstance(context.get("has_attachment_store", False), bool)):
+            if (
+                not isinstance(context, dict)
+                or any(k not in ("session", "has_attachment_store") for k in context)
+                or not isinstance(context.get("has_attachment_store", False), bool)
+            ):
                 raise Fault("invalid-call", "Invalid call context.")
             if "session" in context:
                 session = context["session"]
-                if not isinstance(session, dict) or len(session) != 1 or not name(session.get("id")):
+                if (
+                    not isinstance(session, dict)
+                    or len(session) != 1
+                    or not name(session.get("id"))
+                ):
                     raise Fault("invalid-call", "Expected a session id.")
             args = request["arguments"]
             if self.views is not None:
@@ -369,9 +446,14 @@ class Worker:
                 if callback:
                     return self.views.dispatch(target, args, context["session"]["id"])
             parameters, expected = self.tools[target]
-            if (not isinstance(args, dict) or any(k not in parameters for k in args)
-                    or any((type(args[k]) not in kinds if k in args else required)
-                           for k, (kinds, required) in parameters.items())):
+            if (
+                not isinstance(args, dict)
+                or any(k not in parameters for k in args)
+                or any(
+                    (type(args[k]) not in kinds if k in args else required)
+                    for k, (kinds, required) in parameters.items()
+                )
+            ):
                 raise TypeError("Expected the declared arguments.")
             result = self.invoke(target, args)
             # MicroPython implements coroutines as generators.

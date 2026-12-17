@@ -17,8 +17,12 @@ class Services(unittest.TestCase):
         wire.Protocol.setUp(self)
         wire.Protocol.start(self, (wire.EXAMPLE / "extension.py").read_text(), wire.SDK)
         self.assertEqual(self.request(self.bind), {"value": {"bound": ["load", "save"]}})
-        self.call = dict(wire.CALL, context={"session": {"id": "first"}, "has_attachment_store": True},
-                         target="save", arguments={"message": "abc"})
+        self.call = dict(
+            wire.CALL,
+            context={"session": {"id": "first"}, "has_attachment_store": True},
+            target="save",
+            arguments={"message": "abc"},
+        )
 
     def exchange(self, service, payload, value=None, *, call="one", error=None):
         frame = self.receive()
@@ -30,11 +34,25 @@ class Services(unittest.TestCase):
     def test_round_trip(self):
         save = self.send(self.call)
         self.exchange("state-update", {"values": {"message": "abc", "count": 0}})
-        msg = dict(id="file1", filename="message.txt", media_type="text/plain",
-                   kind="text", audience="both", size=3)
+        msg = dict(
+            id="file1",
+            filename="message.txt",
+            media_type="text/plain",
+            kind="text",
+            audience="both",
+            size=3,
+        )
         notes = dict(msg, id="file2", filename="notes.txt")
-        self.exchange("attach", dict(base64="YWJj", filename="message.txt", audience="both",
-                                     media_type_hint="text/plain"), msg)
+        self.exchange(
+            "attach",
+            dict(
+                base64="YWJj",
+                filename="message.txt",
+                audience="both",
+                media_type_hint="text/plain",
+            ),
+            msg,
+        )
         self.exchange("attach", dict(path="notes.txt", audience="both"), notes)
         self.exchange("setting", "enabled", True)
         self.exchange("env", "VIS_PACKAGE_LABEL", "shared")
@@ -43,15 +61,29 @@ class Services(unittest.TestCase):
         self.exchange("attachment-read", ["file1", None], "YWJj")
         self.exchange("attachment-list", None, [msg, notes])
         self.exchange("attachment-read", ["file2", None], "eHl6")
-        self.assertEqual(self.receive(), dict(id=save, value=dict(
-            enabled=True, label="shared", private="hidden", bytes="abc", session="first",
-            files=["message.txt", "notes.txt"], source="xyz")))
+        self.assertEqual(
+            self.receive(),
+            dict(
+                id=save,
+                value=dict(
+                    enabled=True,
+                    label="shared",
+                    private="hidden",
+                    bytes="abc",
+                    session="first",
+                    files=["message.txt", "notes.txt"],
+                    source="xyz",
+                ),
+            ),
+        )
         load = self.send(dict(self.call, call="two", target="load", arguments={}))
         self.exchange("state-pop", {"key": "message"}, "abc", call="two")
         self.exchange("state-items", None, [["count", 0]], call="two")
         self.exchange("state-clear", None, call="two")
         self.exchange("state-keys", None, [], call="two")
-        self.assertEqual(self.receive(), dict(id=load, value=dict(message="abc", items=[["count", 0]], keys=[])))
+        self.assertEqual(
+            self.receive(), dict(id=load, value=dict(message="abc", items=[["count", 0]], keys=[]))
+        )
 
     def test_cancel_pending_service(self):
         ident = self.send(self.call)

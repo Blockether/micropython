@@ -8,6 +8,7 @@ from blockether.vis import _binding
 def require_sync(fn, label):
     # MicroPython uses the same generator flag for async and generator functions.
     from inspect import isfunction, isgeneratorfunction
+
     if not isfunction(fn) or isgeneratorfunction(fn):
         raise TypeError(label + " needs a synchronous function")
 
@@ -16,6 +17,7 @@ class Digest:
     # SDK callback IDs use hashlib.sha256(...).hexdigest().
     def __init__(self, value):
         from hashlib import sha256
+
         self.digest = sha256(value).digest()
 
     def hexdigest(self):
@@ -63,8 +65,9 @@ class View:
     def set_status(self, submission_id, status):
         if self.owner.panel is not self or not name(submission_id) or not name(status):
             raise Fault("invalid-call", "Expected a live submission.")
-        reply = self.owner.live(dict(op="submission", view_id=self.id,
-                                     submission_id=submission_id, status=status))
+        reply = self.owner.live(
+            dict(op="submission", view_id=self.id, submission_id=submission_id, status=status)
+        )
         return reply.get("submission")
 
     def validate(self, event):
@@ -81,13 +84,19 @@ class View:
                     errors[key] = str(message).strip()
             except Exception as exc:
                 errors[key] = "could not be validated: " + str(exc)
-        self.owner.live(dict(op="validated", view_id=self.id,
-                             request_id=event["request_id"], errors=errors))
+        self.owner.live(
+            dict(op="validated", view_id=self.id, request_id=event["request_id"], errors=errors)
+        )
 
 
 def single(rows, fields):
-    if (not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict)
-            or len(rows[0]) != len(fields) or not all(name(rows[0].get(k)) for k in fields)):
+    if (
+        not isinstance(rows, list)
+        or len(rows) != 1
+        or not isinstance(rows[0], dict)
+        or len(rows[0]) != len(fields)
+        or not all(name(rows[0].get(k)) for k in fields)
+    ):
         raise Fault("unsupported", "Expected one declared session app and action.")
     return rows[0]
 
@@ -99,8 +108,12 @@ class Views:
         self.key = app["key"]
         self.action = action["id"]
         self.targets = ("apps/" + self.key, "app_actions/" + self.action)
-        if (app["placement"] != "session" or "/" in self.key or "/" in self.action
-                or any(not name(k) or k in tools for k in self.targets)):
+        if (
+            app["placement"] != "session"
+            or "/" in self.key
+            or "/" in self.action
+            or any(not name(k) or k in tools for k in self.targets)
+        ):
             raise Fault("unsupported", "Expected distinct session app targets.")
         self.backend = backend
         self.session = None
@@ -124,8 +137,13 @@ class Views:
         return self.backend._invoke("live", payload)
 
     def attach(self, app, *, on_event, on_reload):
-        if (not self.opening or on_event is not self.event or on_reload is not self.open
-                or app.get("key") != self.key or app.get("placement") != "attachment"):
+        if (
+            not self.opening
+            or on_event is not self.event
+            or on_reload is not self.open
+            or app.get("key") != self.key
+            or app.get("placement") != "attachment"
+        ):
             raise Fault("invalid-call", "Attach only the declared session app and callbacks.")
         nodes = []
         validators = {}
@@ -139,10 +157,22 @@ class Views:
                     raise TypeError("Expected a validator for a unique field.")
                 validators[key] = check
             nodes.append(node)
-        view = dict(title=app["title"], nodes=nodes, key=self.key,
-                    placement="attachment", session_id=self.session)
-        reply = self.live(dict(op="open", view=view, validators=list(validators),
-                               hooks={"reload": self.targets[0]}, on_event=self.action))
+        view = dict(
+            title=app["title"],
+            nodes=nodes,
+            key=self.key,
+            placement="attachment",
+            session_id=self.session,
+        )
+        reply = self.live(
+            dict(
+                op="open",
+                view=view,
+                validators=list(validators),
+                hooks={"reload": self.targets[0]},
+                on_event=self.action,
+            )
+        )
         if not name(reply.get("view_id")) or reply.get("is_open", True) is not True:
             raise Fault("invalid-call", "Expected an open view.")
         self.panel = View(self, reply["view_id"], validators)
@@ -164,8 +194,13 @@ class Views:
                 self.opening = False
             return
         event = args.get("event")
-        if (len(args) != 1 or not isinstance(event, dict) or self.panel is None
-                or event.get("view_id") != self.panel.id or not name(event.get("type"))):
+        if (
+            len(args) != 1
+            or not isinstance(event, dict)
+            or self.panel is None
+            or event.get("view_id") != self.panel.id
+            or not name(event.get("type"))
+        ):
             raise Fault("invalid-call", "Expected an event for the attached view.")
         if event["type"] in ("submit", "validate"):
             field = "request_id" if event["type"] == "validate" else "submission_id"

@@ -1,4 +1,5 @@
 """Validate the portable extension contract without importing guest code."""
+
 import json
 import os
 import sys
@@ -19,7 +20,9 @@ def check_modules(path, names, depth=0):
             if filename == "__init__.py":
                 initialized = True
         else:
-            raise Fault("unsupported", "Use only Python modules and packages in source directories.")
+            raise Fault(
+                "unsupported", "Use only Python modules and packages in source directories."
+            )
         # Avoid platform-dependent package/module shadowing, including across source roots.
         if name.lower() in names:
             raise Fault("unsupported", "Use distinct module and package names.")
@@ -35,8 +38,10 @@ def source_files(root, loose=False):
     files = {item[0]: item[1] for item in os.ilistdir(root)}
     if loose and "vis-extension.json" in files:
         raise Fault("unsupported", "Bind a package through its manifest.")
-    if any(item in files for item in ("requirements.lock", "wheelhouse", "wheel-index",
-                                      "requirements.txt")):
+    if any(
+        item in files
+        for item in ("requirements.lock", "wheelhouse", "wheel-index", "requirements.txt")
+    ):
         raise Fault("unsupported", "This worker cannot install dependencies.")
     if "pyproject.toml" not in files:
         return []

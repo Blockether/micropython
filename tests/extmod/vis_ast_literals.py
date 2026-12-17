@@ -12,7 +12,10 @@ assert isinstance(negative.operand, ast.Constant) and negative.operand.value == 
 assert zero.value == 0
 assert ast.unparse(node) == "Literal[-1, 0]"
 assert isinstance(parse("+2").op, ast.UAdd)
-assert ast.unparse(parse("Literal[-0x_FF, +1_000, 0_0, 0o7, 0b10]")) == "Literal[-255, +1000, 0, 7, 2]"
+assert (
+    ast.unparse(parse("Literal[-0x_FF, +1_000, 0_0, 0o7, 0b10]"))
+    == "Literal[-255, +1000, 0, 7, 2]"
+)
 for text in ("match[case, type]", "Literal[True, False, None]", "Literal[-1] | None"):
     assert ast.unparse(parse(text)) == text
 

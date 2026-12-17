@@ -23,12 +23,20 @@ def snippets(path):
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
             name = node.targets[0].id
-            mode = {"exec_tests": "exec", "single_tests": "single", "eval_tests": "eval",
-                    "VALID_UNDERSCORE_LITERALS": "eval"}.get(name)
+            mode = {
+                "exec_tests": "exec",
+                "single_tests": "single",
+                "eval_tests": "eval",
+                "VALID_UNDERSCORE_LITERALS": "eval",
+            }.get(name)
             if mode:
                 for item in node.value.elts:
                     yield item, mode, ast.literal_eval(item)
-        if path == "test_grammar.py" and isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
+        if (
+            path == "test_grammar.py"
+            and isinstance(node, ast.FunctionDef)
+            and node.name.startswith("test_")
+        ):
             yield node, "exec", textwrap.dedent(ast.get_source_segment(source, node, padded=True))
         if not isinstance(node, ast.Call) or not node.args:
             continue

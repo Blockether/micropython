@@ -26,7 +26,11 @@ class Parameter:
     def __init__(self, name, kind, *, default=_empty, annotation=_empty):
         if not isinstance(name, str):
             raise TypeError("expected a parameter name")
-        if not name or name[0].isdigit() or any(not (c == "_" or c.isalpha() or c.isdigit() or ord(c) >= 128) for c in name):
+        if (
+            not name
+            or name[0].isdigit()
+            or any(not (c == "_" or c.isalpha() or c.isdigit() or ord(c) >= 128) for c in name)
+        ):
             raise ValueError("invalid parameter name")
         if not isinstance(kind, _ParameterKind):
             raise ValueError("invalid parameter kind")
@@ -58,8 +62,13 @@ class Parameter:
         return text
 
 
-for _kind in (Parameter.POSITIONAL_ONLY, Parameter.POSITIONAL_OR_KEYWORD,
-              Parameter.VAR_POSITIONAL, Parameter.KEYWORD_ONLY, Parameter.VAR_KEYWORD):
+for _kind in (
+    Parameter.POSITIONAL_ONLY,
+    Parameter.POSITIONAL_OR_KEYWORD,
+    Parameter.VAR_POSITIONAL,
+    Parameter.KEYWORD_ONLY,
+    Parameter.VAR_KEYWORD,
+):
     setattr(_ParameterKind, _kind.name, _kind)
 
 
@@ -128,7 +137,9 @@ class Signature:
     def replace(self, *, parameters=_missing, return_annotation=_missing):
         return Signature(
             self.parameters.values() if parameters is _missing else parameters,
-            return_annotation=self.return_annotation if return_annotation is _missing else return_annotation,
+            return_annotation=self.return_annotation
+            if return_annotation is _missing
+            else return_annotation,
         )
 
     def __str__(self):
@@ -207,11 +218,13 @@ def signature(obj, *, follow_wrapped=True, eval_str=False):
             return Signature(Parameter("x%d" % i, Parameter.POSITIONAL_ONLY) for i in range(n))
     names, pos, defaults, kwdefaults, varargs, varkw = _params(obj)
     params = []
+
     # The compiler discards positional-only and variadic names.
     def unique(name):
         while name in names:
             name += "_"
         return name
+
     required = pos - len(defaults)
     for i in range(pos):
         kind = Parameter.POSITIONAL_OR_KEYWORD if names[i] else Parameter.POSITIONAL_ONLY
@@ -256,8 +269,11 @@ iscoroutine = isgenerator
 
 def isawaitable(obj):
     asyncio = sys.modules.get("asyncio")
-    return (iscoroutine(obj) or hasattr(type(obj), "__await__")
-            or isinstance(obj, getattr(asyncio, "Task", ())))
+    return (
+        iscoroutine(obj)
+        or hasattr(type(obj), "__await__")
+        or isinstance(obj, getattr(asyncio, "Task", ()))
+    )
 
 
 def isfunction(obj):
@@ -269,7 +285,11 @@ def ismethod(obj):
 
 
 def isroutine(obj):
-    return isfunction(obj) or ismethod(obj) or type(obj) in (type(abs), type(globals), type(hasattr), type(setattr), type(print))
+    return (
+        isfunction(obj)
+        or ismethod(obj)
+        or type(obj) in (type(abs), type(globals), type(hasattr), type(setattr), type(print))
+    )
 
 
 def isclass(obj):

@@ -13,7 +13,9 @@ import unittest
 ENGINE = EXAMPLE = SDK = FIXTURES = None
 WORKER = Path(__file__).with_name("native.py").resolve()
 HELLO = dict(op="hello", protocol_version=1, role="extension", limits={"frame_bytes": 8192})
-CALL = dict(op="call", call="one", kind="tool", target="greet", arguments={"name": "Ada"}, context={})
+CALL = dict(
+    op="call", call="one", kind="tool", target="greet", arguments={"name": "Ada"}, context={}
+)
 SOURCE = """from blockether.vis import Extension
 import asyncio, sys
 print('diagnostic')
@@ -39,8 +41,13 @@ class Protocol(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name).resolve()
         self.manifest = json.loads((Path(EXAMPLE) / "vis-extension.json").read_bytes())
-        self.bind = dict(op="bind", declaration=self.manifest, implementation="extension.py",
-                         prepared={}, package_dir=str(self.path))
+        self.bind = dict(
+            op="bind",
+            declaration=self.manifest,
+            implementation="extension.py",
+            prepared={},
+            package_dir=str(self.path),
+        )
         self.seq = 0
 
     def start(self, source=SOURCE, sdk=None):
@@ -48,9 +55,12 @@ class Protocol(unittest.TestCase):
         (self.path / "vis-extension.json").write_text(json.dumps(self.manifest))
         self.timeout = 20 if sdk else 3
         self.proc = subprocess.Popen(
-            [ENGINE, "-X", "heapsize=64m", WORKER, "--gateway"]
-            + (["--sdk", sdk] if sdk else []), cwd=self.path,
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
+            [ENGINE, "-X", "heapsize=64m", WORKER, "--gateway"] + (["--sdk", sdk] if sdk else []),
+            cwd=self.path,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            bufsize=0,
         )
         self.addCleanup(self.proc.communicate)
         self.addCleanup(self.proc.kill)
@@ -62,7 +72,9 @@ class Protocol(unittest.TestCase):
         return self.seq
 
     def receive(self):
-        self.assertTrue(select.select([self.proc.stdout], [], [], self.timeout)[0], "worker timeout")
+        self.assertTrue(
+            select.select([self.proc.stdout], [], [], self.timeout)[0], "worker timeout"
+        )
         return json.loads(self.proc.stdout.readline())
 
     def request(self, frame):
@@ -89,11 +101,19 @@ class Protocol(unittest.TestCase):
 
     def test_inventory(self):
         self.manifest["tools"] = [
-            dict(id="quantity", parameters=[dict(name="part", type="string", required=True)],
-                 result={"type": "integer"}),
-            dict(id="available", parameters=[dict(name="count", type="integer", required=True),
-                                             dict(name="enabled", type="boolean", required=True)],
-                 result={"type": "boolean"}),
+            dict(
+                id="quantity",
+                parameters=[dict(name="part", type="string", required=True)],
+                result={"type": "integer"},
+            ),
+            dict(
+                id="available",
+                parameters=[
+                    dict(name="count", type="integer", required=True),
+                    dict(name="enabled", type="boolean", required=True),
+                ],
+                result={"type": "boolean"},
+            ),
         ]
         self.start("""from blockether.vis import Extension
 
@@ -111,7 +131,14 @@ async def check(count, enabled):
         for part, count in [("gear", 12), ("spring", 0)]:
             frame = dict(CALL, target="quantity", arguments={"part": part})
             self.assertEqual(self.request(frame), {"value": count})
-        for count, enabled in [(1, True), (0, True), (1, False), (True, True), (1, 1), ("1", False)]:
+        for count, enabled in [
+            (1, True),
+            (0, True),
+            (1, False),
+            (True, True),
+            (1, 1),
+            ("1", False),
+        ]:
             frame = dict(CALL, target="available", arguments=dict(count=count, enabled=enabled))
             reply = self.request(frame)
             if type(count) is int and type(enabled) is bool:
@@ -147,7 +174,9 @@ async def check(count, enabled):
         for arg, code in [("huge", "frame-limit"), ("wrong", "extension-error")]:
             reply = self.request(dict(CALL, arguments={"name": arg}))
             self.assertEqual(reply["error"]["code"], code)
-        self.assertEqual(self.request(dict(CALL, arguments={"name": "x" * 5000}))["value"], "x" * 5000)
+        self.assertEqual(
+            self.request(dict(CALL, arguments={"name": "x" * 5000}))["value"], "x" * 5000
+        )
         self.send(dict(CALL, arguments={"name": "x" * 8200}))
         self.assertNotEqual(self.proc.wait(3), 0)
         self.assertEqual(self.proc.stdout.read(), b"")
@@ -193,7 +222,9 @@ async def check(count, enabled):
         pkg.mkdir(parents=True)
         (pkg / "__init__.py").write_text("from .formatting import greet_name")
         (pkg / "formatting.py").write_text("def greet_name(name): return 'Hello ' + name")
-        source = "from greetings import greet_name\n" + SOURCE.replace("return name", "return greet_name(name)")
+        source = "from greetings import greet_name\n" + SOURCE.replace(
+            "return name", "return greet_name(name)"
+        )
         self.start(source)
         self.assertEqual(self.request(self.bind), {"value": {"bound": ["greet"]}})
         self.assertEqual(self.request(CALL), {"value": "Hello Ada"})
@@ -209,16 +240,28 @@ async def check(count, enabled):
         entry = "hello.py"
         self.start(sdk=sdk)
         (self.path / "vis-extension.json").unlink()
-        declaration = dict(self.manifest, implementations={"micropython": entry}, runtime="micropython")
+        declaration = dict(
+            self.manifest, implementations={"micropython": entry}, runtime="micropython"
+        )
         metadata = dict(self.manifest)
         del metadata["implementations"]
-        (self.path / entry).write_text(SOURCE.replace("Extension()", "Extension(declaration=%r)" % metadata))
+        (self.path / entry).write_text(
+            SOURCE.replace("Extension()", "Extension(declaration=%r)" % metadata)
+        )
         source = self.path / "original"
         source.mkdir(exist_ok=True)
         (source / entry).write_text("raise AssertionError()")
-        discover = dict(op="discover", package_dir=str(self.path), entry=entry, source_dir=str(source))
-        bind = dict(self.bind, origin="discovered", implementation=entry, declaration=declaration,
-                    source_dir=str(source), access_requests=True)
+        discover = dict(
+            op="discover", package_dir=str(self.path), entry=entry, source_dir=str(source)
+        )
+        bind = dict(
+            self.bind,
+            origin="discovered",
+            implementation=entry,
+            declaration=declaration,
+            source_dir=str(source),
+            access_requests=True,
+        )
         return discover, bind
 
     def test_discover(self):
@@ -278,16 +321,25 @@ async def check(count, enabled):
         self.start((fixture / "extension.py").read_text(), sdk)
         self.assertEqual(self.request(self.bind), {"value": {"bound": ["greetings.greet"]}})
         call = dict(CALL, target="greetings.greet")
-        for extra, expected in [({}, "Hello, Ada!"), ({"prefix": None, "suffix": []}, "Ada"),
-                                ({"suffix": ["?", "!"]}, "Hello, Ada?!")]:
+        for extra, expected in [
+            ({}, "Hello, Ada!"),
+            ({"prefix": None, "suffix": []}, "Ada"),
+            ({"suffix": ["?", "!"]}, "Hello, Ada?!"),
+        ]:
             reply = self.request(dict(call, arguments=dict(name="Ada", **extra)))
             attrs = {"text": expected, "length": len(expected)}
             value = {"__vis_object__": "Greeting", "__vis_attrs__": attrs} if sdk else attrs
             self.assertEqual(reply, {"value": value})
-        for args in [{}, {"name": "bad-result"}, {"name": "Ada", "suffix": "!"},
-                     {"name": "Ada", "prefix": False}, {"name": "Ada", "extra": 1}]:
-            self.assertEqual(self.request(dict(call, arguments=args))["error"]["code"],
-                             "extension-error")
+        for args in [
+            {},
+            {"name": "bad-result"},
+            {"name": "Ada", "suffix": "!"},
+            {"name": "Ada", "prefix": False},
+            {"name": "Ada", "extra": 1},
+        ]:
+            self.assertEqual(
+                self.request(dict(call, arguments=args))["error"]["code"], "extension-error"
+            )
 
     def test_host_packages_fail_closed(self):
         if FIXTURES is None:
@@ -302,9 +354,13 @@ async def check(count, enabled):
                 self.assertEqual(self.request(CALL)["error"]["code"], "unsupported")
 
     def test_missing_sdk_fails_closed(self):
-        result = subprocess.run([ENGINE, "-X", "heapsize=64m", WORKER, "--gateway",
-                                 "--sdk", self.path / "absent"], cwd=self.path,
-                                input=b'{"id":1,"op":"stop"}\n', capture_output=True, timeout=5)
+        result = subprocess.run(
+            [ENGINE, "-X", "heapsize=64m", WORKER, "--gateway", "--sdk", self.path / "absent"],
+            cwd=self.path,
+            input=b'{"id":1,"op":"stop"}\n',
+            capture_output=True,
+            timeout=5,
+        )
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, b"")
 
@@ -317,7 +373,10 @@ async def check(count, enabled):
         (origin / "src").mkdir()
         (origin / "src" / "support.py").write_text("def hello(name): return 'Hi ' + name")
         entry = self.path / discover["entry"]
-        entry.write_text("from support import hello\n" + entry.read_text().replace("return name", "return hello(name)"))
+        entry.write_text(
+            "from support import hello\n"
+            + entry.read_text().replace("return name", "return hello(name)")
+        )
         self.assertEqual(self.request(discover), {"value": {"declaration": bind["declaration"]}})
         self.assertEqual(self.request(bind), {"value": {"bound": ["greet"]}})
         self.assertEqual(self.request(CALL), {"value": "Hi Ada"})
@@ -343,12 +402,16 @@ async def check(count, enabled):
         self.manifest = json.loads((fixture / "vis-extension.json").read_bytes())
         self.bind["declaration"] = self.manifest
         self.start((fixture / "extension.py").read_text(), SDK)
-        self.assertEqual(self.request(self.bind), {"value": {"bound": ["deferred", "inner", "outer", "task"]}})
+        self.assertEqual(
+            self.request(self.bind), {"value": {"bound": ["deferred", "inner", "outer", "task"]}}
+        )
 
         def host(call, service, payload):
             frame = self.receive()
             ident = frame.pop("id")
-            self.assertEqual(frame, dict(op="host_call", call=call, service=service, payload=payload))
+            self.assertEqual(
+                frame, dict(op="host_call", call=call, service=service, payload=payload)
+            )
             return ident
 
         def reply(ident, value=None):
@@ -364,7 +427,9 @@ async def check(count, enabled):
         self.assertEqual(self.receive(), dict(id=inner, value="before"))
         reply(nested, "before")
         reply(host("one", "state-get", {"key": "label"}), "after")
-        self.assertEqual(self.receive(), dict(id=outer, value=dict(nested="before", after="after")))
+        self.assertEqual(
+            self.receive(), dict(id=outer, value=dict(nested="before", after="after"))
+        )
 
         outer = self.send(call)
         reply(host("one", "state-set", {"key": "label", "value": "before"}))

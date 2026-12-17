@@ -10,15 +10,19 @@ def rejects(source, version):
 
 
 source = (
-    '# type: ignore[first]\r\n'
+    "# type: ignore[first]\r\n"
     'x = f"{1 # type: ignore[field]\n}" # type: ignore[last]\n'
     'y = f"{\n # type: ignore[alone]\n 2}"\n'
-    'z = 3 \\\n # type: ignore[joined]\n'
-    's = f"{\'# type: ignore\'}"\n'
+    "z = 3 \\\n # type: ignore[joined]\n"
+    "s = f\"{'# type: ignore'}\"\n"
     't = """# type: ignore\n# type: ignore"""\n'
 )
 assert [(i.lineno, i.tag) for i in ast.parse(source, type_comments=True).type_ignores] == [
-    (1, "[first]\n"), (2, "[field]"), (3, "[last]"), (5, "[alone]\n"), (8, "[joined]")
+    (1, "[first]\n"),
+    (2, "[field]"),
+    (3, "[last]"),
+    (5, "[alone]\n"),
+    (8, "[joined]"),
 ]
 rejects('x = f"{1 # type: int\n}"', 12)
 
@@ -43,7 +47,10 @@ for version in (5, (3, 6)):
     assert last.targets[0].id == "await" and last.value.id == "async"
 assert isinstance(ast.parse("await(x)", mode="eval", feature_version=4).body, ast.Call)
 assert isinstance(ast.parse("await(x)", mode="eval", feature_version=7).body, ast.Await)
-assert ast.parse("import async.await as async", feature_version=6).body[0].names[0].name == "async.await"
+assert (
+    ast.parse("import async.await as async", feature_version=6).body[0].names[0].name
+    == "async.await"
+)
 expr = ast.parse('async, f"{await(1)} {_0000}"', mode="eval", feature_version=6).body
 parts = expr.elts[1].values
 assert parts[0].value.func.id == "await" and parts[-1].value.id == "_0000"

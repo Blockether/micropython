@@ -10,7 +10,11 @@ _missing = object()
 
 def _task():
     core = sys.modules.get("asyncio.core")
-    return getattr(core, "cur_task", None) if threading.current_thread() is threading.main_thread() else None
+    return (
+        getattr(core, "cur_task", None)
+        if threading.current_thread() is threading.main_thread()
+        else None
+    )
 
 
 def _contexts():

@@ -38,13 +38,19 @@ class Host:
             return dict(snapshot=snapshot)
         if op == "read_bytes":
             options = args["options"]
-            streams = {"stdout": b"\xcf\x80?\r\n" + (b"answer\xff" if self.done else b""),
-                       "stderr": b"err\x00\xfe\n"}
+            streams = {
+                "stdout": b"\xcf\x80?\r\n" + (b"answer\xff" if self.done else b""),
+                "stderr": b"err\x00\xfe\n",
+            }
             data = streams[options["stream"]]
             offset = options["offset"]
-            page = data[offset:offset + 3]
+            page = data[offset : offset + 3]
             end = offset + len(page)
-            return dict(base64=binascii.b2a_base64(page).strip().decode(), next=end, eof=self.done and end == len(data))
+            return dict(
+                base64=binascii.b2a_base64(page).strip().decode(),
+                next=end,
+                eof=self.done and end == len(data),
+            )
         if op == "logs":
             assert args["options"]["stream"] == "stdout"
             return "π?\r\n" + ("answer" if self.done else "")
@@ -56,8 +62,10 @@ class Host:
             if "data" in options:
                 assert "text" not in options
                 encoded = options["data"]["base64"]
-                raw = b"".join(binascii.a2b_base64(encoded[i:i + 1024].encode())
-                               for i in range(0, len(encoded), 1024))
+                raw = b"".join(
+                    binascii.a2b_base64(encoded[i : i + 1024].encode())
+                    for i in range(0, len(encoded), 1024)
+                )
                 assert len(raw) <= 65536
                 self.sent.append(raw)
             else:
@@ -130,8 +138,11 @@ assert "".join(host.sent) == "abc"
 
 host = Host()
 sp._bind(host.call)
-for kind, kwargs in ((sp.SubprocessError, dict(text=True, universal_newlines=False)),
-                     (TypeError, dict(bufsize="bad")), (ValueError, dict(cwd="a\0b"))):
+for kind, kwargs in (
+    (sp.SubprocessError, dict(text=True, universal_newlines=False)),
+    (TypeError, dict(bufsize="bad")),
+    (ValueError, dict(cwd="a\0b")),
+):
     try:
         sp.Popen(["x"], **kwargs)
     except kind:

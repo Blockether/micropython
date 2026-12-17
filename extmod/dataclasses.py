@@ -23,8 +23,16 @@ class Field:
         self.kw_only = kw_only
 
 
-def field(*, default=MISSING, default_factory=MISSING, init=True, repr=True, compare=True,
-          metadata=None, kw_only=MISSING):
+def field(
+    *,
+    default=MISSING,
+    default_factory=MISSING,
+    init=True,
+    repr=True,
+    compare=True,
+    metadata=None,
+    kw_only=MISSING,
+):
     if default is not MISSING and default_factory is not MISSING:
         raise ValueError("cannot specify both default and default_factory")
     return Field(default, default_factory, init, repr, compare, metadata, kw_only)

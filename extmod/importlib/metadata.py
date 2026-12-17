@@ -123,5 +123,9 @@ def requires(name):
 
 
 def entry_points(*, group=None, name=None):
-    return tuple(ep for _, dist in _installed() for ep in dist.entry_points
-                 if (group is None or group == ep.group) and (name is None or name == ep.name))
+    return tuple(
+        ep
+        for _, dist in _installed()
+        for ep in dist.entry_points
+        if (group is None or group == ep.group) and (name is None or name == ep.name)
+    )

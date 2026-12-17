@@ -11,8 +11,12 @@ from test_interrupt import receive, send
 
 class Drain(unittest.TestCase):
     def setUp(self):
-        proc = subprocess.Popen([exe, "-X", "heapsize=32m", str(Path(__file__).with_name("main.py"))],
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        proc = subprocess.Popen(
+            [exe, "-X", "heapsize=32m", str(Path(__file__).with_name("main.py"))],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
         self.proc = proc
         self.addCleanup(proc.stdout.close)
         self.addCleanup(proc.stdin.close)
@@ -21,7 +25,14 @@ class Drain(unittest.TestCase):
         timer = threading.Timer(5, proc.kill)
         timer.start()
         self.addCleanup(timer.cancel)
-        send(proc, id=1, op="hello", protocol_version=2, role="session", limits={"frame_bytes": 4096})
+        send(
+            proc,
+            id=1,
+            op="hello",
+            protocol_version=2,
+            role="session",
+            limits={"frame_bytes": 4096},
+        )
         assert receive(proc)["value"]["role"] == "session"
         send(proc, id=2, op="configure", revision=1, context={}, tools=[])
         assert receive(proc)["value"] == {}
@@ -34,7 +45,9 @@ class Drain(unittest.TestCase):
             send(proc, id=4, op="interrupt", eval=3, reason="user")
             assert receive(proc) == dict(id=4, value="accepted")
         reply = receive(proc)["value"]
-        assert reply["status"] == ("interrupted" if interrupt else "ok") and reply["reusable"], reply
+        assert reply["status"] == ("interrupted" if interrupt else "ok") and reply["reusable"], (
+            reply
+        )
         send(proc, id=5, op="eval", revision=1, source=dict(text="assert finished"))
         reply = receive(proc)["value"]
         assert reply["status"] == "ok", reply

@@ -29,8 +29,12 @@ class Host:
         ident = frame["id"]
         if frame["op"] == "invoke_cancel":
             assert frame["call"] == self.wait
-            self.queue.extend([dict(id=ident, value="accepted"),
-                               dict(id=self.wait, error=dict(message="stopped"))])
+            self.queue.extend(
+                [
+                    dict(id=ident, value="accepted"),
+                    dict(id=self.wait, error=dict(message="stopped")),
+                ]
+            )
         elif frame["tool"] == "session.shell_wait":
             self.wait = ident
             self.queue.append(dict(op="interrupt", id=100, eval=frame["eval"]))
@@ -62,29 +66,41 @@ class Host:
 
 async def test():
     host = Host()
-    tools = [dict(id="session." + name, path=["session", name], params=[])
-             for name in ("shell", "shell_wait", "shell_operation")]
+    tools = [
+        dict(id="session." + name, path=["session", name], params=[])
+        for name in ("shell", "shell_wait", "shell_operation")
+    ]
     await host.ask(1, "hello", role="session", protocol_version=2, limits=dict(invokes_per_eval=2))
     await host.ask(2, "configure", revision=1, context={}, tools=tools)
-    await host.block(3, """
+    await host.block(
+        3,
+        """
 import subprocess
 saved = subprocess.call
 assert saved('session.shell', {'options': {}}) == {'options': {}}
-""")
-    assert host.calls == [dict(id=1, op="invoke", eval=3, revision=1,
-                               tool="session.shell", args=dict(options={}))]
+""",
+    )
+    assert host.calls == [
+        dict(id=1, op="invoke", eval=3, revision=1, tool="session.shell", args=dict(options={}))
+    ]
     await host.block(4, "saved('session.shell', {})", "error")
     await host.block(5, "subprocess.call('other', {})", "error")
     assert len(host.calls) == 1
-    await host.block(6, """
+    await host.block(
+        6,
+        """
 try:
     subprocess.call('session.shell_wait', {})
 finally:
     subprocess.call('session.shell_operation', {'operation':'cancel'})
-""", "interrupted")
+""",
+        "interrupted",
+    )
     assert host.calls[-2]["args"] == dict(operation="cancel")
     assert host.calls[-1]["op"] == "invoke_cancel"
-    await host.block(7, """
+    await host.block(
+        7,
+        """
 first = asyncio.create_task(subprocess.call_async('session.shell', {'delay': True}))
 await asyncio.sleep_ms(1)
 assert subprocess.call('session.shell', {'flush': True}) == {'flush': True}
@@ -95,15 +111,19 @@ except ValueError:
     pass
 else:
     raise AssertionError('missing call limit')
-""")
-    await host.block(8, """
+""",
+    )
+    await host.block(
+        8,
+        """
 try:
     await asyncio.to_thread(subprocess.call, 'session.shell', {})
 except OSError:
     pass
 else:
     raise AssertionError('worker accessed control pipe')
-""")
+""",
+    )
     await host.ask(9, "configure", revision=2, context={}, tools=tools[:-1])
     await host.block(10, "assert subprocess.call is None and subprocess.call_async is None")
     assert len(host.calls) == 6

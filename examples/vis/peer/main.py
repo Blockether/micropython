@@ -106,7 +106,7 @@ class Pipes:
         _vis.check_owner()
         view = memoryview(data)
         for start in range(0, len(data), CHUNK):
-            part = view[start:start + CHUNK]
+            part = view[start : start + CHUNK]
             self.writer.write(struct.pack(">BQI", 0, ident, len(part)))
             self.writer.write(part)
         self.writer.write(struct.pack(">BQI", 0, ident, 0))
@@ -133,7 +133,7 @@ class Pipes:
                 if not offset:
                     data = bytearray(size)
                     view = memoryview(data)
-                if self.reader.readinto(view[offset:offset + length]) != length:
+                if self.reader.readinto(view[offset : offset + length]) != length:
                     raise EOFError("Incomplete blob")
             offset += length
 

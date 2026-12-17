@@ -105,7 +105,7 @@ def _fbody(node, spec=False):
                 text = text.replace("{", r"\x7b").replace("}", r"\x7d")
             else:
                 text = text.replace("{", "{{").replace("}", "}}")
-            parts.append(text.replace('"', r'\"'))
+            parts.append(text.replace('"', r"\""))
         else:
             parts.append(_formatted(item))
     return "".join(parts)
@@ -222,7 +222,6 @@ def _text(n, minimum=0):
     return "(" + text + ")" if prec < minimum else text
 
 
-
 def _pattern(n):
     k = _kind(n)
     if k == "MatchValue":
@@ -328,8 +327,11 @@ def _statement(lines, indent, n, ignores, star=False):
         items = _join(n.items)
         # A sole parenthesized expression can be read as the manager list.
         first = n.items[0]
-        if (len(n.items) == 1 and not first.optional_vars
-                and _kind(first.context_expr) in ("Tuple", "GeneratorExp", "Yield", "YieldFrom")):
+        if (
+            len(n.items) == 1
+            and not first.optional_vars
+            and _kind(first.context_expr) in ("Tuple", "GeneratorExp", "Yield", "YieldFrom")
+        ):
             items = "(" + items + ")"
         head = prefix + "with " + items
     elif k in ("Try", "TryStar"):

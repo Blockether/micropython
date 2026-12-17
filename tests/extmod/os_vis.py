@@ -39,5 +39,6 @@ for value in (None, 42, bytearray(b"name"), File(None), File(Path("name"))):
         continue
     raise AssertionError(value)
 from os import listdir
+
 assert sorted(listdir(Path("."))) == sorted(listdir("."))
 print("ok")

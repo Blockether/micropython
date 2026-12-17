@@ -6,9 +6,11 @@ sys.path.append("examples/vis")
 from adapter import Peer, seal
 
 
-TOOL = {"id": "test.echo", "path": ["test_echo"], "params": [
-    {"name": "name", "required": True, "kind": "positional_or_keyword"}
-]}
+TOOL = {
+    "id": "test.echo",
+    "path": ["test_echo"],
+    "params": [{"name": "name", "required": True, "kind": "positional_or_keyword"}],
+}
 PROBE = "print(ctx['session']['id'],ctx['filesystem'].get('lib',{}).get('path','absent'),ctx['access']['filesystem'].get('lib','absent'))"
 
 
@@ -27,14 +29,20 @@ class Host:
             if name == "slow":
                 self.slow = frame["id"]
             elif name == "fast":
-                self.queue.extend([dict(id=frame["id"], value="fast"), dict(id=self.slow, value="slow")])
+                self.queue.extend(
+                    [dict(id=frame["id"], value="fast"), dict(id=self.slow, value="slow")]
+                )
             elif name == "held":
                 self.held = frame["id"]
-                self.queue.append({"op":"interrupt", "id":5, "eval":4, "reason":"user"})
+                self.queue.append({"op": "interrupt", "id": 5, "eval": 4, "reason": "user"})
         elif op == "invoke_cancel":
             assert frame["call"] == self.held and frame["eval"] == 4
-            self.queue.extend([dict(id=frame["id"], value="accepted"),
-                               dict(id=self.held, error=dict(code="cancelled", message="stopped"))])
+            self.queue.extend(
+                [
+                    dict(id=frame["id"], value="accepted"),
+                    dict(id=self.held, error=dict(code="cancelled", message="stopped")),
+                ]
+            )
 
     async def receive(self):
         while not self.queue:
@@ -54,24 +62,36 @@ class Host:
         return reply["value"]
 
     async def start(self):
-        hello = await self.ask(1, "hello", role="session", protocol_version=2, features=[], limits={})
+        hello = await self.ask(
+            1, "hello", role="session", protocol_version=2, features=[], limits={}
+        )
         self.codec = hello["codec"]
-        ctx = dict(session=dict(id="example"), filesystem=dict(lib=dict(path="/lib")),
-                   access=dict(filesystem=dict(lib="read-only")))
+        ctx = dict(
+            session=dict(id="example"),
+            filesystem=dict(lib=dict(path="/lib")),
+            access=dict(filesystem=dict(lib="read-only")),
+        )
         assert await self.ask(2, "configure", revision=1, context=ctx, tools=[TOOL]) == {}
 
     async def block(self, ident, code, status="ok", revision=1):
         result = await self.ask(ident, "eval", revision=revision, source=dict(text=code))
         assert result["status"] == status, result
         assert result["reusable"] and not result["truncated"]
-        assert result["last_seq"] == sum(1 for f in self.frames if f.get("eval") == ident and "text" in f)
+        assert result["last_seq"] == sum(
+            1 for f in self.frames if f.get("eval") == ident and "text" in f
+        )
         return "".join(f["text"] for f in self.frames if f.get("eval") == ident and "text" in f)
 
 
 async def test():
     host = Host()
     await host.start()
-    assert await host.block(3, "persisted = 41\nprint(await gather(test_echo('slow'), test_echo('fast')))") == "['slow', 'fast']\n"
+    assert (
+        await host.block(
+            3, "persisted = 41\nprint(await gather(test_echo('slow'), test_echo('fast')))"
+        )
+        == "['slow', 'fast']\n"
+    )
     await host.block(4, "persisted += 1\nawait test_echo('held')", "interrupted")
     assert dict(id=5, value="accepted") in host.frames and not host.queue
     assert await host.ask(6, "capture", sink=dict(max_bytes=4096)) == dict(omissions=[])
@@ -91,7 +111,9 @@ async def test():
     isolated = Host()
     await isolated.start()
     for ident, suffix, status in ((3, "", "ok"), (5, "raise ValueError()", "error")):
-        await isolated.block(ident, """
+        await isolated.block(
+            ident,
+            """
 from asyncio import create_task
 marks = []
 async def child():
@@ -105,11 +127,19 @@ async def parent():
     await asyncio.sleep(10)
 create_task(parent())
 await asyncio.sleep_ms(5)
-""" + suffix, status)
-        assert await isolated.block(ident + 1, "await asyncio.sleep_ms(50)\nprint(marks)") == "['closed']\n"
+"""
+            + suffix,
+            status,
+        )
+        assert (
+            await isolated.block(ident + 1, "await asyncio.sleep_ms(50)\nprint(marks)")
+            == "['closed']\n"
+        )
     interrupted = Host()
     await interrupted.start()
-    await interrupted.block(4, """
+    await interrupted.block(
+        4,
+        """
 closed = []
 async def background():
     try:
@@ -119,7 +149,9 @@ async def background():
 asyncio.create_task(background())
 await asyncio.sleep_ms(1)
 await test_echo('held')
-""", "interrupted")
+""",
+        "interrupted",
+    )
     assert not interrupted.queue
     assert await interrupted.block(6, "print(closed)") == "['closed']\n"
     print("peer ok")

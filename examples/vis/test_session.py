@@ -38,6 +38,7 @@ async def check():
         assert error.args == (4,)
     else:
         raise AssertionError("missing host error")
+
     async def cancel():
         raise asyncio.CancelledError()
 

@@ -63,11 +63,15 @@ if __name__ == "__main__":
     if sys.platform == "win32":
         env = {k: os.environ[k] for k in ("SystemRoot", "PATH", "TEMP", "TMP") if k in os.environ}
         env["Vis_Win_Env_\u0142"] = "allowed=\u2603"
-        result = subprocess.run([sys.argv[1], "-c", ENV_PROBE], env=env, capture_output=True, timeout=10)
+        result = subprocess.run(
+            [sys.argv[1], "-c", ENV_PROBE], env=env, capture_output=True, timeout=10
+        )
         assert result.returncode == 0, (result.stdout, result.stderr)
 
     data = bytes(range(256))
-    result = subprocess.run([sys.argv[1], "-c", PROBE], input=data, capture_output=True, timeout=10)
+    result = subprocess.run(
+        [sys.argv[1], "-c", PROBE], input=data, capture_output=True, timeout=10
+    )
     assert result.returncode == 0, result.stderr
     assert result.stdout == data, result.stdout
     assert result.stderr.strip() == b"guest", result.stderr

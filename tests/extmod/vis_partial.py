@@ -1,7 +1,9 @@
 import functools
 
+
 def f(a, b, c=0):
     return a + b + c
+
 
 p = functools.partial(f, 1, c=3)
 print(p(2), p.func is f, p.args, p.keywords)

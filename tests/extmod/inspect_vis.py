@@ -2,13 +2,15 @@ import inspect
 
 P = inspect.Parameter
 assert isinstance(P.KEYWORD_ONLY, inspect._ParameterKind)
-sig = inspect.Signature([
-    P("a", P.POSITIONAL_ONLY),
-    P("b", P.POSITIONAL_OR_KEYWORD, default=2),
-    P("rest", P.VAR_POSITIONAL),
-    P("c", P.KEYWORD_ONLY),
-    P("more", P.VAR_KEYWORD),
-])
+sig = inspect.Signature(
+    [
+        P("a", P.POSITIONAL_ONLY),
+        P("b", P.POSITIONAL_OR_KEYWORD, default=2),
+        P("rest", P.VAR_POSITIONAL),
+        P("c", P.KEYWORD_ONLY),
+        P("more", P.VAR_KEYWORD),
+    ]
+)
 assert str(sig) == "(a, /, b=2, *rest, c, **more)"
 assert dict(sig.bind_partial(c=4).arguments) == {"c": 4}
 b = sig.bind(1, 3, 5, a=6, c=4)

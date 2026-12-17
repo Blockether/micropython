@@ -21,7 +21,11 @@ def _parameters(args, tokens, starts, sites):
         depth = 0
         while True:
             text, line, col, _, _ = tokens[i]
-            if not depth and text in (",", ")") and (line, col) >= (end.end_lineno, end.end_col_offset):
+            if (
+                not depth
+                and text in (",", ")")
+                and (line, col) >= (end.end_lineno, end.end_col_offset)
+            ):
                 sites[i if text == "," else i - 1] = arg
                 break
             if text in ("(", "[", "{"):
@@ -97,7 +101,7 @@ def _field_comments(tree, lines):
     for node in a.walk(tree):
         if not isinstance(node, a.FormattedValue) or node.lineno == node.end_lineno:
             continue
-        raw = b"\n".join(lines[node.lineno - 1:node.end_lineno])[node.col_offset:]
+        raw = b"\n".join(lines[node.lineno - 1 : node.end_lineno])[node.col_offset :]
         if b"type:" not in raw:
             continue
         field = _FString(raw.decode(), False, (None, node.lineno, node.col_offset), 0)
@@ -114,7 +118,10 @@ def _field_comments(tree, lines):
             inline = prev[3] == row
             pos = text.find(b"#", prev[4] if inline else 0)
             if pos >= 0:
-                comments[node.lineno + row - 1] = (pos + (node.col_offset if row == 1 else 0), inline)
+                comments[node.lineno + row - 1] = (
+                    pos + (node.col_offset if row == 1 else 0),
+                    inline,
+                )
     return comments
 
 
@@ -154,7 +161,7 @@ def apply(tree, source):
             inline = previous.find(b"#", start) < 0
         if pos < 0:
             continue
-        comment = raw[pos + 1:].lstrip(b" \t")
+        comment = raw[pos + 1 :].lstrip(b" \t")
         if not comment.startswith(b"type:"):
             continue
         # Only exec supplies a final newline after a bare type marker.

@@ -160,7 +160,9 @@ def _vis_gather(*aws, return_exceptions=False):
                 elif isinstance(t.data, StopIteration):
                     ts[i] = t.data.value
                 elif (
-                    return_exceptions and isinstance(t.data, core.CancelledError) and not t.data.args
+                    return_exceptions
+                    and isinstance(t.data, core.CancelledError)
+                    and not t.data.args
                 ):
                     # CPython supplies an empty message for a cancelled child.
                     ts[i] = core.CancelledError("")
@@ -272,6 +274,7 @@ def gather(*aws, return_exceptions=False):
 
     # Return the list of return values of each sub-task.
     return ts
+
 
 if getattr(__import__("sys"), "_vis_profile", False):
     gather = _vis_gather

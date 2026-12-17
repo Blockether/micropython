@@ -37,8 +37,16 @@ if sys.implementation.name == "micropython" or sys.version_info[:2] >= (3, 12):
     assert parse("f'{x:>{width}}'").values[0].format_spec.values[1].col_offset == 6
     assert parse("f'{x=}'").values[0].col_offset == 3
 for text in (
-    "x := 1", "a +", "f(x=1, y)", "{x:}", "[x for 1 in xs]", "f'{x!q}'",
-    "lambda x=1,y: y", "x, *y", "{x := 1:y}", "a[x:=1:2]",
+    "x := 1",
+    "a +",
+    "f(x=1, y)",
+    "{x:}",
+    "[x for 1 in xs]",
+    "f'{x!q}'",
+    "lambda x=1,y: y",
+    "x, *y",
+    "{x := 1:y}",
+    "a[x:=1:2]",
 ):
     try:
         parse(text)

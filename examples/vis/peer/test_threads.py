@@ -51,6 +51,7 @@ wait_idle()
 
 def check_wire_owner():
     import _vis
+
     for func, args in ((_vis.watch, (-1, None, None)), (_vis.ready, (0,))):
         try:
             func(*args)

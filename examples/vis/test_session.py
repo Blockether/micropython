@@ -22,6 +22,8 @@ async def invoke(revision, tool_id, payload):
 
 tools = {"echo": ("example.echo", ("value",)), "example.fail": ("example.fail", ("value",))}
 bind(globals(), {"label": "żółw"}, tools, 7, invoke)
+# bind() adds these names to the module.
+ctx, echo, example, gather = (globals()[name] for name in ("ctx", "echo", "example", "gather"))
 
 
 async def check():
@@ -58,7 +60,7 @@ async def check():
             raise AssertionError("binding collision")
     exec("saved = echo(ctx['label'])", globals())
     exec("async def later():\n    return await saved", globals())
-    assert await later() == "żółw"
+    assert await globals()["later"]() == "żółw"
     print("session ok")
 
 

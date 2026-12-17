@@ -132,6 +132,46 @@ def _string(data, i, size, formatted=False):
     raise SyntaxError("unterminated string literal")
 
 
+def _indentation(data, i, size, line, base, indents, tokens):
+    # Compare both tab widths (8 and 1) to catch ambiguous indentation.
+    width = alt = continued = 0
+    while data[i] in b" \t\f\\":
+        c = data[i]
+        if c == 92:
+            if data[i + 1] != 10 or i + 2 == size:
+                raise SyntaxError("invalid line continuation")
+            continued = continued or width
+            i += 2
+            base = i
+            line += 1
+            continue
+        if c == 12:
+            width = alt = 0
+        else:
+            width += 8 - width % 8 if c == 9 else 1
+            alt += 1
+        i += 1
+    if data[i] not in b"#\n\x00":
+        if continued:
+            width = alt = continued
+        if width > indents[-1][0]:
+            if alt <= indents[-1][1]:
+                raise IndentationError("inconsistent use of tabs and spaces")
+            if len(indents) >= 100:
+                raise IndentationError("too many levels of indentation")
+            indents.append((width, alt))
+            tokens.append(("<indent>", line, 0, line, i - base))
+        while width < indents[-1][0]:
+            indents.pop()
+            tokens.append(("<dedent>", line, i - base, line, i - base))
+        if width != indents[-1][0]:
+            raise IndentationError("unindent does not match outer indentation")
+        if alt != indents[-1][1]:
+            raise IndentationError("inconsistent use of tabs and spaces")
+        return i, line, base, False
+    return i, line, base, True
+
+
 def tokenize(source, unicode_names=None):
     if isinstance(source, str):
         source = source.encode()
@@ -154,42 +194,7 @@ def tokenize(source, unicode_names=None):
     logical_start = True
     while i < size:
         if logical_start:
-            # Compare both tab widths (8 and 1) to catch ambiguous indentation.
-            width = alt = continued = 0
-            while data[i] in b" \t\f\\":
-                c = data[i]
-                if c == 92:
-                    if data[i + 1] != 10 or i + 2 == size:
-                        raise SyntaxError("invalid line continuation")
-                    continued = continued or width
-                    i += 2
-                    base = i
-                    line += 1
-                    continue
-                if c == 12:
-                    width = alt = 0
-                else:
-                    width += 8 - width % 8 if c == 9 else 1
-                    alt += 1
-                i += 1
-            if data[i] not in b"#\n\x00":
-                if continued:
-                    width = alt = continued
-                if width > indents[-1][0]:
-                    if alt <= indents[-1][1]:
-                        raise IndentationError("inconsistent use of tabs and spaces")
-                    if len(indents) >= 100:
-                        raise IndentationError("too many levels of indentation")
-                    indents.append((width, alt))
-                    tokens.append(("<indent>", line, 0, line, i - base))
-                while width < indents[-1][0]:
-                    indents.pop()
-                    tokens.append(("<dedent>", line, i - base, line, i - base))
-                if width != indents[-1][0]:
-                    raise IndentationError("unindent does not match outer indentation")
-                if alt != indents[-1][1]:
-                    raise IndentationError("inconsistent use of tabs and spaces")
-                logical_start = False
+            i, line, base, logical_start = _indentation(data, i, size, line, base, indents, tokens)
         c = data[i]
         kind = kinds[c]
         while kind == 4:

@@ -35,6 +35,17 @@
 
 #if MICROPY_PY_BUILTINS_FLOAT
 #include <math.h>
+#if MICROPY_FLOAT_IMPL == MICROPY_FLOAT_IMPL_DOUBLE && MICROPY_LONGINT_IMPL == MICROPY_LONGINT_IMPL_MPZ
+#include <float.h>
+#include "py/mpz.h"
+#define PARSE_BINARY64_EXACT (1)
+typedef int64_t decimal_exp_t;
+#define DECIMAL_EXP_MAX INT64_MAX
+#else
+#define PARSE_BINARY64_EXACT (0)
+typedef int decimal_exp_t;
+#define DECIMAL_EXP_MAX INT_MAX
+#endif
 #endif
 
 static MP_NORETURN void raise_exc(mp_obj_t exc, mp_lexer_t *lex) {
@@ -277,7 +288,7 @@ mp_large_float_t mp_decimal_exp(mp_large_float_t num, int dec_exp) {
 
 
 // Break out inner digit accumulation routine to ease trailing zero deferral.
-static mp_large_float_uint_t accept_digit(mp_large_float_uint_t p_mantissa, unsigned int dig, int *p_exp_extra, int in) {
+static mp_large_float_uint_t accept_digit(mp_large_float_uint_t p_mantissa, unsigned int dig, decimal_exp_t *p_exp_extra, int in) {
     // Core routine to ingest an additional digit.
     if (p_mantissa < MANTISSA_MAX) {
         // dec_val won't overflow so keep accumulating
@@ -295,6 +306,105 @@ static mp_large_float_uint_t accept_digit(mp_large_float_uint_t p_mantissa, unsi
     }
 }
 
+#if PARSE_BINARY64_EXACT
+// Every binary64 rounding midpoint is an integer multiple of 2^-1075,
+// hence of 10^-1075. Beyond that decimal place only a sticky bit matters.
+#define MIDPOINT_PLACES (MP_FLOAT_EXP_BIAS + MP_FLOAT_FRAC_BITS)
+
+static void decimal_push(mpz_t *z, unsigned int digit) {
+    mpz_dbl_dig_t carry = digit;
+    for (size_t i = 0; i < z->len; ++i) {
+        carry += (mpz_dbl_dig_t)z->dig[i] * 10;
+        z->dig[i] = carry & (((mpz_dbl_dig_t)1 << MPZ_DIG_SIZE) - 1);
+        carry >>= MPZ_DIG_SIZE;
+    }
+    if (carry != 0) {
+        assert(z->len < z->alloc);
+        z->dig[z->len++] = carry;
+    }
+}
+
+static int decimal_bit_length(const mpz_t *z) {
+    int bits = (z->len - 1) * MPZ_DIG_SIZE;
+    for (mpz_dig_t d = z->dig[z->len - 1]; d; d >>= 1) {
+        ++bits;
+    }
+    return bits;
+}
+
+// place is the power of ten of the first nonzero digit.
+MP_NOINLINE static double decimal_binary64(const char *start, const char *end, int place) {
+    // At most DBL_MAX_10_EXP + 1 integer digits and MIDPOINT_PLACES
+    // fractional digits. Allow four bits per digit and two spare limbs
+    // for aligning the operands and doubling the remainder.
+    enum { limbs = 4 * (DBL_MAX_10_EXP + 1 + MIDPOINT_PLACES) / MPZ_DIG_SIZE + 3 };
+    mpz_dig_t num_digits[limbs], den_digits[limbs];
+    mpz_t num, den;
+    mpz_init_fixed_from_int(&num, num_digits, limbs, 0);
+    mpz_init_fixed_from_int(&den, den_digits, limbs, 1);
+    bool sticky = false;
+    for (const char *s = start; s < end && (*s | 0x20) != 'e'; ++s) {
+        if (*s == '.' || *s == '_' || (*s == '0' && mpz_is_zero(&num))) {
+            continue;
+        }
+        if (place >= -MIDPOINT_PLACES) {
+            decimal_push(&num, *s - '0');
+            --place;
+        } else if (*s != '0') {
+            sticky = true;
+            break;
+        }
+    }
+    int power = place + 1;
+    for (int i = 0; i < abs(power); ++i) {
+        decimal_push(power < 0 ? &den : &num, 0);
+    }
+
+    // Align the leading bits, then normalise num / den to [1, 2).
+    int exponent = decimal_bit_length(&num) - decimal_bit_length(&den);
+    if (exponent > 0) {
+        mpz_shl_inpl(&den, &den, exponent);
+    } else if (exponent < 0) {
+        mpz_shl_inpl(&num, &num, -exponent);
+    }
+    if (mpz_cmp(&num, &den) < 0) {
+        mpz_shl_inpl(&num, &num, 1);
+        --exponent;
+    }
+    if (exponent > MP_FLOAT_EXP_BIAS) {
+        return (double)INFINITY;
+    }
+    if (exponent < -MIDPOINT_PLACES) {
+        return 0;
+    }
+
+    // Subnormals stop at the same absolute bit position as the smallest
+    // normal. At half the smallest subnormal we extract no bits at all.
+    int biased = MAX(1, exponent + MP_FLOAT_EXP_BIAS);
+    int bits = exponent + MIDPOINT_PLACES - biased + 1;
+    uint64_t significand = 0;
+    for (int i = 0; i < bits; ++i) {
+        significand <<= 1;
+        if (mpz_cmp(&num, &den) >= 0) {
+            mpz_sub_inpl(&num, &num, &den);
+            ++significand;
+        }
+        if (mpz_is_zero(&num)) {
+            significand <<= bits - i - 1;
+            break;
+        }
+        mpz_shl_inpl(&num, &num, 1);
+    }
+    int cmp = mpz_cmp(&num, &den);
+    if (cmp > 0 || (cmp == 0 && (sticky || (significand & 1)))) {
+        ++significand;
+    }
+    // The implicit leading bit and any rounding carry add to the exponent.
+    mp_float_union_t result = {.i = ((uint64_t)(biased - 1) << MP_FLOAT_FRAC_BITS) + significand};
+    return result.f;
+}
+#endif
+
 // Helper to parse an unsigned decimal number into a mp_float_t
 const char *mp_parse_float_internal(const char *str, size_t len, mp_float_t *res) {
     const char *top = str + len;
@@ -302,9 +412,12 @@ const char *mp_parse_float_internal(const char *str, size_t len, mp_float_t *res
     parse_dec_in_t in = PARSE_DEC_IN_INTG;
     bool exp_neg = false;
     mp_large_float_uint_t mantissa = 0;
-    int exp_val = 0;
-    int exp_extra = 0;
-    int trailing_zeros_intg = 0, trailing_zeros_frac = 0;
+    #if PARSE_BINARY64_EXACT
+    const char *start = str;
+    #endif
+    decimal_exp_t exp_val = 0;
+    decimal_exp_t exp_extra = 0;
+    decimal_exp_t trailing_zeros_intg = 0, trailing_zeros_frac = 0;
     while (str < top) {
         unsigned int dig = *str++;
         if ('0' <= dig && dig <= '9') {
@@ -312,8 +425,8 @@ const char *mp_parse_float_internal(const char *str, size_t len, mp_float_t *res
             if (in == PARSE_DEC_IN_EXP) {
                 // don't overflow exp_val when adding next digit, instead just truncate
                 // it and the resulting float will still be correct, either inf or 0.0
-                // (use INT_MAX/2 to allow adding exp_extra at the end without overflow)
-                if (exp_val < (INT_MAX / 2 - 9) / 10) {
+                // (use DECIMAL_EXP_MAX/2 to allow adding exp_extra at the end without overflow)
+                if (exp_val < (DECIMAL_EXP_MAX / 2 - 9) / 10) {
                     exp_val = 10 * exp_val + dig;
                 }
             } else {
@@ -369,7 +482,36 @@ const char *mp_parse_float_internal(const char *str, size_t len, mp_float_t *res
     exp_val += exp_extra + trailing_zeros_intg;
 
     // At this point, we just need to multiply the mantissa by its base 10 exponent.
+    #if PARSE_BINARY64_EXACT
+    if (mantissa == 0) {
+        *res = 0;
+    } else if ((FLT_EVAL_METHOD == 0 || FLT_EVAL_METHOD == 1)
+               && mantissa <= (1ULL << (MP_FLOAT_FRAC_BITS + 1))
+               && exp_val >= -MAX_EXACT_POWER_OF_5 && exp_val <= MAX_EXACT_POWER_OF_5) {
+        // Both operands are exact; a single binary64 operation rounds once.
+        double scale = 1;
+        for (int i = 0; i < abs((int)exp_val); ++i) {
+            scale *= 10;
+        }
+        *res = exp_val < 0 ? mantissa / scale : mantissa * scale;
+    } else {
+        // accept_digit adjusts the exponent for all omitted digits. Recover
+        // the position of the leading digit before rereading the full input.
+        int64_t place = exp_val;
+        for (; mantissa >= 10; mantissa /= 10) {
+            ++place;
+        }
+        if (place > DBL_MAX_10_EXP) {
+            *res = (mp_float_t)INFINITY;
+        } else if (place < -MIDPOINT_PLACES) {
+            *res = 0;
+        } else {
+            *res = decimal_binary64(start, str, (int)place);
+        }
+    }
+    #else
     *res = (mp_float_t)mp_decimal_exp(mantissa, exp_val);
+    #endif
 
     return str;
 }

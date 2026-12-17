@@ -735,6 +735,15 @@ mp_obj_t mp_call_method_n_kw(size_t n_args, size_t n_kw, const mp_obj_t *args) {
     return mp_call_function_n_kw(args[0], n_args + adjust, n_kw, args + 2 - adjust);
 }
 
+static void check_call_kwarg(mp_map_t *seen, mp_obj_t key) {
+    mp_map_elem_t *elem = mp_map_lookup(seen, key, MP_MAP_LOOKUP_ADD_IF_NOT_FOUND);
+    if (elem->value != MP_OBJ_NULL) {
+        mp_raise_msg_varg(&mp_type_TypeError,
+            MP_ERROR_TEXT("function got multiple values for keyword argument '%q'"), MP_OBJ_QSTR_VALUE(key));
+    }
+    elem->value = mp_const_true;
+}
+
 // This function only needs to be exposed externally when in stackless mode.
 #if !MICROPY_STACKLESS
 static
@@ -777,13 +786,19 @@ void mp_call_prepare_args_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_
 
     // Try to get a hint for the size of the kw_dict
     ssize_t kw_dict_len = 0;
+    bool check_duplicates = false;
 
     for (size_t i = 0; i < n_kw; i++) {
         mp_obj_t key = args[n_args + i * 2];
         mp_obj_t value = args[n_args + i * 2 + 1];
-        if (key == MP_OBJ_NULL && value != MP_OBJ_NULL && mp_obj_is_type(value, &mp_type_dict)) {
-            // -1 accounts for 1 of n_kw occupied by this arg
-            kw_dict_len += mp_obj_dict_len(value) - 1;
+        if (key == MP_OBJ_NULL && value != MP_OBJ_NULL) {
+            // A single exact dict already has unique keys, but keys() can repeat names.
+            bool is_dict = mp_obj_is_type(value, &mp_type_dict);
+            check_duplicates = n_kw > 1 || !is_dict;
+            if (is_dict) {
+                // -1 accounts for 1 of n_kw occupied by this arg
+                kw_dict_len += mp_obj_dict_len(value) - 1;
+            }
         }
     }
 
@@ -867,6 +882,12 @@ void mp_call_prepare_args_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_
         args2_alloc = new_alloc;
     }
 
+    // Check names before dispatch, including calls to builtins that accept arbitrary kwargs.
+    mp_map_t seen;
+    if (check_duplicates) {
+        mp_map_init(&seen, n_kw + kw_dict_len);
+    }
+
     // Copy the kw args.
     for (size_t i = 0; i < n_kw; i++) {
         mp_obj_t kw_key = args[n_args + i * 2];
@@ -884,6 +905,9 @@ void mp_call_prepare_args_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_
                         mp_obj_t key = map->table[j].key;
                         if (!mp_obj_is_qstr(key)) {
                             key = mp_obj_str_intern_checked(key);
+                        }
+                        if (check_duplicates) {
+                            check_call_kwarg(&seen, key);
                         }
                         args2[args2_len++] = key;
                         args2[args2_len++] = map->table[j].value;
@@ -913,6 +937,8 @@ void mp_call_prepare_args_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_
                         key = mp_obj_str_intern_checked(key);
                     }
 
+                    check_call_kwarg(&seen, key);
+
                     // get the value corresponding to the key
                     mp_load_method(kw_value, MP_QSTR___getitem__, dest);
                     dest[2] = key;
@@ -926,11 +952,17 @@ void mp_call_prepare_args_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_
         } else {
             // normal kwarg
             assert(args2_len + 2 <= args2_alloc);
+            if (check_duplicates) {
+                check_call_kwarg(&seen, kw_key);
+            }
             args2[args2_len++] = kw_key;
             args2[args2_len++] = kw_value;
         }
     }
 
+    if (check_duplicates) {
+        mp_map_deinit(&seen);
+    }
     out_args->fun = fun;
     out_args->args = args2;
     out_args->n_args = pos_args_len;
@@ -993,6 +1025,54 @@ too_long:
     #endif
 }
 
+#if MICROPY_CPYTHON_COMPAT
+// A TypeError from either hook means no estimate. An invalid return is an error.
+static mp_obj_t unpack_length_hint(mp_obj_t iter, bool use_len) {
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        mp_obj_t hint;
+        if (use_len) {
+            hint = mp_obj_len_maybe(iter);
+        } else {
+            mp_obj_t method[2];
+            // Look on the class first: __getattr__ must not supply a special method.
+            mp_load_method_maybe(MP_OBJ_FROM_PTR(mp_obj_get_type(iter)), MP_QSTR___length_hint__, method);
+            hint = MP_OBJ_NULL;
+            if (method[0] != MP_OBJ_NULL) {
+                mp_load_method(iter, MP_QSTR___length_hint__, method);
+                hint = mp_call_method_n_kw(0, 0, method);
+            }
+        }
+        nlr_pop();
+        return hint;
+    }
+    if (mp_obj_exception_match(MP_OBJ_FROM_PTR(nlr.ret_val), MP_OBJ_FROM_PTR(&mp_type_TypeError))) {
+        return MP_OBJ_NULL;
+    }
+    nlr_jump(nlr.ret_val);
+}
+
+static void unpack_check_length_hint(mp_obj_t iter) {
+    mp_obj_t hint = unpack_length_hint(iter, true);
+    if (hint == MP_OBJ_NULL) {
+        hint = unpack_length_hint(iter, false);
+    }
+    #if MICROPY_PY_BUILTINS_NOTIMPLEMENTED
+    if (hint == mp_const_notimplemented) {
+        return;
+    }
+    #endif
+    if (hint != MP_OBJ_NULL) {
+        if (!mp_obj_is_integer(hint)) {
+            mp_raise_TypeError(MP_ERROR_TEXT("length hint must be an integer"));
+        }
+        if (mp_obj_get_int(hint) < 0) {
+            mp_raise_ValueError(MP_ERROR_TEXT("length hint must be non-negative"));
+        }
+    }
+}
+#endif
+
 // unpacked items are stored in reverse order into the array pointed to by items
 void mp_unpack_ex(mp_obj_t seq_in, size_t num_in, mp_obj_t *items) {
     size_t num_left = num_in & 0xff;
@@ -1031,6 +1111,12 @@ void mp_unpack_ex(mp_obj_t seq_in, size_t num_in, mp_obj_t *items) {
             }
             items[num_left + num_right + 1 - 1 - seq_len] = item;
         }
+        #if MICROPY_CPYTHON_COMPAT
+        // Preserve user hooks and errors, but only allocate for actual items.
+        if (mp_obj_is_instance_type(mp_obj_get_type(iterable))) {
+            unpack_check_length_hint(iterable);
+        }
+        #endif
         mp_obj_list_t *rest = MP_OBJ_TO_PTR(mp_obj_new_list(0, NULL));
         while ((item = mp_iternext(iterable)) != MP_OBJ_STOP_ITERATION) {
             mp_obj_list_append(MP_OBJ_FROM_PTR(rest), item);

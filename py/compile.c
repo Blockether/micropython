@@ -604,27 +604,12 @@ static void c_assign(compiler_t *comp, mp_parse_node_t pn, assign_kind_t assign_
                 break;
 
             case PN_atom_paren:
-                // lhs is something in parenthesis
-                if (MP_PARSE_NODE_IS_NULL(pns->nodes[0])) {
-                    // empty tuple
-                    goto cannot_assign;
-                } else {
-                    assert(MP_PARSE_NODE_IS_STRUCT_KIND(pns->nodes[0], PN_testlist_comp));
-                    if (assign_kind != ASSIGN_STORE) {
-                        goto cannot_assign;
-                    }
-                    pns = (mp_parse_node_struct_t *)pns->nodes[0];
-                    goto testlist_comp;
-                }
-                break;
-
             case PN_atom_bracket:
-                // lhs is something in brackets
                 if (assign_kind != ASSIGN_STORE) {
                     goto cannot_assign;
                 }
                 if (MP_PARSE_NODE_IS_NULL(pns->nodes[0])) {
-                    // empty list, assignment allowed
+                    // Empty tuple and list targets still check that the iterable is empty.
                     c_assign_tuple(comp, 0, NULL);
                 } else if (MP_PARSE_NODE_IS_STRUCT_KIND(pns->nodes[0], PN_testlist_comp)) {
                     pns = (mp_parse_node_struct_t *)pns->nodes[0];
@@ -1392,8 +1377,12 @@ static void pattern_bind(compiler_t *comp, pattern_bindings_t *bindings, mp_pars
         bindings->alloc = alloc;
     }
     bindings->ids[bindings->len++] = id;
-    EMIT(dup_top);
-    compile_store_id(comp, id);
+    // Stage by name: every successful alternative writes the same names,
+    // but not necessarily in the same order.
+    EMIT(dup_top_two);
+    EMIT(rot_two);
+    EMIT_ARG(load_const_str, id);
+    EMIT_ARG(subscr, MP_EMIT_SUBSCR_STORE);
 }
 
 static void pattern_value(compiler_t *comp, mp_parse_node_t pn) {
@@ -1411,7 +1400,7 @@ static void pattern_value(compiler_t *comp, mp_parse_node_t pn) {
     }
 }
 
-// Keep the subject on the stack on both paths. Return whether the pattern
+// Keep [captures, subject] on the stack on both paths. Return whether the pattern
 // is irrefutable, so the caller can reject unreachable alternatives.
 static bool compile_pattern(compiler_t *comp, mp_parse_node_t pn, pattern_bindings_t *bindings, uint fail);
 
@@ -1453,9 +1442,44 @@ static bool pattern_alternatives(compiler_t *comp, mp_parse_node_struct_t *pns, 
             EMIT_ARG(label_assign, next);
         }
     }
+    // Commit in the first alternative's order, even if a later one matched.
+    if (count && bindings->len - start == count) {
+        memcpy(bindings->ids + start, expected, count * sizeof(qstr));
+    }
     m_del(qstr, expected, count);
     EMIT_ARG(label_assign, done);
     return always;
+}
+
+// Only dotted keys require runtime lookup. Compare literals by value, not spelling.
+static mp_obj_t pattern_literal_key(mp_parse_node_t key) {
+    bool negative = MP_PARSE_NODE_IS_STRUCT_KIND(key, PN_negative_pattern);
+    if (negative) {
+        key = ((mp_parse_node_struct_t *)key)->nodes[0];
+    }
+    mp_obj_t value;
+    if (MP_PARSE_NODE_IS_SMALL_INT(key)) {
+        value = MP_OBJ_NEW_SMALL_INT(MP_PARSE_NODE_LEAF_SMALL_INT(key));
+    } else if (MP_PARSE_NODE_IS_STRUCT_KIND(key, PN_const_object)) {
+        value = mp_parse_node_extract_const_object((mp_parse_node_struct_t *)key);
+        #if MICROPY_PY_BUILTINS_FLOAT && MICROPY_LONGINT_IMPL == MICROPY_LONGINT_IMPL_MPZ
+        // Above this exponent every finite float is integral. Converting the
+        // integer instead could round a distinct key to the same float.
+        if (mp_obj_is_float(value)) {
+            mp_float_union_t f = {mp_obj_float_get(value)};
+            if (f.p.exp >= MP_FLOAT_EXP_BIAS + MP_FLOAT_FRAC_BITS && f.p.exp != (1 << MP_FLOAT_EXP_BITS) - 1) {
+                value = mp_obj_new_int_from_float(f.f);
+            }
+        }
+        #endif
+    } else if (MP_PARSE_NODE_IS_TOKEN(key)) {
+        return MP_PARSE_NODE_IS_TOKEN_KIND(key, MP_TOKEN_KW_NONE) ? mp_const_none
+               : mp_obj_new_bool(MP_PARSE_NODE_IS_TOKEN_KIND(key, MP_TOKEN_KW_TRUE));
+    } else {
+        assert(MP_PARSE_NODE_LEAF_KIND(key) == MP_PARSE_NODE_STRING);
+        return MP_OBJ_NEW_QSTR(MP_PARSE_NODE_LEAF_ARG(key));
+    }
+    return negative ? mp_unary_op(MP_UNARY_OP_NEGATIVE, value) : value;
 }
 
 static void pattern_structure(compiler_t *comp, mp_parse_node_t pn, pattern_bindings_t *bindings, uint fail) {
@@ -1495,20 +1519,41 @@ static void pattern_structure(compiler_t *comp, mp_parse_node_t pn, pattern_bind
     } else if (mapping) {
         n = mp_parse_node_extract_list(&pns->nodes[0], PN_map_patterns, &parts);
         bool rest = false;
+        size_t count = 0;
+        mp_obj_t *keys = comp->pass == MP_PASS_SCOPE && n > 1 ? m_new(mp_obj_t, n) : NULL;
         for (size_t i = 0; i < n; ++i) {
             mp_parse_node_struct_t *part = (mp_parse_node_struct_t *)parts[i];
             if (MP_PARSE_NODE_IS_STRUCT_KIND(parts[i], PN_map_rest_pattern)) {
                 if (i + 1 != n) {
                     compile_syntax_error(comp, pn, MP_ERROR_TEXT("** must be last"));
-                    return;
+                    break;
                 }
                 rest = true;
             } else if (MP_PARSE_NODE_IS_ID(part->nodes[0])) {
                 compile_syntax_error(comp, pn, MP_ERROR_TEXT("invalid mapping key"));
-                return;
+                break;
             } else {
-                pattern_value(comp, part->nodes[0]);
+                mp_parse_node_t key = part->nodes[0];
+                if (keys && !MP_PARSE_NODE_IS_STRUCT_KIND(key, PN_dotted_name)) {
+                    mp_obj_t value = pattern_literal_key(key);
+                    for (size_t j = 0; j < count; ++j) {
+                        // Avoid a bytes/str comparison warning while compiling.
+                        if (mp_obj_is_str(keys[j]) == mp_obj_is_str(value) && mp_obj_equal(keys[j], value)) {
+                            m_del(mp_obj_t, keys, n);
+                            compile_syntax_error(comp, parts[i], MP_ERROR_TEXT("duplicate mapping key"));
+                            return;
+                        }
+                    }
+                    keys[count++] = value;
+                }
+                pattern_value(comp, key);
             }
+        }
+        if (keys) {
+            m_del(mp_obj_t, keys, n);
+        }
+        if (comp->compile_error != MP_OBJ_NULL) {
+            return;
         }
         EMIT_ARG(build, n - rest, MP_EMIT_BUILD_TUPLE);
         EMIT_ARG(load_const_tok, rest ? MP_TOKEN_KW_TRUE : MP_TOKEN_KW_FALSE);
@@ -1543,8 +1588,13 @@ static void pattern_structure(compiler_t *comp, mp_parse_node_t pn, pattern_bind
         EMIT_ARG(pop_jump_if, true, mismatch);
     }
     uint child_fail = comp_next_label(comp);
+    // [captures, subject, parts] -> [subject, parts, captures]
+    EMIT(rot_three);
+    EMIT(rot_three);
     for (size_t i = 0; i < n; ++i) {
-        EMIT(dup_top);
+        // Pass a copy of [captures, parts[i]] to the child.
+        EMIT(dup_top_two);
+        EMIT(rot_two);
         // UNPACK pushes elements in reverse order.
         EMIT_ARG(load_const_small_int, sequence ? n - 1 - i : i);
         EMIT_ARG(subscr, MP_EMIT_SUBSCR_LOAD);
@@ -1556,11 +1606,15 @@ static void pattern_structure(compiler_t *comp, mp_parse_node_t pn, pattern_bind
             compile_pattern(comp, child, bindings, child_fail);
         }
         EMIT(pop_top);
+        EMIT(pop_top);
     }
+    EMIT(rot_three);
     EMIT_ARG(jump, done);
     EMIT_ARG(label_assign, child_fail);
-    EMIT_ARG(adjust_stack_size, 1);
+    EMIT_ARG(adjust_stack_size, 2);
     EMIT(pop_top);
+    EMIT(pop_top);
+    EMIT(rot_three);
     EMIT_ARG(label_assign, mismatch);
     EMIT(pop_top);
     EMIT_ARG(jump, fail);
@@ -1600,6 +1654,7 @@ static bool compile_pattern(compiler_t *comp, mp_parse_node_t pn, pattern_bindin
 
 static void compile_match_stmt(compiler_t *comp, mp_parse_node_struct_t *pns) {
     uint end = comp_next_label(comp);
+    EMIT_ARG(build, 0, MP_EMIT_BUILD_MAP);
     compile_node(comp, pns->nodes[0]);
     mp_parse_node_t *cases;
     size_t n = mp_parse_node_extract_list(&pns->nodes[1], PN_match_cases, &cases);
@@ -1609,18 +1664,31 @@ static void compile_match_stmt(compiler_t *comp, mp_parse_node_struct_t *pns) {
         uint next = comp_next_label(comp);
         bindings.len = 0;
         bool always = compile_pattern(comp, arm->nodes[0], &bindings, next);
+        // Publish only a complete match. A false guard still leaves bindings.
+        if (bindings.len) {
+            EMIT(rot_two);
+            for (size_t j = 0; j < bindings.len; ++j) {
+                EMIT(dup_top);
+                EMIT_ARG(load_const_str, bindings.ids[j]);
+                EMIT_ARG(subscr, MP_EMIT_SUBSCR_LOAD);
+                compile_store_id(comp, bindings.ids[j]);
+            }
+            EMIT(rot_two);
+        }
         if (!MP_PARSE_NODE_IS_NULL(arm->nodes[1])) {
             c_if_cond(comp, arm->nodes[1], false, next);
         } else if (always && i + 1 != n) {
             compile_syntax_error(comp, cases[i], MP_ERROR_TEXT("unreachable case"));
         }
         EMIT(pop_top);
+        EMIT(pop_top);
         compile_node(comp, arm->nodes[2]);
         EMIT_ARG(jump, end);
         EMIT_ARG(label_assign, next);
-        EMIT_ARG(adjust_stack_size, 1);
+        EMIT_ARG(adjust_stack_size, 2);
     }
     m_del(qstr, bindings.ids, bindings.alloc);
+    EMIT(pop_top);
     EMIT(pop_top);
     EMIT_ARG(label_assign, end);
 }
@@ -3065,9 +3133,9 @@ static void compile_subscript(compiler_t *comp, mp_parse_node_struct_t *pns) {
 #endif // MICROPY_PY_BUILTINS_SLICE
 
 static void compile_dictorsetmaker_item(compiler_t *comp, mp_parse_node_struct_t *pns) {
-    // Preserve the port's value-before-key order for ordinary pairs.
-    compile_node(comp, pns->nodes[1]); // value
     compile_node(comp, pns->nodes[0]); // key
+    compile_node(comp, pns->nodes[1]); // value
+    EMIT(rot_two); // STORE_MAP and STORE_COMP expect the key on top.
 }
 
 static void compile_dict_unpack(compiler_t *comp, mp_parse_node_struct_t *pns) {

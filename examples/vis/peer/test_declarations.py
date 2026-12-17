@@ -33,6 +33,26 @@ def test_imports():
         assert bound == name and actual is value
 
 
+def test_builtin_reference():
+    rows = recorded("def f(): return len")
+    scope = {}
+    _, helper = declarations.parse(rows["f"], scope, {})
+    assert helper()([1]) == 1
+    scope["len"] = None
+    assert helper() is None
+    _, local = declarations.parse("def g(len): return len", scope, {})
+    assert local(3) == 3
+    del scope["len"]
+    assert helper() is len
+    _, denied = declarations.parse("def g(): return eval", scope, {})
+    try:
+        denied()
+    except NameError:
+        pass
+    else:
+        raise AssertionError("unexpected builtin reference")
+
+
 def test_helper():
     source = "def shift(x, n=2): # comment\n    # body\n    return (x + n) * 2"
     name, helper = declarations.parse(source, {}, {})
@@ -109,6 +129,7 @@ def test_provenance():
     assert not recorded('text = """\ndef f(): return 1\n"""\nf = 5')
     assert not recorded("@staticmethod\ndef f(): return 1")
     for source in ("import os", "from re import __dict__", "import re # comment\nprint(0)",
+                   "def f(x): return len(x)",
                    "def f(): # comment\n    return open(1)", "def f(x=print(1)): return x",
                    "def f(): return 1 # comment\n    print(0)"):
         try:
@@ -122,6 +143,7 @@ if __name__ == "__main__":
     test_mixed()
     test_imports()
     test_helper()
+    test_builtin_reference()
     test_provenance()
     if sys.argv[1:] == ["--capture"]:
         peer_capture()

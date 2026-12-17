@@ -6,6 +6,18 @@ import sys
 
 
 CASES = (
+    "basics/vis_dict_eval_order",
+    "basics/vis_duplicate_kwargs",
+    "basics/vis_generic_bases",
+    "basics/vis_match_captures",
+    "basics/vis_match_mapping_keys",
+    "basics/vis_match_subclasses",
+    "basics/vis_restored_builtin",
+    "basics/vis_unpack",
+    "extmod/vis_cached_property_frozen",
+    "extmod/vis_json_control_escapes",
+    "extmod/vis_json_decimal",
+    "extmod/vis_json_wide",
     "extmod/vis_parity",
     "basics/slice_key_vis",
     "basics/dict_small_vis",

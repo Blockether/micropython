@@ -30,8 +30,12 @@ class Host:
 
 
 async def exchange():
-    from adapter import seal
+    from adapter import seal, restore_state
 
+    # Both spellings occur in persisted data. Escaped backslashes are literal.
+    old = b'["s","\\u0008\\u000c\\\\u0008"]\n'
+    values, _ = restore_state(old, {})
+    assert values["s"] == "\b\f\\u0008"
     await collisions()
     host = Host()
     await host.start()

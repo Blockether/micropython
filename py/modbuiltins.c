@@ -50,6 +50,33 @@ extern struct _mp_dummy_t mp_sys_stdout_obj; // type is irrelevant, just need po
 static mp_obj_t mp_builtin___build_class__(size_t n_args, const mp_obj_t *args, mp_map_t *kw) {
     assert(2 <= n_args);
 
+    mp_obj_t bases = mp_obj_new_tuple(n_args - 2, args + 2);
+    mp_obj_tuple_t *resolved = MP_OBJ_TO_PTR(bases);
+    #if MICROPY_PY_TYPE_ALIASES
+    // Resolve only the frozen typing module's generic aliases, not unions
+    // or arbitrary objects with an __origin__ attribute.
+    mp_obj_t orig_bases = MP_OBJ_NULL;
+    for (size_t i = 0; i < n_args - 2; ++i) {
+        mp_obj_t base = args[i + 2];
+        const mp_obj_type_t *base_type = mp_obj_get_type(base);
+        if (base_type->name != MP_QSTR__Alias) {
+            continue;
+        }
+        mp_obj_t typing = mp_import_name(MP_QSTR_typing, mp_const_none, MP_OBJ_NEW_SMALL_INT(0));
+        if (MP_OBJ_FROM_PTR(base_type) != mp_load_attr(typing, MP_QSTR__Alias)) {
+            continue;
+        }
+        mp_obj_t origin = mp_load_attr(base, MP_QSTR___origin__);
+        if (!mp_obj_is_type(origin, &mp_type_type)) {
+            mp_raise_TypeError(MP_ERROR_TEXT("invalid generic base"));
+        }
+        if (orig_bases == MP_OBJ_NULL) {
+            orig_bases = mp_obj_new_tuple(n_args - 2, args + 2);
+        }
+        resolved->items[i] = origin;
+    }
+    #endif
+
     // set the new classes __locals__ object
     mp_obj_dict_t *old_locals = mp_locals_get();
     mp_obj_t class_locals = mp_obj_new_dict(0);
@@ -61,6 +88,12 @@ static mp_obj_t mp_builtin___build_class__(size_t n_args, const mp_obj_t *args, 
     // restore old __locals__ object
     mp_locals_set(old_locals);
 
+    #if MICROPY_PY_TYPE_ALIASES
+    if (orig_bases != MP_OBJ_NULL) {
+        mp_obj_dict_store(class_locals, MP_OBJ_NEW_QSTR(MP_QSTR___orig_bases__), orig_bases);
+    }
+    #endif
+
     // get the class type (meta object) from the base objects
     mp_obj_t meta;
     if (n_args == 2) {
@@ -68,7 +101,7 @@ static mp_obj_t mp_builtin___build_class__(size_t n_args, const mp_obj_t *args, 
         meta = MP_OBJ_FROM_PTR(&mp_type_type);
     } else {
         // use type of first base object
-        meta = MP_OBJ_FROM_PTR(mp_obj_get_type(args[2]));
+        meta = MP_OBJ_FROM_PTR(mp_obj_get_type(resolved->items[0]));
     }
 
     // TODO do proper metaclass resolution for multiple base objects
@@ -76,7 +109,7 @@ static mp_obj_t mp_builtin___build_class__(size_t n_args, const mp_obj_t *args, 
     // create the new class using a call to the meta object
     mp_obj_t meta_args[3];
     meta_args[0] = args[1]; // class name
-    meta_args[1] = mp_obj_new_tuple(n_args - 2, args + 2); // tuple of bases
+    meta_args[1] = bases; // tuple of bases
     meta_args[2] = class_locals; // dict of members
     mp_obj_t new_class = mp_call_function_n_kw(meta, 3, 0, meta_args);
 
@@ -86,7 +119,7 @@ static mp_obj_t mp_builtin___build_class__(size_t n_args, const mp_obj_t *args, 
         if (n_args == 2) {
             mp_raise_TypeError(MP_ERROR_TEXT("unexpected class keyword"));
         }
-        mp_load_method_maybe(args[2], MP_QSTR___init_subclass__, init);
+        mp_load_method_maybe(resolved->items[0], MP_QSTR___init_subclass__, init);
         if (init[0] == MP_OBJ_NULL || init[1] != MP_OBJ_NULL) {
             mp_raise_TypeError(MP_ERROR_TEXT("unexpected class keyword"));
         }
@@ -670,6 +703,15 @@ static mp_obj_t match_mapping(mp_obj_t obj, mp_obj_t keys, mp_obj_t rest) {
         mp_raise_TypeError(MP_ERROR_TEXT("expected key tuple"));
     }
     mp_obj_tuple_get(keys, &n, &items);
+    mp_obj_t get[4];
+    if (n && obj != dict) {
+        if (mp_obj_get_int(mp_obj_len(obj)) < (mp_int_t)n) {
+            return mp_const_none;
+        }
+        // Bind get once. A fresh default distinguishes missing keys from None.
+        mp_load_method(obj, MP_QSTR_get, get);
+        get[3] = mp_call_function_0(MP_OBJ_FROM_PTR(&mp_type_object));
+    }
     mp_obj_tuple_t *values = MP_OBJ_TO_PTR(mp_obj_new_tuple(n + (rest == mp_const_true), NULL));
     for (size_t i = 0; i < n; ++i) {
         for (size_t j = 0; j < i; ++j) {
@@ -677,11 +719,19 @@ static mp_obj_t match_mapping(mp_obj_t obj, mp_obj_t keys, mp_obj_t rest) {
                 mp_raise_ValueError(MP_ERROR_TEXT("duplicate pattern key"));
             }
         }
-        mp_map_elem_t *elem = mp_map_lookup(mp_obj_dict_get_map(dict), items[i], MP_MAP_LOOKUP);
-        if (elem == NULL) {
-            return mp_const_none;
+        if (obj == dict) {
+            mp_map_elem_t *elem = mp_map_lookup(mp_obj_dict_get_map(dict), items[i], MP_MAP_LOOKUP);
+            if (elem == NULL) {
+                return mp_const_none;
+            }
+            values->items[i] = elem->value;
+        } else {
+            get[2] = items[i];
+            values->items[i] = mp_call_method_n_kw(2, 0, get);
+            if (values->items[i] == get[3]) {
+                return mp_const_none;
+            }
         }
-        values->items[i] = elem->value;
     }
     if (rest == mp_const_true) {
         values->items[n] = mp_obj_dict_copy(dict);
@@ -729,7 +779,7 @@ static mp_obj_t match_class(mp_obj_t obj, mp_obj_t cls, mp_obj_t names) {
             #if MICROPY_PY_BUILTINS_BYTEARRAY
             || cls == MP_OBJ_FROM_PTR(&mp_type_bytearray)
             #endif
-            || cls == MP_OBJ_FROM_PTR(&mp_type_list)) {
+            || mp_obj_is_subclass_fast(cls, MP_OBJ_FROM_PTR(&mp_type_list))) {
             n_args = 1;
         }
     }

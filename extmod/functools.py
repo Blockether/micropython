@@ -19,5 +19,6 @@ class cached_property:
         if self.name is None:
             raise TypeError("cached_property needs __set_name__")
         value = self.func(instance)
-        setattr(instance, self.name, value)
+        # MicroPython exposes a read-only __dict__. Write directly past __setattr__.
+        object.__setattr__(instance, self.name, value)
         return value

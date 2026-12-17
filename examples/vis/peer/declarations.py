@@ -43,9 +43,12 @@ def number(token):
 def lookup(name, args, scope):
     if name in args:
         return args[name]
-    if name not in scope:
-        raise NameError(name)
-    return scope[name]
+    if name in scope:
+        return scope[name]
+    # A reference only. Calls still require an imported math function.
+    if name == "len":
+        return len
+    raise NameError(name)
 
 
 def math_function(value):

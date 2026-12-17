@@ -117,7 +117,10 @@ typedef struct _json_stream_t {
     mp_obj_t stream_obj;
     mp_uint_t (*read)(mp_obj_t obj, void *buf, mp_uint_t size, int *errcode);
     int errcode;
-    byte cur;
+    uint32_t cur; // UTF-8 byte or decoded UTF-16/32 scalar
+    byte prefix[4];
+    byte pos, len, width;
+    bool little_endian;
 } json_stream_t;
 
 #define S_EOF (0) // null is not allowed in json stream so is ok as EOF marker
@@ -125,14 +128,93 @@ typedef struct _json_stream_t {
 #define S_CUR(s) ((s).cur)
 #define S_NEXT(s) (json_stream_next(&(s)))
 
-static byte json_stream_next(json_stream_t *s) {
-    mp_uint_t ret = s->read(s->stream_obj, &s->cur, 1, &s->errcode);
+static int json_read_byte(json_stream_t *s) {
+    if (s->pos < s->len) {
+        return s->prefix[s->pos++];
+    }
+    byte b;
+    mp_uint_t ret = s->read(s->stream_obj, &b, 1, &s->errcode);
     if (s->errcode != 0) {
         mp_raise_OSError(s->errcode);
     }
-    if (ret == 0) {
+    return ret == 0 ? -1 : (int)b;
+}
+
+// A JSON document starts with ASCII. Check BOMs before inferring the unit
+// width from zero bytes, and replay any bytes beyond the signature.
+static void json_detect_encoding(json_stream_t *s) {
+    byte *p = s->prefix;
+    size_t n = 0;
+    while (n < sizeof(s->prefix)) {
+        int b = json_read_byte(s);
+        if (b < 0) {
+            break;
+        }
+        p[n++] = b;
+    }
+    s->len = n;
+    if (n == 4 && p[0] == 0 && p[1] == 0 && p[2] == 0xfe && p[3] == 0xff) {
+        s->width = 4;
+        s->pos = 4;
+    } else if (n >= 2 && p[0] == 0xff && p[1] == 0xfe) {
+        s->little_endian = true;
+        s->width = n == 4 && p[2] == 0 && p[3] == 0 ? 4 : 2;
+        s->pos = s->width;
+    } else if (n >= 2 && p[0] == 0xfe && p[1] == 0xff) {
+        s->width = 2;
+        s->pos = 2;
+    } else if (n >= 3 && p[0] == 0xef && p[1] == 0xbb && p[2] == 0xbf) {
+        s->pos = 3;
+    } else if (n == 4 || n == 2) {
+        if (p[0] == 0) {
+            s->width = n == 4 && p[1] == 0 ? 4 : 2;
+        } else if (p[1] == 0) {
+            s->little_endian = true;
+            s->width = n == 4 && p[2] == 0 && p[3] == 0 ? 4 : 2;
+        }
+    }
+}
+
+static uint32_t json_read_unit(json_stream_t *s, int first) {
+    uint32_t unit = first;
+    for (unsigned i = 1; i < s->width; ++i) {
+        int b = json_read_byte(s);
+        if (b < 0) {
+            mp_raise_ValueError(MP_ERROR_TEXT("truncated JSON encoding"));
+        }
+        if (s->little_endian) {
+            unit |= (uint32_t)b << (8 * i);
+        } else {
+            unit = (unit << 8) | b;
+        }
+    }
+    return unit;
+}
+
+static uint32_t json_stream_next(json_stream_t *s) {
+    int b = json_read_byte(s);
+    if (b < 0) {
         s->cur = S_EOF;
-    } else if (s->cur == S_EOF) {
+        return S_EOF;
+    }
+    uint32_t c = b;
+    if (s->width > 1) {
+        c = json_read_unit(s, b);
+        if (s->width == 2 && c >= 0xd800 && c <= 0xdbff) {
+            int first = json_read_byte(s);
+            uint32_t low = first < 0 ? 0 : json_read_unit(s, first);
+            if (low < 0xdc00 || low > 0xdfff) {
+                mp_raise_ValueError(MP_ERROR_TEXT("invalid UTF-16 in JSON"));
+            }
+            c = 0x10000 + ((c - 0xd800) << 10) + (low - 0xdc00);
+        }
+        if (c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff)
+            || (!MICROPY_PY_BUILTINS_STR_UNICODE && c >= 0x80)) {
+            mp_raise_ValueError(MP_ERROR_TEXT("invalid Unicode in JSON"));
+        }
+    }
+    s->cur = c;
+    if (s->cur == S_EOF) {
         // A literal NUL must not hide trailing input.
         mp_raise_ValueError(MP_ERROR_TEXT("syntax error in JSON"));
     }
@@ -181,7 +263,7 @@ static bool json_copy_utf8(json_stream_t *s, vstr_t *vstr) {
 
 static mp_obj_t mod_json_load_helper(mp_obj_t stream_obj, bool binary_buffer) {
     const mp_stream_p_t *stream_p = mp_get_stream_raise(stream_obj, MP_STREAM_OP_READ);
-    json_stream_t s = {stream_obj, stream_p->read, 0, 0};
+    json_stream_t s = {.stream_obj = stream_obj, .read = stream_p->read, .width = 1};
     vstr_t vstr;
     vstr_init(&vstr, 8);
     mp_obj_list_t stack; // we use a list as a simple stack for nested JSON
@@ -191,14 +273,10 @@ static mp_obj_t mod_json_load_helper(mp_obj_t stream_obj, bool binary_buffer) {
     const mp_obj_type_t *stack_top_type = NULL;
     mp_obj_t stack_key = MP_OBJ_NULL;
     bool after_value = false;
-    S_NEXT(s);
-    // Only binary input may start with a UTF-8 byte order mark.
-    if (S_CUR(s) == 0xef && (binary_buffer || !stream_p->is_text)) {
-        if (S_NEXT(s) != 0xbb || S_NEXT(s) != 0xbf) {
-            goto fail;
-        }
-        S_NEXT(s);
+    if (binary_buffer || !stream_p->is_text) {
+        json_detect_encoding(&s);
     }
+    S_NEXT(s);
     for (;;) {
         json_skip_space(&s);
         if (stack_top != MP_OBJ_NULL && stack_key == MP_OBJ_NULL) {
@@ -230,7 +308,7 @@ static mp_obj_t mod_json_load_helper(mp_obj_t stream_obj, bool binary_buffer) {
         }
         mp_obj_t next = MP_OBJ_NULL;
         bool enter = false;
-        byte cur = S_CUR(s);
+        uint32_t cur = S_CUR(s);
         S_NEXT(s);
         switch (cur) {
             case 'n':
@@ -261,7 +339,7 @@ static mp_obj_t mod_json_load_helper(mp_obj_t stream_obj, bool binary_buffer) {
                 mp_uint_t high_surrogate = 0;
                 vstr_reset(&vstr);
                 for (; !S_END(s) && S_CUR(s) != '"';) {
-                    byte c = S_CUR(s);
+                    uint32_t c = S_CUR(s);
                     if (c < 0x20) {
                         goto fail;
                     }
@@ -317,6 +395,10 @@ static mp_obj_t mod_json_load_helper(mp_obj_t stream_obj, bool binary_buffer) {
                     if (high_surrogate) {
                         vstr_add_char(&vstr, high_surrogate);
                         high_surrogate = 0;
+                    }
+                    if (s.width > 1) {
+                        vstr_add_char(&vstr, c);
+                        goto str_cont;
                     }
                     if (UTF8_IS_NONASCII(c)) {
                         if (!json_copy_utf8(&s, &vstr)) {

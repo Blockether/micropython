@@ -205,6 +205,28 @@ def state_value(value, nodes, reading, depth=0):
     raise ValueError("Unsupported checkpoint value")
 
 
+def canonical_controls(line):
+    # Older writers used long escapes for these two control characters.
+    if b"\\u0008" not in line and b"\\u000c" not in line:
+        return line
+    out = bytearray()
+    start = 0
+    while True:
+        pos = line.find(b"\\", start)
+        if pos < 0:
+            out.extend(line[start:])
+            return bytes(out)
+        out.extend(line[start:pos])
+        token = line[pos:pos + 6]
+        if token in (b"\\u0008", b"\\u000c"):
+            out.extend(b"\\b" if token == b"\\u0008" else b"\\f")
+            start = pos + 6
+        else:
+            # Skip the entire escape, including a literal backslash.
+            out.extend(line[pos:pos + 2])
+            start = pos + 2
+
+
 def restore_state(data, scope):
     result = {}
     tracked = {}
@@ -214,7 +236,7 @@ def restore_state(data, scope):
         end = data.find(b"\n", start)
         if end < 0:
             raise ValueError("Incomplete state entry")
-        line = data[start:end]
+        line = canonical_controls(data[start:end])
         entry = json.loads(line.decode("utf-8", "strict"))
         if not start and type(entry) is dict:
             rows = entry.get("definitions")

@@ -189,6 +189,10 @@ void mp_str_print_json(const mp_print_t *print, const byte *str_data, size_t str
             mp_print_str(print, "\\r");
         } else if (*s == '\t') {
             mp_print_str(print, "\\t");
+        } else if (*s == '\b') {
+            mp_print_str(print, "\\b");
+        } else if (*s == '\f') {
+            mp_print_str(print, "\\f");
         } else {
             // this will handle control chars
             mp_printf(print, "\\u%04x", *s);

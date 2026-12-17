@@ -45,5 +45,8 @@ os.putenv("VIS_HOST_ONLY", "second")
 first.runPython('assert os.getenv("VIS_HOST_ONLY") == "guest"');
 assert.equal(snapshot.VIS_KEY, "from-python");
 assert.deepEqual(Object.keys(snapshot), ["VIS_KEY", "EMPTY", "VIS_HOST_ONLY"]);
-assert.deepEqual(Object.keys(first.PyProxy.toJs(snapshot)), Object.keys(snapshot));
+assert.deepEqual(
+    Object.keys(first.PyProxy.toJs(snapshot)),
+    Object.keys(snapshot),
+);
 assert.equal(process.env.VIS_HOST_ONLY, "host");

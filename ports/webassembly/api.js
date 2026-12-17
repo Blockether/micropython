@@ -271,7 +271,8 @@ function startPythonWorker(options, request) {
                 execArgv: process.execArgv.filter(
                     (arg, i, args) =>
                         !arg.startsWith("--input-type=") &&
-                        arg !== "--input-type" && args[i - 1] !== "--input-type",
+                        arg !== "--input-type" &&
+                        args[i - 1] !== "--input-type",
                 ),
             });
             worker.once("message", resolve);
@@ -301,9 +302,10 @@ async function runPythonWorker({ options, request }) {
     return mp.globals.get("_worker_call")(request);
 }
 
-const nodeWorkers = typeof process === "object" && process.versions?.node
-    ? await import("node:worker_threads")
-    : null;
+const nodeWorkers =
+    typeof process === "object" && process.versions?.node
+        ? await import("node:worker_threads")
+        : null;
 const isPythonWorker = nodeWorkers
     ? !nodeWorkers.isMainThread && nodeWorkers.workerData?.micropython === true
     : new URL(import.meta.url).searchParams.get("micropython-worker") === "1";

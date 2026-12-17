@@ -51,9 +51,9 @@ async def exchange():
     scope["data"]["items"].append(17)
     cycle = []
     cycle.append(cycle)
-    scope.update(bad=(1,), large=1 << 4096, cycle=cycle, inf=float("inf"), from_peer={"key": [True, -17]})
+    scope.update(pair=(1,), large=1 << 4096, cycle=cycle, inf=float("inf"), from_peer={"key": [True, -17]})
     result = await host.ask(5, "capture", sink=dict(max_bytes=4096))
-    assert sorted(row["name"] for row in result["omissions"]) == ["bad", "inf", "large"], result
+    assert sorted(row["name"] for row in result["omissions"]) == ["inf", "large"], result
     fresh = Host()
     await fresh.start()
     fresh.data = host.data
@@ -79,7 +79,7 @@ async def exchange():
     await limited.peer.dispatch(dict(id=5, op="capture", sink=dict(max_bytes=32)))
     assert limited.reply["error"]["code"] == "blob"
 
-    for row in (b'["x",["tuple",[]]]\n', b'["ok",0]\n', b'["__x",1]\n', b'["x",2]',
+    for row in (b'["x",["tuple",1]]\n', b'["ok",0]\n', b'["__x",1]\n', b'["x",2]',
                 b'["x",["dict",[["a",1],["a",2]]]]\n', b'["x",["dict",[[1,2]]]]\n',
                 b'["x",1e-999]\n', b'["x",1e309]\n', b'["x",1.0 2]\n',
                 b'["x",1e+]\n', b'["x",01.2]\n', b'["x",1.2.3]\n',
@@ -161,6 +161,11 @@ def cross_test():
     floats = [1.2345678901234567, -0.0, sys.float_info.max, sys.float_info.min,
               5e-324, 1e-300, -1.23456789e+90, 9007199254740992.0]
     state["data"]["floats"] = floats
+    loop = ([],)
+    loop[0].append(loop)
+    state.update(loop=loop, again=loop)
+    shared = {42}
+    state.update(alias=state["data"]["items"], shared=(shared, shared))
     with tempfile.TemporaryDirectory() as work:
         src, dst = Path(work) / "src", Path(work) / "dst"
         omissions = []
@@ -176,6 +181,14 @@ def cross_test():
         state["from_peer"] = {"key": [True, -17]}
         values, declarations = session_state.restore(dst.read_bytes(), set())
         assert [x.hex() for x in values["data"]["floats"]] == [x.hex() for x in floats]
+        loop = values.pop("loop")
+        assert loop is values.pop("again") and loop[0][0] is loop
+        cycle = values.pop("cycle")
+        assert cycle[0] is cycle
+        assert values.pop("alias") is values["data"]["items"]
+        shared = values.pop("shared")
+        assert shared[0] is shared[1] and shared[0] == {42}
+        assert values.pop("pair") == (1,)
         assert values == dict(data=state["data"], big=state["big"], from_peer=state["from_peer"], obsolete=7)
         assert not session_eval.restore_definitions(values, declarations, set(), {})
         assert values["dist"](16, 6) == 7 and values["root"](9) == 3

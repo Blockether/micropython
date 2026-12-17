@@ -199,17 +199,25 @@ def parse(source, filename="<unknown>", mode="exec", *, type_comments=False, fea
         raise TypeError("expected text or bytes")
     if "\x00" in source:
         raise SyntaxError("source code cannot contain null bytes")
-    if type_comments or feature_version is not None:
-        raise NotImplementedError("type comments and grammar selection are not supported")
     if mode == "eval":
         import ast_expressions
 
-        return ast_expressions.parse(source)
-    if mode in ("exec", "single", "func_type"):
+        tree = ast_expressions.parse(source)
+    elif mode in ("exec", "single", "func_type"):
         import ast_statements
 
-        return ast_statements.parse(source, mode)
-    raise ValueError("invalid parse mode")
+        tree = ast_statements.parse(source, mode)
+    else:
+        raise ValueError("invalid parse mode")
+    if feature_version is not None:
+        import ast_versions
+
+        ast_versions.validate(tree, source, feature_version)
+    if type_comments:
+        import ast_comments
+
+        tree = ast_comments.apply(tree, source)
+    return tree
 
 
 def unparse(node):

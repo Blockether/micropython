@@ -103,6 +103,9 @@ def main(exe):
         check(exe, expected, path)
     # CPython 3.11 can lose the key during the reentrant equality check.
     check(exe, "ok\n", "tests/basics/order_vis.py")
+    # These probes target the 3.12 grammar even on a 3.11 build host.
+    for case in ("vis_ast_comments", "vis_ast_versions"):
+        check(exe, "ok\n", f"tests/extmod/{case}.py")
     check_peer(exe)
     check(exe, "", "examples/vis/peer/test_process_bridge.py")
     check(exe, "", "examples/vis/peer/test_subprocess.py")

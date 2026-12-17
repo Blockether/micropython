@@ -17,6 +17,7 @@ class Host:
         self.calls = []
         self.pending = False
         self.exit = 0
+        self.merged = "out\noops"
         self.handle = {"id": "task", "token": "secret"}
 
     def call(self, tool, args):
@@ -28,9 +29,16 @@ class Host:
             if self.pending:
                 return {"finished": []}
             row = dict(status="finished", exit=self.exit, stdout="tail", stdout_omitted_chars=1,
-                       stderr="oops", out="out\noops")
+                       stderr="oops", out=self.merged)
             return {"finished": [{"snapshot": row}]}
         assert tool == "session.shell_operation" and args["handle"] == self.handle
+        if args["operation"] == "snapshot":
+            snapshot = dict(pid=43, status="running", out="partial", waiting_for_input=True,
+                            uptime_ms=123, token="private")
+            if not self.pending:
+                snapshot.update(status="finished", exit=self.exit, stdout="tail",
+                                stdout_omitted_chars=1, stderr="error", duration_ms=345)
+            return {"snapshot": snapshot}
         if args["operation"] == "logs":
             assert args["options"]["stream"] == "stdout"
             return "out\n"
@@ -42,6 +50,7 @@ class Host:
 
 sp._bind(None)
 assert "shell commands are off" in str(raises(RuntimeError, sp.run, "x", shell=True, env={}))
+raises(RuntimeError, sp.getoutput, "x")
 host = Host()
 sp._bind(host.call)
 raises(ValueError, sp.run, "x", env={})
@@ -76,6 +85,11 @@ host.pending = True
 raises(sp.TimeoutExpired, sp.run, cmd, timeout=0, capture_output=True)
 assert not host.pending
 host.exit = 3
+host.merged = "out\r\noops\n\n"
+assert sp.getstatusoutput("cmd") == (3, "out\noops\n")
+assert sp.getoutput("cmd") == "out\noops\n"
+assert host.calls[-2][1] == {"options": {"command": "cmd"}}
+host.merged = "out\noops"
 assert sp.call(cmd, stdout=sp.DEVNULL, stderr=sp.DEVNULL) == 3
 err = raises(sp.CalledProcessError, sp.check_output, cmd, stderr=sp.PIPE)
 assert (err.returncode, err.output, err.stdout, err.stderr) == (3, b"out\n", b"out\n", b"oops")
@@ -126,6 +140,37 @@ async def test_async():
     assert (await task.wait(0)).returncode is None
     host.pending = False
     assert (await task.wait()).stdout == b"out\n"
+
+    host.pending = True
+    task = sp.run(cmd, capture_output=True, check=True)
+    assert (task.stdout, task.stderr) == ("", "")
+    count = len(host.calls)
+    for timeout in (-1, float("nan"), float("inf")):
+        try:
+            await task.wait(timeout)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid wait timeout")
+    assert len(host.calls) == count
+    assert await task.snapshot() == dict(pid=43, status="running", out="partial",
+                                         waiting_for_input=True)
+    assert task.pid == 43 and task.stdout == "partial" and task.facts()["duration_ms"] == 123
+    await task.send(b"answer", eof=True)
+    assert host.calls[-1][1]["options"] == dict(text="answer", is_enter=False, is_last=True)
+    host.pending = False
+    host.exit = 2
+    assert (await task.snapshot())["stdout"] == "tail"
+    assert task.facts()["duration_ms"] == 345
+    assert (task.returncode, task.stdout, task.stderr) == (2, b"out\n", b"error")
+    count = len(host.calls)
+    try:
+        await task.wait()
+    except sp.CalledProcessError as error:
+        assert error.output == b"out\n" and error.returncode == 2
+    else:
+        raise AssertionError("check=True")
+    assert len(host.calls) == count
 
 
 asyncio.run(test_async())

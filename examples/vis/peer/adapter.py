@@ -183,8 +183,8 @@ def state_value(value, nodes, writing=None, depth=0, refs=None):
             raise ValueError("Invalid state collection")
         tag, items = value
         if refs is None:
-            refs = {"ref": [], "setref": []}
-        if tag in ("ref", "setref"):
+            refs = {"ref": [], "setref": [], "frozenref": []}
+        if tag in ("ref", "setref", "frozenref"):
             if type(items) is not int or not 0 <= items < len(refs[tag]):
                 raise ValueError("Invalid checkpoint reference")
             return refs[tag][items]
@@ -215,9 +215,26 @@ def state_value(value, nodes, writing=None, depth=0, refs=None):
             if tag == "set":
                 result.update(children)
                 return result
-            return tuple(children) if tag == "tuple" else frozenset(children)
+            result = tuple(children) if tag == "tuple" else frozenset(children)
+            refs["frozenref"].append(result)
+            return result
+        if tag == "revisit" and len(items) == 2 and type(items[0]) is list:
+            for child in items[0]:
+                state_value(child, nodes, None, depth + 1, refs)
+            return state_value(["frozenref", items[1]], nodes, None, depth + 1, refs)
     elif kind in (tuple, frozenset):
-        return [kind.__name__, [state_value(item, nodes, writing, depth + 1) for item in value]]
+        saved, pending = writing[0]["frozenref"], writing[1]["frozenref"]
+        ident = id(value)
+        if ident in saved:
+            return ["frozenref", saved[ident]]
+        if ident in pending:
+            return ["frozenref", pending[ident]]
+        children = [state_value(item, nodes, writing, depth + 1) for item in value]
+        # A child list can finish this tuple before the outer traversal.
+        if ident in pending:
+            return ["revisit", [children, pending[ident]]]
+        pending[ident] = len(saved) + len(pending)
+        return [kind.__name__, children]
     elif kind in (list, dict, set):
         # Number containers in preorder. Commit indexes only for accepted rows.
         tag = "setref" if kind is set else "ref"
@@ -263,7 +280,7 @@ def canonical_controls(line):
 
 
 def restore_state(data, scope):
-    refs = {"ref": [], "setref": []}
+    refs = {"ref": [], "setref": [], "frozenref": []}
     result = {}
     tracked = {}
     nodes = [1000000]
@@ -605,7 +622,7 @@ class Peer:
                 raise ValueError("State definitions exceed the capture limit")
             data.extend(header)
         declared = {row[0] for row in rows}
-        saved = {"ref": {}, "setref": {}}
+        saved = {"ref": {}, "setref": {}, "frozenref": {}}
         for name, value in scope.items():
             if name in injected or name in declared or type(name) is str and name.startswith("__"):
                 continue
@@ -613,7 +630,7 @@ class Peer:
             try:
                 if not valid:
                     raise ValueError("Invalid state name")
-                pending = {"ref": {}, "setref": {}}
+                pending = {"ref": {}, "setref": {}, "frozenref": {}}
                 row = state_row([name, state_value(value, nodes, (saved, pending))]) + b"\n"
                 if len(data) + len(row) > maximum:
                     raise ValueError("State value exceeds the capture limit")

@@ -3,6 +3,7 @@
 import asyncio
 import binascii
 import io
+import math
 import os
 import sys
 import time
@@ -223,15 +224,22 @@ class _Process:
         return await _async("session.shell_operation", handle=self._handle,
                             operation=operation, options=options)
 
+    async def _settle_async(self, snapshot):
+        self._snapshot = snapshot
+        self.pid = snapshot.get("pid") or self.pid
+        if self.returncode is not None or snapshot.get("status") in (None, "running", "starting"):
+            return
+        # Keep the gateway's bounded snapshot separate from the complete logs.
+        output = snapshot.copy()
+        for name in self._logs_needed(snapshot):
+            output[name] = await self._op_async("logs", stream=name, offset=0, max_pages=1000000)
+        self._deliver(output)
+
     async def _wait_async(self, timeout=None, **options):
         remaining = timeout
         while self.returncode is None:
-            snapshot = self._snapshot
-            if snapshot.get("status") not in (None, "running", "starting"):
-                for name in self._logs_needed(snapshot):
-                    snapshot[name] = await self._op_async("logs", stream=name, offset=0,
-                                                         max_pages=1000000)
-                self._deliver(snapshot)
+            await self._settle_async(self._snapshot)
+            if self.returncode is not None:
                 break
             start = time.ticks_ms()
             step = 600 if remaining is None else min(600, max(0, remaining))
@@ -367,29 +375,63 @@ class ShellTask:
         self._process = process
         self._check = check
         self._result = None
-        self.pid = process.pid
         self.id = process._handle["id"]
+
+    @property
+    def pid(self):
+        return self._process.pid
 
     @property
     def returncode(self):
         return self._process.returncode
 
-    async def wait(self, timeout=None):
-        if self._result is None:
-            if await self._process._wait_async(timeout, steerable=True) is None:
-                return self
+    def _finish(self):
+        if self.returncode is not None and self._result is None:
             self._result = _complete(self._process, None, False)
+
+    async def wait(self, timeout=None):
+        if timeout is not None and (not math.isfinite(timeout) or timeout < 0):
+            raise ValueError("Wait must be nonnegative and finite, or None")
+        if await self._process._wait_async(timeout, steerable=True) is None:
+            return self
+        self._finish()
         if self._check:
             self._result.check_returncode()
         return self
 
     @property
     def stdout(self):
-        return self._result.stdout if self._result else None
+        if self._result is not None:
+            return self._result.stdout
+        snapshot = self._process._snapshot
+        return snapshot.get("stdout", snapshot.get("out", ""))
 
     @property
     def stderr(self):
-        return self._result.stderr if self._result else None
+        if self._result is not None:
+            return self._result.stderr
+        return self._process._snapshot.get("stderr", "")
+
+    async def snapshot(self):
+        row = await self._process._op_async("snapshot")
+        snapshot = row["snapshot"]
+        await self._process._settle_async(snapshot)
+        self._finish()
+        keys = ("status", "pid", "exit", "stdout", "stderr", "out", "waiting_for_input",
+                "note", "timed_out", "timeout_secs")
+        return {key: snapshot[key] for key in keys if key in snapshot}
+
+    async def send(self, text, *, eof=False):
+        if not isinstance(text, str):
+            text = bytes(text).decode("utf-8", "replace")
+        await self._process._op_async("send", text=text, is_enter=False, is_last=eof)
+
+    def facts(self):
+        snapshot = self._process._snapshot
+        return dict(status=snapshot.get("status"), pid=self.pid, exit=self.returncode,
+                    duration_ms=snapshot.get("duration_ms") or snapshot.get("uptime_ms"),
+                    timed_out=snapshot.get("timed_out"), note=snapshot.get("note"),
+                    stdout=self.stdout, stderr=self.stderr)
 
     async def cancel(self):
         return await self._process._op_async("cancel")
@@ -458,6 +500,17 @@ def check_output(*popenargs, timeout=None, **kwargs):
         text = any(kwargs.get(k) for k in ("text", "encoding", "errors", "universal_newlines"))
         kwargs["input"] = "" if text else b""
     return run(*popenargs, stdout=PIPE, timeout=timeout, check=True, **kwargs).stdout
+
+
+def getstatusoutput(cmd, *, encoding=None, errors=None):
+    result = run(cmd, shell=True, stdout=PIPE, stderr=STDOUT, timeout=None,
+                 text=True, encoding=encoding, errors=errors)
+    output = result.stdout
+    return result.returncode, output[:-1] if output.endswith("\n") else output
+
+
+def getoutput(cmd, *, encoding=None, errors=None):
+    return getstatusoutput(cmd, encoding=encoding, errors=errors)[1]
 
 
 class _AsyncInput:

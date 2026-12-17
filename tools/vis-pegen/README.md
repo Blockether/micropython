@@ -10,7 +10,8 @@ as in pegen, C actions translated to Python. It drops `invalid_` rules, which
 only shape CPython's error messages. Token access and the helpers from
 `action_helpers.c` live in `extmod/ast_expressions.py` (`Actions`).
 
-From the fork root:
+From the fork root, with the ruff version that `.github/workflows/ruff.yml` pins
+on `PATH` (it formats the output):
 
 ```sh
 python3.12 tools/vis-pegen/generate.py

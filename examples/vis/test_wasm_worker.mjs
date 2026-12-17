@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// node examples/vis/test_wasm_worker.mjs ports/webassembly/build-vis-pyscript/micropython.mjs
+// node examples/vis/test_wasm_worker.mjs ports/webassembly/build-vis/micropython.mjs
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
 import { openWorkerSession, openCheckpointedWorker } from "./wasm.mjs";

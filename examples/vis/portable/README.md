@@ -63,7 +63,7 @@ the connection. The frame limit is at most 20 MiB, subject to available heap.
 ## WebAssembly
 
 ```sh
-node examples/vis/portable/test.mjs ports/webassembly/build-vis-pyscript/micropython.mjs "$greeter"
+node examples/vis/portable/test.mjs ports/webassembly/build-vis/micropython.mjs "$greeter"
 ```
 
 Call `install(mp, read, source, declaration, packageDir)` from `web.mjs` with

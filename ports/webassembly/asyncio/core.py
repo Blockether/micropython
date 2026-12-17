@@ -20,6 +20,10 @@ class TimeoutError(Exception):
     pass
 
 
+# Used when calling Loop.call_exception_handler.
+_exc_context = {"message": "Task exception wasn't retrieved", "exception": None, "future": None}
+
+
 ################################################################################
 # Sleep functions
 
@@ -52,9 +56,8 @@ def sleep_ms(t, sgen=SingletonGenerator()):
 
 
 # Pause task execution for the given time (in seconds)
-async def sleep(delay, result=None):
-    await sleep_ms(int(delay * 1000))
-    return result
+def sleep(t):
+    return sleep_ms(int(t * 1000))
 
 
 ################################################################################
@@ -183,10 +186,6 @@ def _run_iter_body():
         except excs_all as er:
             # Check the task is not on any event queue
             assert t.data is None
-            # Release self-referencing contexts once the coroutine cannot resume.
-            contexts = sys.modules.get("contextvars")
-            if contexts is not None and hasattr(contexts, "_contexts"):
-                contexts._contexts().pop(t, None)
             # This task is done.
             if t.state:
                 # Task was running but is now finished.
@@ -221,9 +220,9 @@ def _run_iter_body():
                 t.data = exc
 
                 # Create exception context and call the exception handler.
-                Loop.call_exception_handler(
-                    {"message": "Task exception wasn't retrieved", "exception": exc, "future": t}
-                )
+                _exc_context["exception"] = exc
+                _exc_context["future"] = t
+                Loop.call_exception_handler(_exc_context)
 
 
 # Create and schedule a new task from a coroutine.
@@ -231,9 +230,6 @@ def create_task(coro):
     if not hasattr(coro, "send"):
         raise TypeError("coroutine expected")
     t = Task(coro, globals())
-    contexts = sys.modules.get("contextvars")
-    if contexts is not None and hasattr(contexts, "_inherit"):
-        contexts._inherit(t)
     _task_queue.push(t)
     return t
 
@@ -285,102 +281,6 @@ def new_event_loop():
     global _task_queue
     _task_queue = TaskQueue(_schedule_run_iter)  # TaskQueue of Task instances.
     return Loop
-
-
-# Workers receive values, not proxies. Tag containers so tuples, bytes and
-# non-string dictionary keys survive the JSON round trip in both directions.
-def _pack(value, memo=None):
-    import binascii
-
-    t = type(value)
-    # Small integers are immediate values on the 32-bit WASM port.
-    if value is None or t is bool or (t is int and -(1 << 30) <= value < (1 << 30)):
-        return value
-    # Number objects in traversal order. Only completed objects can be reused.
-    if memo is None:
-        memo = {}
-    key = id(value)
-    if key in memo:
-        if memo[key] is None:
-            raise TypeError("cannot transfer cyclic values to or from a worker")
-        return ["ref", memo[key]]
-    index = len(memo)
-    memo[key] = None
-    if t in (int, str):
-        data = value
-    elif t is float:
-        data = repr(value)
-    elif t is bytes:
-        data = binascii.hexlify(value).decode()
-    elif t in (tuple, list):
-        data = [_pack(x, memo) for x in value]
-    elif t is dict:
-        data = [[_pack(k, memo), _pack(v, memo)] for k, v in value.items()]
-    else:
-        raise TypeError("cannot transfer " + t.__name__ + " to or from a worker")
-    memo[key] = index
-    return [t.__name__, data]
-
-
-def _unpack(value, memo=None):
-    import binascii
-
-    if type(value) is not list:
-        return value
-    tag, data = value
-    if tag == "ref":
-        return memo[data]
-    if memo is None:
-        memo = []
-    index = len(memo)
-    memo.append(None)
-    if tag in ("int", "str"):
-        result = data
-    elif tag == "float":
-        result = float(data)
-    elif tag == "bytes":
-        result = binascii.unhexlify(data)
-    elif tag == "dict":
-        result = {_unpack(k, memo): _unpack(v, memo) for k, v in data}
-    else:
-        items = [_unpack(x, memo) for x in data]
-        result = tuple(items) if tag == "tuple" else items
-    memo[index] = result
-    return result
-
-
-def _worker_call(request):
-    import json, marshal
-
-    try:
-        code, name, args, kwargs = _unpack(json.loads(request))
-        namespace = {"__name__": "__main__"}
-        func = type(_worker_call)(marshal.loads(code), namespace)
-        namespace[name] = func
-        return json.dumps([None, _pack(func(*args, **kwargs))])
-    except BaseException as exc:
-        try:
-            return json.dumps([type(exc).__name__, _pack(exc.args)])
-        except TypeError:
-            return json.dumps(["RuntimeError", str(exc)])
-
-
-async def _to_thread(func, args, kwargs):
-    import builtins, json, marshal
-
-    code = marshal.dumps(jsffi._worker_code(func))
-    job = js.Module._startPythonWorker(json.dumps(_pack((code, func.__name__, args, kwargs))))
-    try:
-        error, data = json.loads(await job.result)
-    finally:
-        job.close()
-    value = _unpack(data)
-    if error is None:
-        return value
-    cls = getattr(builtins, error, None)
-    if isinstance(cls, type) and issubclass(cls, Exception) and type(value) is tuple:
-        raise cls(*value)
-    raise RuntimeError(error + ": " + str(value))
 
 
 # Initialise default event loop.

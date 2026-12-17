@@ -1,4 +1,4 @@
-"""Generate extmod/ast_parser.py from the pinned CPython 3.12.12 grammar."""
+"""Generate extmod/vis/ast_parser.py from the pinned CPython 3.12.12 grammar."""
 
 import hashlib
 from pathlib import Path
@@ -795,10 +795,12 @@ def ruff(text):
     version = subprocess.check_output(["ruff", "--version"], text=True).split()[1]
     if version != pin:
         raise SystemExit("ruff %s is required, found %s" % (pin, version))
-    command = ["ruff", "format", "--stdin-filename", "extmod/ast_parser.py", "-"]
+    command = ["ruff", "format", "--stdin-filename", "extmod/vis/ast_parser.py", "-"]
     return subprocess.check_output(command, cwd=root, input=text, encoding="utf-8")
 
 
 if __name__ == "__main__":
-    target = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parents[1] / "extmod/ast_parser.py"
+    target = (
+        Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parents[1] / "extmod/vis/ast_parser.py"
+    )
     target.write_text(ruff(generate()), encoding="utf-8")

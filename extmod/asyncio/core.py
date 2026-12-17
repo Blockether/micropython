@@ -23,6 +23,10 @@ class TimeoutError(Exception):
     pass
 
 
+# Used when calling Loop.call_exception_handler
+_exc_context = {"message": "Task exception wasn't retrieved", "exception": None, "future": None}
+
+
 ################################################################################
 # Sleep functions
 
@@ -55,9 +59,8 @@ def sleep_ms(t, sgen=SingletonGenerator(), /):
 
 
 # Pause task execution for the given time (in seconds)
-async def sleep(delay, result=None):
-    await sleep_ms(int(delay * 1000))
-    return result
+def sleep(t, /):
+    return sleep_ms(int(t * 1000))
 
 
 ################################################################################
@@ -136,21 +139,11 @@ def _promote_to_task(aw, /):
     return aw if isinstance(aw, Task) else create_task(aw)
 
 
-# Optional owner for tasks created during a session block. Track them here
-# so saved factory aliases and gather use the same lifetime rules.
-_live_tasks = None
-
-
 # Create and schedule a new task from a coroutine
 def create_task(coro, /):
     if not hasattr(coro, "send"):
         raise TypeError("coroutine expected")
     t = Task(coro, globals())
-    contexts = sys.modules.get("contextvars")
-    if contexts is not None and hasattr(contexts, "_inherit"):
-        contexts._inherit(t)
-    if _live_tasks is not None:
-        _live_tasks.add(t)
     _task_queue.push(t)
     return t
 
@@ -201,13 +194,6 @@ def run_until_complete(main_task=None, /):
         except excs_all as er:
             # Check the task is not on any event queue
             assert t.data is None
-            if _live_tasks is not None:
-                _live_tasks.discard(t)
-            # A context value can reference its own task, keeping even a weak
-            # key alive. No coroutine resumes in this context after completion.
-            contexts = sys.modules.get("contextvars")
-            if contexts is not None and hasattr(contexts, "_contexts"):
-                contexts._contexts().pop(t, None)
             # If it's the main task, it is considered as awaited by the caller
             awaited = t is main_task
             if awaited:
@@ -249,9 +235,9 @@ def run_until_complete(main_task=None, /):
                 t.data = exc
 
                 # Create exception context and call the exception handler.
-                Loop.call_exception_handler(
-                    {"message": "Task exception wasn't retrieved", "exception": exc, "future": t}
-                )
+                _exc_context["exception"] = exc
+                _exc_context["future"] = t
+                Loop.call_exception_handler(_exc_context)
             # If it's the main task then the loop should stop
             if t is main_task:
                 return er.value

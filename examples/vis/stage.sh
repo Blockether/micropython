@@ -5,7 +5,7 @@ out=${1:?usage: sh examples/vis/stage.sh NEW_DIRECTORY}
 export CFLAGS_EXTRA="${CFLAGS_EXTRA:-} -DMICROPY_VIS_PROFILE=1"
 export MICROPY_MPYCROSS="$PWD/mpy-cross/build-vis/mpy-cross"
 make -C mpy-cross BUILD=build-vis
-make -C ports/unix BUILD=build-vis-package MICROPY_PY_FFI=0 FROZEN_MANIFEST="$PWD/examples/vis/manifest.py" USER_C_MODULES="$PWD/examples/vis/peer"
+make -C ports/unix VARIANT=vis BUILD=build-vis-package MICROPY_PY_FFI=0 FROZEN_MANIFEST="$PWD/examples/vis/manifest.py" USER_C_MODULES="$PWD/examples/vis/peer"
 mkdir "$out"
 cp LICENSE "$out/"
 mkdir "$out/licenses"

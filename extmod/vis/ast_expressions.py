@@ -8,7 +8,43 @@ import ast as a
 from ast_tokens import _string, tokenize
 
 _WS = ("\n", "<indent>", "<dedent>", "")
-_DUMMY = a.Name("", a.Load())
+# Node classes have no __init__ of their own: setting the fields directly gives
+# the same node and skips the generic keyword handling.
+_new = object.__new__
+_Load = a.Load()
+_Name, _Constant, _Tuple, _List = a.Name, a.Constant, a.Tuple, a.List
+_Subscript, _Attribute, _Starred = a.Subscript, a.Attribute, a.Starred
+
+
+def _name(id, ctx):
+    n = _new(_Name)
+    n.id = id
+    n.ctx = ctx
+    return n
+
+
+def _constant(value, kind):
+    n = _new(_Constant)
+    n.value = value
+    n.kind = kind
+    return n
+
+
+def _joined_str(values):
+    n = _new(a.JoinedStr)
+    n.values = values
+    return n
+
+
+def _formatted_value(value, conversion, format_spec):
+    n = _new(a.FormattedValue)
+    n.value = value
+    n.conversion = conversion
+    n.format_spec = format_spec
+    return n
+
+
+_DUMMY = _name("", _Load)
 
 
 def _copy(node, new):
@@ -21,11 +57,14 @@ class Actions:
     @classmethod
     def from_source(cls, source):
         names = {}
-        return cls(tokenize(source, names), names)
+        classes = []
+        return cls(tokenize(source, names, classes, cls.named), names, classes)
 
-    def __init__(self, tokens, names=None):
+    def __init__(self, tokens, names, classes):
         self.tokens = tokens
         self.names = names
+        classes.append("")
+        self.cls = classes
         self.pos = 0
         self.memo = {}
         self.text = [token[0] for token in tokens]
@@ -63,56 +102,48 @@ class Actions:
 
     def NAME(self):
         pos = self.pos
+        c = self.cls[pos]
+        if c != "N" and c not in self.soft:
+            return None
         node = self.leaves.get(pos)
         if node is None:
-            node = False
             text = self.text[pos]
-            if text and text not in self.keywords and text[-1] not in "'\"":
-                c = text[0]
-                if c == "_" or "a" <= c <= "z" or "A" <= c <= "Z" or ord(c) >= 128:
-                    if self.names:
-                        text = self.names.get(text, text)
-                    self.pos = pos + 1
-                    node = self.mark(a.Name(text, a.Load()), pos)
-            self.leaves[pos] = node
-        if node is False:
-            return None
+            if self.names:
+                text = self.names.get(text, text)
+            self.pos = pos + 1
+            node = self.leaves[pos] = self.mark(_name(text, _Load), pos)
         self.pos = pos + 1
         return node
 
     def NUMBER(self):
         pos = self.pos
-        text = self.text[pos]
-        if not text or not (
-            "0" <= text[0] <= "9" or (text[0] == "." and len(text) > 1 and "0" <= text[1] <= "9")
-        ):
+        if self.cls[pos] != "0":
             return None
         node = self.numbers.get(pos)
         if node is None:
             self.pos = pos + 1
-            node = self.numbers[pos] = self.mark(a.Constant(_number(text), None), pos)
+            text = self.text[pos]
+            node = self.numbers[pos] = self.mark(_constant(_number(text), None), pos)
         self.pos = pos + 1
         return node
 
     def STRING(self):
-        text = self.text[self.pos]
-        q = _quote(text)
-        if q < 0 or "f" in text[:q].lower():
+        pos = self.pos
+        if self.cls[pos] != "S":
             return None
-        self.pos += 1
-        return self.pos - 1
+        self.pos = pos + 1
+        return pos
 
     def FSTRING_START(self):
-        text = self.text[self.pos]
-        q = _quote(text)
-        if q < 0 or "f" not in text[:q].lower():
+        pos = self.pos
+        if self.cls[pos] != "F":
             return None
-        self.pos += 1
-        return self.pos - 1
+        self.pos = pos + 1
+        return pos
 
     def r_strings(self):
         start = self.pos
-        if _quote(self.text[start]) < 0:
+        if self.cls[start] not in ("S", "F"):
             return None
         key = -1 - start
         m = self.memo.get(key)
@@ -152,7 +183,7 @@ class Actions:
         return (x or []) + (y or [])
 
     def join_names_with_dot(self, first, second):
-        node = a.Name(first.id + "." + second.id, a.Load())
+        node = _name(first.id + "." + second.id, _Load)
         node.lineno, node.col_offset = first.lineno, first.col_offset
         node.end_lineno, node.end_col_offset = second.end_lineno, second.end_col_offset
         return node
@@ -180,18 +211,22 @@ class Actions:
 
     def set_expr_context(self, node, ctx):
         # Copy, never mutate: memoized nodes can be shared by other alternatives.
-        if isinstance(node, a.Name):
-            new = a.Name(node.id, ctx)
-        elif isinstance(node, a.Tuple):
-            new = a.Tuple([self.set_expr_context(x, ctx) for x in node.elts], ctx)
-        elif isinstance(node, a.List):
-            new = a.List([self.set_expr_context(x, ctx) for x in node.elts], ctx)
-        elif isinstance(node, a.Subscript):
-            new = a.Subscript(node.value, node.slice, ctx)
-        elif isinstance(node, a.Attribute):
-            new = a.Attribute(node.value, node.attr, ctx)
-        elif isinstance(node, a.Starred):
-            new = a.Starred(self.set_expr_context(node.value, ctx), ctx)
+        k = type(node)
+        if k is _Name:
+            new = _name(node.id, ctx)
+        elif k is _Tuple or k is _List:
+            new = _new(k)
+            new.elts = [self.set_expr_context(x, ctx) for x in node.elts]
+            new.ctx = ctx
+        elif k is _Subscript:
+            new = _new(k)
+            new.value, new.slice, new.ctx = node.value, node.slice, ctx
+        elif k is _Attribute:
+            new = _new(k)
+            new.value, new.attr, new.ctx = node.value, node.attr, ctx
+        elif k is _Starred:
+            new = _new(k)
+            new.value, new.ctx = self.set_expr_context(node.value, ctx), ctx
         else:
             return node
         return _copy(node, new)
@@ -298,10 +333,10 @@ class Actions:
         kind = None
         binary = None
         while True:
+            if self.cls[self.pos] not in ("S", "F"):
+                break
             text = self.text[self.pos]
             q = _quote(text)
-            if q < 0:
-                break
             prefix = text[:q].lower()
             if binary is None:
                 binary = "b" in prefix
@@ -321,15 +356,15 @@ class Actions:
                 part_kind = "u" if text[:q] == "u" else None
                 if not parts and not formatted:
                     kind = part_kind
-                    if _quote(self.text[self.pos]) < 0:
-                        return a.Constant(value, kind)
-                parts.append(self.mark(a.Constant(value, part_kind), self.pos - 1))
+                    if self.cls[self.pos] not in ("S", "F"):
+                        return _constant(value, kind)
+                parts.append(self.mark(_constant(value, part_kind), self.pos - 1))
                 continue
             self.pos += 1
         if not formatted:
             values = [part.value for part in parts]
-            return a.Constant((b"" if binary else "").join(values), kind)
-        return a.JoinedStr(_joined(parts))
+            return _constant((b"" if binary else "").join(values), kind)
+        return _joined_str(_joined(parts))
 
 
 def _number(text):
@@ -445,13 +480,15 @@ class _FString:
 
     def location(self, offset):
         # Fields and text are read in source order. Count UTF-8 bytes only once.
-        span = self.data[self.offset : offset]
+        start = self.offset
         self.offset = offset
-        if b"\n" in span:
-            self.line += span.count(b"\n")
-            self.col = len(span) - span.rfind(b"\n") - 1
-        else:
-            self.col += len(span)
+        if offset > start:
+            nl = self.data.rfind(b"\n", start, offset)
+            if nl < 0:
+                self.col += offset - start
+            else:
+                self.line += self.data.count(b"\n", start, offset)
+                self.col = offset - nl - 1
         return self.line, self.col
 
     def mark(self, node, begin, end):
@@ -463,22 +500,28 @@ class _FString:
         result = []
         start = self.pos
         data = self.data
-        while self.pos < self.size:
+        size = self.size
+        while self.pos < size:
+            i = self.pos
+            # Jump to the next brace; literal text never needs a closer look.
+            j = data.find(b"{", i, size)
+            k = data.find(b"}", i, size)
+            if j < 0 and k < 0:
+                self.pos = size
+                break
+            self.pos = j if k < 0 or 0 <= j < k else k
             c = data[self.pos]
-            if c not in b"{}":
-                self.pos += 1
-                continue
             stop = self.pos
             if depth and not self.triple and c == 125 and data[stop - 1] == 10:
                 stop -= 1
             literal = _decode(data[start:stop].decode(), self.raw, False)
             if not depth and data[self.pos + 1] == c:
                 self.pos += 2
-                node = a.Constant(literal + chr(c), None)
+                node = _constant(literal + chr(c), None)
                 result.append(self.mark(node, self.location(start), self.pos))
             else:
                 if literal:
-                    node = a.Constant(literal, None)
+                    node = _constant(literal, None)
                     result.append(self.mark(node, self.location(start), stop))
                 if c == 125:
                     if depth:
@@ -492,7 +535,7 @@ class _FString:
             raise SyntaxError("missing '}' in f-string")
         if start < self.pos:
             literal = _decode(data[start : self.pos].decode(), self.raw, False)
-            result.append(self.mark(a.Constant(literal, None), self.location(start), self.pos))
+            result.append(self.mark(_constant(literal, None), self.location(start), self.pos))
         return _joined(result)
 
     def separator(self, i):
@@ -511,13 +554,18 @@ class _FString:
                 if i < 0:
                     break
                 continue
-            # CPython 3.12 remembers the last field-level bang for debug text.
-            if not depth and data[i : i + 2] == b"!=":
-                self.debug_bang = i
-            if data[i : i + 2] in (b"!=", b"==", b"<=", b">="):
-                i += 2
+            if c in b"!=<>":
+                if data[i + 1] == 61:
+                    # CPython 3.12 remembers the last field-level bang for debug text.
+                    if not depth and c == 33:
+                        self.debug_bang = i
+                    i += 2
+                    continue
+                if not depth and c != 60 and c != 62:
+                    return i
+                i += 1
                 continue
-            if not depth and c in b"}!=:":
+            if not depth and c in b"}:":
                 return i
             if c in b"([{":
                 depth += 1
@@ -565,7 +613,8 @@ class _FString:
         parser.pos = 1
         value = None
         if parser.text[0] == "(":
-            value = parser.r_yield_expr() or parser.r_star_expressions()
+            value = parser.r_yield_expr() if parser.cls[1] == "yield" else None
+            value = value or parser.r_star_expressions()
         if value is None or parser.tok(")") is None:
             parser.fail()
         debug = data[end] == 61
@@ -575,7 +624,7 @@ class _FString:
             literal = data[start:text_end].decode()
             if "#" in literal:
                 literal = "\n".join(line.split("#", 1)[0] for line in literal.split("\n"))
-            result.append(self.mark(a.Constant(literal, None), self.location(start), end))
+            result.append(self.mark(_constant(literal, None), self.location(start), end))
         conversion = -1
         if data[end] == 33:
             if data[end + 1] not in b"sra":
@@ -588,10 +637,10 @@ class _FString:
             colon = self.location(end)
             parts = self.parts(depth + 1)
             stop = self.pos - int(not self.triple and data[self.pos - 1] == 10)
-            spec = self.mark(a.JoinedStr(parts), colon, stop)
+            spec = self.mark(_joined_str(parts), colon, stop)
             self.pos += 1
         elif data[end] != 125:
             raise SyntaxError("expected '}' in f-string")
         elif debug and conversion == -1:
             conversion = ord("r")
-        result.append(self.mark(a.FormattedValue(value, conversion, spec), begin, self.pos))
+        result.append(self.mark(_formatted_value(value, conversion, spec), begin, self.pos))

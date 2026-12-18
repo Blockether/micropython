@@ -77,6 +77,7 @@ KEYWORDS = frozenset(
         "yield",
     ]
 )
+SOFT_KEYWORDS = frozenset(["_", "case", "match", "type"])
 _new = object.__new__
 
 
@@ -601,10 +602,347 @@ def _new_withitem(context_expr, optional_vars):
     return n
 
 
-_F0 = {"@", "async", "class", "def", "for", "if", "match", "try", "while", "with"}
-_F1 = {"%=", "&=", "**=", "*=", "+=", "-=", "//=", "/=", "<<=", ">>=", "@=", "^=", "|="}
-_F2 = {"+", "-", "await", "lambda", "not", "~"}
+_F0 = {
+    "(",
+    "*",
+    "+",
+    "-",
+    "...",
+    "0",
+    "@",
+    "F",
+    "False",
+    "N",
+    "None",
+    "S",
+    "True",
+    "[",
+    "_",
+    "assert",
+    "async",
+    "await",
+    "break",
+    "case",
+    "class",
+    "continue",
+    "def",
+    "del",
+    "for",
+    "from",
+    "global",
+    "if",
+    "import",
+    "lambda",
+    "match",
+    "nonlocal",
+    "not",
+    "pass",
+    "raise",
+    "return",
+    "try",
+    "type",
+    "while",
+    "with",
+    "yield",
+    "{",
+    "~",
+}
+_F1 = {
+    "",
+    "\n",
+    "(",
+    "*",
+    "+",
+    "-",
+    "...",
+    "0",
+    "@",
+    "F",
+    "False",
+    "N",
+    "None",
+    "S",
+    "True",
+    "[",
+    "_",
+    "assert",
+    "async",
+    "await",
+    "break",
+    "case",
+    "class",
+    "continue",
+    "def",
+    "del",
+    "for",
+    "from",
+    "global",
+    "if",
+    "import",
+    "lambda",
+    "match",
+    "nonlocal",
+    "not",
+    "pass",
+    "raise",
+    "return",
+    "try",
+    "type",
+    "while",
+    "with",
+    "yield",
+    "{",
+    "~",
+}
+_F2 = {
+    "(",
+    "+",
+    "-",
+    "...",
+    "0",
+    "F",
+    "False",
+    "N",
+    "None",
+    "S",
+    "True",
+    "[",
+    "_",
+    "await",
+    "case",
+    "lambda",
+    "match",
+    "not",
+    "type",
+    "{",
+    "~",
+}
 _F3 = {
+    "(",
+    "*",
+    "**",
+    "+",
+    "-",
+    "...",
+    "0",
+    "F",
+    "False",
+    "N",
+    "None",
+    "S",
+    "True",
+    "[",
+    "_",
+    "await",
+    "case",
+    "lambda",
+    "match",
+    "not",
+    "type",
+    "{",
+    "~",
+}
+_F4 = {"@", "async", "class", "def", "for", "if", "match", "try", "while", "with"}
+_F5 = {
+    "(",
+    "*",
+    "+",
+    "-",
+    "...",
+    "0",
+    "F",
+    "False",
+    "N",
+    "None",
+    "S",
+    "True",
+    "[",
+    "_",
+    "assert",
+    "await",
+    "break",
+    "case",
+    "continue",
+    "del",
+    "from",
+    "global",
+    "import",
+    "lambda",
+    "match",
+    "nonlocal",
+    "not",
+    "pass",
+    "raise",
+    "return",
+    "type",
+    "yield",
+    "{",
+    "~",
+}
+_F6 = {
+    "(",
+    "*",
+    "...",
+    "0",
+    "F",
+    "False",
+    "N",
+    "None",
+    "S",
+    "True",
+    "[",
+    "_",
+    "case",
+    "match",
+    "type",
+    "{",
+}
+_F7 = {
+    "(",
+    "*",
+    "+",
+    "-",
+    "...",
+    "0",
+    "F",
+    "False",
+    "N",
+    "None",
+    "S",
+    "True",
+    "[",
+    "_",
+    "await",
+    "case",
+    "lambda",
+    "match",
+    "not",
+    "type",
+    "{",
+    "~",
+}
+_F8 = {"N", "_", "case", "match", "type"}
+_F9 = {
+    "(",
+    "...",
+    "0",
+    "F",
+    "False",
+    "N",
+    "None",
+    "S",
+    "True",
+    "[",
+    "_",
+    "case",
+    "match",
+    "type",
+    "{",
+}
+_F10 = {
+    "(",
+    "*",
+    "+",
+    "-",
+    "...",
+    "0",
+    "F",
+    "False",
+    "N",
+    "None",
+    "S",
+    "True",
+    "[",
+    "_",
+    "await",
+    "case",
+    "lambda",
+    "match",
+    "not",
+    "type",
+    "yield",
+    "{",
+    "~",
+}
+_F11 = {"%=", "&=", "**=", "*=", "+=", "-=", "//=", "/=", "<<=", ">>=", "@=", "^=", "|="}
+_F12 = {"(", "*", "N", "_", "case", "match", "type"}
+_F13 = {
+    "\n",
+    "(",
+    "*",
+    "+",
+    "-",
+    "...",
+    "0",
+    "F",
+    "False",
+    "N",
+    "None",
+    "S",
+    "True",
+    "[",
+    "_",
+    "assert",
+    "await",
+    "break",
+    "case",
+    "continue",
+    "del",
+    "from",
+    "global",
+    "import",
+    "lambda",
+    "match",
+    "nonlocal",
+    "not",
+    "pass",
+    "raise",
+    "return",
+    "type",
+    "yield",
+    "{",
+    "~",
+}
+_F14 = {"*", "**", "N", "_", "case", "match", "type"}
+_F15 = {
+    "(",
+    "*",
+    "-",
+    "0",
+    "F",
+    "False",
+    "N",
+    "None",
+    "S",
+    "True",
+    "[",
+    "_",
+    "case",
+    "match",
+    "type",
+    "{",
+}
+_F16 = {
+    "(",
+    "-",
+    "0",
+    "F",
+    "False",
+    "N",
+    "None",
+    "S",
+    "True",
+    "[",
+    "_",
+    "case",
+    "match",
+    "type",
+    "{",
+}
+_F17 = {"-", "0", "F", "False", "None", "S", "True"}
+_F18 = {"-", "0", "F", "False", "N", "None", "S", "True", "_", "case", "match", "type"}
+_F19 = {"+", "-", "await", "lambda", "not", "~"}
+_F20 = {
     "!=",
     "%",
     "&",
@@ -631,8 +969,30 @@ _F3 = {
     "or",
     "|",
 }
-_F4 = {"*", "+", "-", "await", "lambda", "not", "~"}
-_F5 = {
+_F21 = {
+    "(",
+    "+",
+    "-",
+    "...",
+    "0",
+    "F",
+    "False",
+    "N",
+    "None",
+    "S",
+    "True",
+    "[",
+    "_",
+    "await",
+    "case",
+    "match",
+    "not",
+    "type",
+    "{",
+    "~",
+}
+_F22 = {"*", "+", "-", "await", "lambda", "not", "~"}
+_F23 = {
     "!=",
     "%",
     "&",
@@ -660,18 +1020,160 @@ _F5 = {
     "or",
     "|",
 }
-_F6 = {"!=", "<", "<=", "==", ">", ">=", "in", "is", "not"}
+_F24 = {
+    "(",
+    "+",
+    "-",
+    "...",
+    "0",
+    "F",
+    "False",
+    "N",
+    "None",
+    "S",
+    "True",
+    "[",
+    "_",
+    "await",
+    "case",
+    "match",
+    "type",
+    "{",
+    "~",
+}
+_F25 = {"!=", "<", "<=", "==", ">", ">=", "in", "is", "not"}
+_F26 = {
+    "(",
+    "...",
+    "0",
+    "F",
+    "False",
+    "N",
+    "None",
+    "S",
+    "True",
+    "[",
+    "_",
+    "await",
+    "case",
+    "match",
+    "type",
+    "{",
+}
+_F27 = {
+    "(",
+    "*",
+    "+",
+    "-",
+    "...",
+    "0",
+    ":",
+    "F",
+    "False",
+    "N",
+    "None",
+    "S",
+    "True",
+    "[",
+    "_",
+    "await",
+    "case",
+    "lambda",
+    "match",
+    "not",
+    "type",
+    "{",
+    "~",
+}
+_F28 = {
+    "(",
+    "+",
+    "-",
+    "...",
+    "0",
+    ":",
+    "F",
+    "False",
+    "N",
+    "None",
+    "S",
+    "True",
+    "[",
+    "_",
+    "await",
+    "case",
+    "lambda",
+    "match",
+    "not",
+    "type",
+    "{",
+    "~",
+}
+_F29 = {
+    "(",
+    "+",
+    "-",
+    "...",
+    "0",
+    "F",
+    "False",
+    "N",
+    "None",
+    "S",
+    "True",
+    "[",
+    "_",
+    "await",
+    "case",
+    "lambda",
+    "match",
+    "not",
+    "type",
+    "yield",
+    "{",
+    "~",
+}
+_F30 = {
+    "(",
+    "**",
+    "+",
+    "-",
+    "...",
+    "0",
+    "F",
+    "False",
+    "N",
+    "None",
+    "S",
+    "True",
+    "[",
+    "_",
+    "await",
+    "case",
+    "lambda",
+    "match",
+    "not",
+    "type",
+    "{",
+    "~",
+}
+_F31 = {"*", "N", "_", "case", "match", "type"}
+_F32 = {"**", "N", "_", "case", "match", "type"}
+_F33 = {"(", "N", "[", "_", "case", "match", "type"}
 
 
 class Parser(Actions):
     keywords = KEYWORDS
+    soft = SOFT_KEYWORDS
+    named = KEYWORDS | SOFT_KEYWORDS
     _pp = (-1, None, 0)
 
     def r_file(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
-            v_a = self.r_statements()
+            v_a = self.r_statements() if c[self.pos] in _F0 else None
             _1 = self.pos
             if t[_1] != "":
                 break
@@ -682,7 +1184,10 @@ class Parser(Actions):
 
     def r_interactive(self):
         _m = self.pos
+        c = self.cls
         while True:
+            if c[self.pos] not in _F1:
+                break
             v_a = self.r_statement_newline()
             if v_a is None:
                 break
@@ -693,7 +1198,10 @@ class Parser(Actions):
     def r_eval(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_expressions()
             if v_a is None:
                 break
@@ -711,12 +1219,13 @@ class Parser(Actions):
     def r_func_type(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "(":
                 break
             self.pos = _0 + 1
-            v_a = self.r_type_expressions()
+            v_a = self.r_type_expressions() if c[self.pos] in _F3 else None
             _2 = self.pos
             if t[_2] != ")":
                 break
@@ -725,6 +1234,8 @@ class Parser(Actions):
             if t[_3] != "->":
                 break
             self.pos = _3 + 1
+            if c[self.pos] not in _F2:
+                break
             v_b = self.r_expression()
             if v_b is None:
                 break
@@ -741,7 +1252,10 @@ class Parser(Actions):
 
     def r_statements(self):
         _m = self.pos
+        c = self.cls
         while True:
+            if c[self.pos] not in _F0:
+                break
             v_a = self._h3()
             if v_a is None:
                 break
@@ -751,9 +1265,9 @@ class Parser(Actions):
 
     def r_statement(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            if t[self.pos] not in _F0:
+            if c[self.pos] not in _F4:
                 break
             v_a = self.r_compound_stmt()
             if v_a is None:
@@ -761,6 +1275,8 @@ class Parser(Actions):
             return self.singleton_seq(v_a)
         self.pos = _m
         while True:
+            if c[self.pos] not in _F5:
+                break
             v_a = self.r_simple_stmts()
             if v_a is None:
                 break
@@ -771,8 +1287,9 @@ class Parser(Actions):
     def r_statement_newline(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
-            if t[self.pos] not in _F0:
+            if c[self.pos] not in _F4:
                 break
             v_a = self.r_compound_stmt()
             if v_a is None:
@@ -784,6 +1301,8 @@ class Parser(Actions):
             return self.singleton_seq(v_a)
         self.pos = _m
         while True:
+            if c[self.pos] not in _F5:
+                break
             _0 = self.r_simple_stmts()
             if _0 is None:
                 break
@@ -808,7 +1327,10 @@ class Parser(Actions):
     def r_simple_stmts(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F5:
+                break
             v_a = self.r_simple_stmt()
             if v_a is None:
                 break
@@ -821,10 +1343,12 @@ class Parser(Actions):
             return self.singleton_seq(v_a)
         self.pos = _m
         while True:
+            if c[self.pos] not in _F5:
+                break
             v_a = self._h4()
             if v_a is None:
                 break
-            _1 = self.tok(";") if t[self.pos] == ";" else None
+            _1 = self.tok(";") if c[self.pos] == ";" else None
             _2 = self.pos
             if t[_2] != "\n":
                 break
@@ -841,7 +1365,10 @@ class Parser(Actions):
             self.pos = m[1]
             return m[0]
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F6:
+                break
             _0 = self.r_assignment()
             if _0 is None:
                 break
@@ -852,7 +1379,7 @@ class Parser(Actions):
         while True:
             if t[self.pos] != "type":
                 break
-            if t[self.pos] != "type":
+            if c[self.pos] != "type":
                 break
             _1 = self.r_type_alias()
             if _1 is None:
@@ -862,6 +1389,8 @@ class Parser(Actions):
             return _v
         self.pos = _m
         while True:
+            if c[self.pos] not in _F7:
+                break
             v_e = self.r_star_expressions()
             if v_e is None:
                 break
@@ -872,7 +1401,7 @@ class Parser(Actions):
         while True:
             if t[self.pos] != "return":
                 break
-            if t[self.pos] != "return":
+            if c[self.pos] != "return":
                 break
             _1 = self.r_return_stmt()
             if _1 is None:
@@ -882,12 +1411,9 @@ class Parser(Actions):
             return _v
         self.pos = _m
         while True:
-            _p = self.pos
-            _ok = (self._h5() if t[self.pos] in ("from", "import") else None) is None
-            self.pos = _p
-            if _ok:
+            if not c[self.pos] in ("from", "import"):
                 break
-            if t[self.pos] not in ("from", "import"):
+            if c[self.pos] not in ("from", "import"):
                 break
             _1 = self.r_import_stmt()
             if _1 is None:
@@ -899,7 +1425,7 @@ class Parser(Actions):
         while True:
             if t[self.pos] != "raise":
                 break
-            if t[self.pos] != "raise":
+            if c[self.pos] != "raise":
                 break
             _1 = self.r_raise_stmt()
             if _1 is None:
@@ -920,7 +1446,7 @@ class Parser(Actions):
         while True:
             if t[self.pos] != "del":
                 break
-            if t[self.pos] != "del":
+            if c[self.pos] != "del":
                 break
             _1 = self.r_del_stmt()
             if _1 is None:
@@ -932,7 +1458,7 @@ class Parser(Actions):
         while True:
             if t[self.pos] != "yield":
                 break
-            if t[self.pos] != "yield":
+            if c[self.pos] != "yield":
                 break
             _1 = self.r_yield_stmt()
             if _1 is None:
@@ -944,7 +1470,7 @@ class Parser(Actions):
         while True:
             if t[self.pos] != "assert":
                 break
-            if t[self.pos] != "assert":
+            if c[self.pos] != "assert":
                 break
             _1 = self.r_assert_stmt()
             if _1 is None:
@@ -974,7 +1500,7 @@ class Parser(Actions):
         while True:
             if t[self.pos] != "global":
                 break
-            if t[self.pos] != "global":
+            if c[self.pos] != "global":
                 break
             _1 = self.r_global_stmt()
             if _1 is None:
@@ -986,7 +1512,7 @@ class Parser(Actions):
         while True:
             if t[self.pos] != "nonlocal":
                 break
-            if t[self.pos] != "nonlocal":
+            if c[self.pos] != "nonlocal":
                 break
             _1 = self.r_nonlocal_stmt()
             if _1 is None:
@@ -1001,13 +1527,11 @@ class Parser(Actions):
     def r_compound_stmt(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
-            _p = self.pos
-            _ok = (self._h6() if t[self.pos] in ("@", "async", "def") else None) is None
-            self.pos = _p
-            if _ok:
+            if not c[self.pos] in ("@", "async", "def"):
                 break
-            if t[self.pos] not in ("@", "async", "def"):
+            if c[self.pos] not in ("@", "async", "def"):
                 break
             _1 = self.r_function_def()
             if _1 is None:
@@ -1017,7 +1541,7 @@ class Parser(Actions):
         while True:
             if t[self.pos] != "if":
                 break
-            if t[self.pos] != "if":
+            if c[self.pos] != "if":
                 break
             _1 = self.r_if_stmt()
             if _1 is None:
@@ -1025,12 +1549,9 @@ class Parser(Actions):
             return _1
         self.pos = _m
         while True:
-            _p = self.pos
-            _ok = (self._h7() if t[self.pos] in ("@", "class") else None) is None
-            self.pos = _p
-            if _ok:
+            if not c[self.pos] in ("@", "class"):
                 break
-            if t[self.pos] not in ("@", "class"):
+            if c[self.pos] not in ("@", "class"):
                 break
             _1 = self.r_class_def()
             if _1 is None:
@@ -1038,12 +1559,9 @@ class Parser(Actions):
             return _1
         self.pos = _m
         while True:
-            _p = self.pos
-            _ok = (self._h8() if t[self.pos] in ("async", "with") else None) is None
-            self.pos = _p
-            if _ok:
+            if not c[self.pos] in ("async", "with"):
                 break
-            if t[self.pos] not in ("async", "with"):
+            if c[self.pos] not in ("async", "with"):
                 break
             _1 = self.r_with_stmt()
             if _1 is None:
@@ -1051,12 +1569,9 @@ class Parser(Actions):
             return _1
         self.pos = _m
         while True:
-            _p = self.pos
-            _ok = (self._h9() if t[self.pos] in ("async", "for") else None) is None
-            self.pos = _p
-            if _ok:
+            if not c[self.pos] in ("async", "for"):
                 break
-            if t[self.pos] not in ("async", "for"):
+            if c[self.pos] not in ("async", "for"):
                 break
             _1 = self.r_for_stmt()
             if _1 is None:
@@ -1066,7 +1581,7 @@ class Parser(Actions):
         while True:
             if t[self.pos] != "try":
                 break
-            if t[self.pos] != "try":
+            if c[self.pos] != "try":
                 break
             _1 = self.r_try_stmt()
             if _1 is None:
@@ -1076,7 +1591,7 @@ class Parser(Actions):
         while True:
             if t[self.pos] != "while":
                 break
-            if t[self.pos] != "while":
+            if c[self.pos] != "while":
                 break
             _1 = self.r_while_stmt()
             if _1 is None:
@@ -1084,7 +1599,7 @@ class Parser(Actions):
             return _1
         self.pos = _m
         while True:
-            if t[self.pos] != "match":
+            if c[self.pos] != "match":
                 break
             _0 = self.r_match_stmt()
             if _0 is None:
@@ -1096,7 +1611,10 @@ class Parser(Actions):
     def r_assignment(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8 or t[self.pos + 1] != ":":
+                break
             v_a = self.NAME()
             if v_a is None:
                 break
@@ -1104,31 +1622,41 @@ class Parser(Actions):
             if t[_1] != ":":
                 break
             self.pos = _1 + 1
+            if c[self.pos] not in _F2:
+                break
             v_b = self.r_expression()
             if v_b is None:
                 break
-            v_c = self._h10() if t[self.pos] == "=" else None
+            v_c = self._h5() if c[self.pos] == "=" else None
             return self.at(_new_AnnAssign(self.set_expr_context(v_a, _Store), v_b, v_c, 1), _m)
         self.pos = _m
         while True:
-            v_a = self._h11()
+            if c[self.pos] not in _F9:
+                break
+            v_a = self._h6()
             if v_a is None:
                 break
             _1 = self.pos
             if t[_1] != ":":
                 break
             self.pos = _1 + 1
+            if c[self.pos] not in _F2:
+                break
             v_b = self.r_expression()
             if v_b is None:
                 break
-            v_c = self._h12() if t[self.pos] == "=" else None
+            v_c = self._h7() if c[self.pos] == "=" else None
             return self.at(_new_AnnAssign(v_a, v_b, v_c, 0), _m)
         self.pos = _m
         while True:
-            v_a = self._h13()
+            if c[self.pos] not in _F6:
+                break
+            v_a = self._h8()
             if v_a is None:
                 break
-            v_b = self._h14()
+            if c[self.pos] not in _F10:
+                break
+            v_b = self._h9()
             if v_b is None:
                 break
             if t[self.pos] == "=":
@@ -1138,16 +1666,20 @@ class Parser(Actions):
         self.pos = _m
         _cut = 0
         while True:
+            if c[self.pos] not in _F9:
+                break
             v_a = self.r_single_target()
             if v_a is None:
                 break
-            if t[self.pos] not in _F1:
+            if c[self.pos] not in _F11:
                 break
             v_b = self.r_augassign()
             if v_b is None:
                 break
             _cut = 1
-            v_c = self._h15()
+            if c[self.pos] not in _F10:
+                break
+            v_c = self._h10()
             if v_c is None:
                 break
             return self.at(_new_AugAssign(v_a, v_b, v_c), _m)
@@ -1158,9 +1690,9 @@ class Parser(Actions):
 
     def r_annotated_rhs(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            if t[self.pos] != "yield":
+            if c[self.pos] != "yield":
                 break
             _0 = self.r_yield_expr()
             if _0 is None:
@@ -1168,6 +1700,8 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
+            if c[self.pos] not in _F7:
+                break
             _0 = self.r_star_expressions()
             if _0 is None:
                 break
@@ -1274,12 +1808,13 @@ class Parser(Actions):
     def r_return_stmt(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "return":
                 break
             self.pos = _0 + 1
-            v_a = self.r_star_expressions()
+            v_a = self.r_star_expressions() if c[self.pos] in _F7 else None
             return self.at(_new_Return(v_a), _m)
         self.pos = _m
         return None
@@ -1287,15 +1822,18 @@ class Parser(Actions):
     def r_raise_stmt(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "raise":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_expression()
             if v_a is None:
                 break
-            v_b = self._h16() if t[self.pos] == "from" else None
+            v_b = self._h11() if c[self.pos] == "from" else None
             return self.at(_new_Raise(v_a, v_b), _m)
         self.pos = _m
         while True:
@@ -1310,12 +1848,15 @@ class Parser(Actions):
     def r_global_stmt(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "global":
                 break
             self.pos = _0 + 1
-            v_a = self._h17()
+            if c[self.pos] not in _F8:
+                break
+            v_a = self._h12()
             if v_a is None:
                 break
             return self.at(_new_Global(self.map_names_to_ids(v_a)), _m)
@@ -1325,12 +1866,15 @@ class Parser(Actions):
     def r_nonlocal_stmt(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "nonlocal":
                 break
             self.pos = _0 + 1
-            v_a = self._h18()
+            if c[self.pos] not in _F8:
+                break
+            v_a = self._h13()
             if v_a is None:
                 break
             return self.at(_new_Nonlocal(self.map_names_to_ids(v_a)), _m)
@@ -1340,18 +1884,18 @@ class Parser(Actions):
     def r_del_stmt(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "del":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F9:
+                break
             v_a = self.r_del_targets()
             if v_a is None:
                 break
-            _p = self.pos
-            _ok = (self._h19() if t[self.pos] in ("\n", ";") else None) is None
-            self.pos = _p
-            if _ok:
+            if not c[self.pos] in ("\n", ";"):
                 break
             return self.at(_new_Delete((v_a or [])), _m)
         self.pos = _m
@@ -1359,9 +1903,9 @@ class Parser(Actions):
 
     def r_yield_stmt(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            if t[self.pos] != "yield":
+            if c[self.pos] != "yield":
                 break
             v_y = self.r_yield_expr()
             if v_y is None:
@@ -1373,24 +1917,27 @@ class Parser(Actions):
     def r_assert_stmt(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "assert":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_expression()
             if v_a is None:
                 break
-            v_b = self._h20() if t[self.pos] == "," else None
+            v_b = self._h14() if c[self.pos] == "," else None
             return self.at(_new_Assert(v_a, v_b), _m)
         self.pos = _m
         return None
 
     def r_import_stmt(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            if t[self.pos] != "import":
+            if c[self.pos] != "import":
                 break
             _0 = self.r_import_name()
             if _0 is None:
@@ -1398,7 +1945,7 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
-            if t[self.pos] != "from":
+            if c[self.pos] != "from":
                 break
             _0 = self.r_import_from()
             if _0 is None:
@@ -1410,11 +1957,14 @@ class Parser(Actions):
     def r_import_name(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "import":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F8:
+                break
             v_a = self.r_dotted_as_names()
             if v_a is None:
                 break
@@ -1425,13 +1975,16 @@ class Parser(Actions):
     def r_import_from(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "from":
                 break
             self.pos = _0 + 1
-            v_a = self._h21()
+            v_a = self._h15()
             if v_a is None:
+                break
+            if c[self.pos] not in _F8:
                 break
             v_b = self.r_dotted_name()
             if v_b is None:
@@ -1440,6 +1993,8 @@ class Parser(Actions):
             if t[_3] != "import":
                 break
             self.pos = _3 + 1
+            if c[self.pos] not in _F12:
+                break
             v_c = self.r_import_from_targets()
             if v_c is None:
                 break
@@ -1450,15 +2005,17 @@ class Parser(Actions):
             if t[_0] != "from":
                 break
             self.pos = _0 + 1
-            if t[self.pos] not in (".", "..."):
+            if c[self.pos] not in (".", "..."):
                 break
-            v_a = self._h22()
+            v_a = self._h16()
             if v_a is None:
                 break
             _2 = self.pos
             if t[_2] != "import":
                 break
             self.pos = _2 + 1
+            if c[self.pos] not in _F12:
+                break
             v_b = self.r_import_from_targets()
             if v_b is None:
                 break
@@ -1469,15 +2026,18 @@ class Parser(Actions):
     def r_import_from_targets(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "(":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F8:
+                break
             v_a = self.r_import_from_as_names()
             if v_a is None:
                 break
-            _2 = self.tok(",") if t[self.pos] == "," else None
+            _2 = self.tok(",") if c[self.pos] == "," else None
             _3 = self.pos
             if t[_3] != ")":
                 break
@@ -1485,6 +2045,8 @@ class Parser(Actions):
             return v_a
         self.pos = _m
         while True:
+            if c[self.pos] not in _F8:
+                break
             _0 = self.r_import_from_as_names()
             if _0 is None:
                 break
@@ -1503,8 +2065,11 @@ class Parser(Actions):
 
     def r_import_from_as_names(self):
         _m = self.pos
+        c = self.cls
         while True:
-            v_a = self._h23()
+            if c[self.pos] not in _F8:
+                break
+            v_a = self._h17()
             if v_a is None:
                 break
             return v_a
@@ -1513,20 +2078,25 @@ class Parser(Actions):
 
     def r_import_from_as_name(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             v_a = self.NAME()
             if v_a is None:
                 break
-            v_b = self._h24() if t[self.pos] == "as" else None
+            v_b = self._h18() if c[self.pos] == "as" else None
             return self.at(_new_alias(v_a.id, ((v_b).id if v_b is not None else None)), _m)
         self.pos = _m
         return None
 
     def r_dotted_as_names(self):
         _m = self.pos
+        c = self.cls
         while True:
-            v_a = self._h25()
+            if c[self.pos] not in _F8:
+                break
+            v_a = self._h19()
             if v_a is None:
                 break
             return v_a
@@ -1535,12 +2105,14 @@ class Parser(Actions):
 
     def r_dotted_as_name(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             v_a = self.r_dotted_name()
             if v_a is None:
                 break
-            v_b = self._h26() if t[self.pos] == "as" else None
+            v_b = self._h20() if c[self.pos] == "as" else None
             return self.at(_new_alias(v_a.id, ((v_b).id if v_b is not None else None)), _m)
         self.pos = _m
         return None
@@ -1553,13 +2125,14 @@ class Parser(Actions):
             self.pos = m[1]
             return m[0]
         t = self.text
+        c = self.cls
         res = self.NAME()
         if res is None:
             self.memo[_k] = (None, _m)
             return None
         while True:
             _e = self.pos
-            if t[_e] not in (".",):
+            if c[_e] not in (".",):
                 break
             _d = 0
             nxt = None
@@ -1570,6 +2143,8 @@ class Parser(Actions):
                     if t[_1] != ".":
                         break
                     self.pos = _1 + 1
+                    if c[self.pos] not in _F8:
+                        break
                     v_b = self.NAME()
                     if v_b is None:
                         break
@@ -1591,6 +2166,7 @@ class Parser(Actions):
             self.pos = m[1]
             return m[0]
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "\n":
@@ -1600,6 +2176,8 @@ class Parser(Actions):
             if t[_1] != "<indent>":
                 break
             self.pos = _1 + 1
+            if c[self.pos] not in _F0:
+                break
             v_a = self.r_statements()
             if v_a is None:
                 break
@@ -1612,6 +2190,8 @@ class Parser(Actions):
             return _v
         self.pos = _m
         while True:
+            if c[self.pos] not in _F5:
+                break
             _0 = self.r_simple_stmts()
             if _0 is None:
                 break
@@ -1624,11 +2204,11 @@ class Parser(Actions):
 
     def r_decorators(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            if t[self.pos] != "@":
+            if c[self.pos] != "@":
                 break
-            v_a = self._h27()
+            v_a = self._h21()
             if v_a is None:
                 break
             return v_a
@@ -1637,14 +2217,14 @@ class Parser(Actions):
 
     def r_class_def(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            if t[self.pos] != "@":
+            if c[self.pos] != "@":
                 break
             v_a = self.r_decorators()
             if v_a is None:
                 break
-            if t[self.pos] != "class":
+            if c[self.pos] != "class":
                 break
             v_b = self.r_class_def_raw()
             if v_b is None:
@@ -1652,7 +2232,7 @@ class Parser(Actions):
             return self.class_def_decorators(v_a, v_b)
         self.pos = _m
         while True:
-            if t[self.pos] != "class":
+            if c[self.pos] != "class":
                 break
             _0 = self.r_class_def_raw()
             if _0 is None:
@@ -1664,20 +2244,25 @@ class Parser(Actions):
     def r_class_def_raw(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "class":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F8:
+                break
             v_a = self.NAME()
             if v_a is None:
                 break
-            v_t = self.r_type_params() if t[self.pos] == "[" else None
-            v_b = self._h28() if t[self.pos] == "(" else None
+            v_t = self.r_type_params() if c[self.pos] == "[" else None
+            v_b = self._h22() if c[self.pos] == "(" else None
             _4 = self.pos
             if t[_4] != ":":
                 break
             self.pos = _4 + 1
+            if c[self.pos] not in _F13:
+                break
             v_c = self.r_block()
             if v_c is None:
                 break
@@ -1697,14 +2282,14 @@ class Parser(Actions):
 
     def r_function_def(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            if t[self.pos] != "@":
+            if c[self.pos] != "@":
                 break
             v_d = self.r_decorators()
             if v_d is None:
                 break
-            if t[self.pos] not in ("async", "def"):
+            if c[self.pos] not in ("async", "def"):
                 break
             v_f = self.r_function_def_raw()
             if v_f is None:
@@ -1712,7 +2297,7 @@ class Parser(Actions):
             return self.function_def_decorators(v_d, v_f)
         self.pos = _m
         while True:
-            if t[self.pos] not in ("async", "def"):
+            if c[self.pos] not in ("async", "def"):
                 break
             _0 = self.r_function_def_raw()
             if _0 is None:
@@ -1724,26 +2309,31 @@ class Parser(Actions):
     def r_function_def_raw(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "def":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F8:
+                break
             v_n = self.NAME()
             if v_n is None:
                 break
-            v_t = self.r_type_params() if t[self.pos] == "[" else None
+            v_t = self.r_type_params() if c[self.pos] == "[" else None
             if self.tok("(") is None:
                 raise SyntaxError("expected (")
-            v_params = self.r_params()
+            v_params = self.r_params() if c[self.pos] in _F14 else None
             _5 = self.pos
             if t[_5] != ")":
                 break
             self.pos = _5 + 1
-            v_a = self._h29() if t[self.pos] == "->" else None
+            v_a = self._h23() if c[self.pos] == "->" else None
             if self.tok(":") is None:
                 raise SyntaxError("expected :")
             _8 = self.r_func_type_comment()
+            if c[self.pos] not in _F13:
+                break
             v_b = self.r_block()
             if v_b is None:
                 break
@@ -1769,21 +2359,25 @@ class Parser(Actions):
             if t[_1] != "def":
                 break
             self.pos = _1 + 1
+            if c[self.pos] not in _F8:
+                break
             v_n = self.NAME()
             if v_n is None:
                 break
-            v_t = self.r_type_params() if t[self.pos] == "[" else None
+            v_t = self.r_type_params() if c[self.pos] == "[" else None
             if self.tok("(") is None:
                 raise SyntaxError("expected (")
-            v_params = self.r_params()
+            v_params = self.r_params() if c[self.pos] in _F14 else None
             _6 = self.pos
             if t[_6] != ")":
                 break
             self.pos = _6 + 1
-            v_a = self._h30() if t[self.pos] == "->" else None
+            v_a = self._h24() if c[self.pos] == "->" else None
             if self.tok(":") is None:
                 raise SyntaxError("expected :")
             _9 = self.r_func_type_comment()
+            if c[self.pos] not in _F13:
+                break
             v_b = self.r_block()
             if v_b is None:
                 break
@@ -1804,7 +2398,10 @@ class Parser(Actions):
 
     def r_params(self):
         _m = self.pos
+        c = self.cls
         while True:
+            if c[self.pos] not in _F14:
+                break
             _0 = self.r_parameters()
             if _0 is None:
                 break
@@ -1814,49 +2411,57 @@ class Parser(Actions):
 
     def r_parameters(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             v_a = self.r_slash_no_default()
             if v_a is None:
                 break
-            v_b = self._h31()
+            v_b = self._h25()
             if v_b is None:
                 break
-            v_c = self._h32()
+            v_c = self._h26()
             if v_c is None:
                 break
-            v_d = self.r_star_etc() if t[self.pos] in ("*", "**") else None
+            v_d = self.r_star_etc() if c[self.pos] in ("*", "**") else None
             return self.make_arguments(v_a, None, v_b, v_c, v_d)
         self.pos = _m
         while True:
+            if c[self.pos] not in _F8:
+                break
             v_a = self.r_slash_with_default()
             if v_a is None:
                 break
-            v_b = self._h33()
+            v_b = self._h27()
             if v_b is None:
                 break
-            v_c = self.r_star_etc() if t[self.pos] in ("*", "**") else None
+            v_c = self.r_star_etc() if c[self.pos] in ("*", "**") else None
             return self.make_arguments(None, v_a, None, v_b, v_c)
         self.pos = _m
         while True:
-            v_a = self._h34()
+            if c[self.pos] not in _F8:
+                break
+            v_a = self._h28()
             if v_a is None:
                 break
-            v_b = self._h35()
+            v_b = self._h29()
             if v_b is None:
                 break
-            v_c = self.r_star_etc() if t[self.pos] in ("*", "**") else None
+            v_c = self.r_star_etc() if c[self.pos] in ("*", "**") else None
             return self.make_arguments(None, None, v_a, v_b, v_c)
         self.pos = _m
         while True:
-            v_a = self._h36()
+            if c[self.pos] not in _F8:
+                break
+            v_a = self._h30()
             if v_a is None:
                 break
-            v_b = self.r_star_etc() if t[self.pos] in ("*", "**") else None
+            v_b = self.r_star_etc() if c[self.pos] in ("*", "**") else None
             return self.make_arguments(None, None, None, v_a, v_b)
         self.pos = _m
         while True:
-            if t[self.pos] not in ("*", "**"):
+            if c[self.pos] not in ("*", "**"):
                 break
             v_a = self.r_star_etc()
             if v_a is None:
@@ -1868,8 +2473,11 @@ class Parser(Actions):
     def r_slash_no_default(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
-            v_a = self._h37()
+            if c[self.pos] not in _F8:
+                break
+            v_a = self._h31()
             if v_a is None:
                 break
             _1 = self.pos
@@ -1883,7 +2491,9 @@ class Parser(Actions):
             return v_a
         self.pos = _m
         while True:
-            v_a = self._h38()
+            if c[self.pos] not in _F8:
+                break
+            v_a = self._h32()
             if v_a is None:
                 break
             _1 = self.pos
@@ -1899,11 +2509,14 @@ class Parser(Actions):
     def r_slash_with_default(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
-            v_a = self._h39()
+            v_a = self._h33()
             if v_a is None:
                 break
-            v_b = self._h40()
+            if c[self.pos] not in _F8:
+                break
+            v_b = self._h34()
             if v_b is None:
                 break
             _2 = self.pos
@@ -1917,10 +2530,12 @@ class Parser(Actions):
             return self.slash_with_default(v_a, v_b)
         self.pos = _m
         while True:
-            v_a = self._h41()
+            v_a = self._h35()
             if v_a is None:
                 break
-            v_b = self._h42()
+            if c[self.pos] not in _F8:
+                break
+            v_b = self._h36()
             if v_b is None:
                 break
             _2 = self.pos
@@ -1936,18 +2551,21 @@ class Parser(Actions):
     def r_star_etc(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "*":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F8:
+                break
             v_a = self.r_param_no_default()
             if v_a is None:
                 break
-            v_b = self._h43()
+            v_b = self._h37()
             if v_b is None:
                 break
-            v_c = self.r_kwds() if t[self.pos] == "**" else None
+            v_c = self.r_kwds() if c[self.pos] == "**" else None
             return self.star_etc(v_a, v_b, v_c)
         self.pos = _m
         while True:
@@ -1955,13 +2573,15 @@ class Parser(Actions):
             if t[_0] != "*":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F8:
+                break
             v_a = self.r_param_no_default_star_annotation()
             if v_a is None:
                 break
-            v_b = self._h44()
+            v_b = self._h38()
             if v_b is None:
                 break
-            v_c = self.r_kwds() if t[self.pos] == "**" else None
+            v_c = self.r_kwds() if c[self.pos] == "**" else None
             return self.star_etc(v_a, v_b, v_c)
         self.pos = _m
         while True:
@@ -1973,14 +2593,16 @@ class Parser(Actions):
             if t[_1] != ",":
                 break
             self.pos = _1 + 1
-            v_b = self._h45()
+            if c[self.pos] not in _F8:
+                break
+            v_b = self._h39()
             if v_b is None:
                 break
-            v_c = self.r_kwds() if t[self.pos] == "**" else None
+            v_c = self.r_kwds() if c[self.pos] == "**" else None
             return self.star_etc(None, v_b, v_c)
         self.pos = _m
         while True:
-            if t[self.pos] != "**":
+            if c[self.pos] != "**":
                 break
             v_a = self.r_kwds()
             if v_a is None:
@@ -1992,11 +2614,14 @@ class Parser(Actions):
     def r_kwds(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "**":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F8:
+                break
             v_a = self.r_param_no_default()
             if v_a is None:
                 break
@@ -2007,7 +2632,10 @@ class Parser(Actions):
     def r_param_no_default(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             _f = self.r_param()
             if _f is None:
                 break
@@ -2034,7 +2662,10 @@ class Parser(Actions):
     def r_param_no_default_star_annotation(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             _f = self.r_param_star_annotation()
             if _f is None:
                 break
@@ -2061,14 +2692,17 @@ class Parser(Actions):
     def r_param_with_default(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             _f = self.r_param()
             if _f is None:
                 break
             _e = self.pos
             while True:
                 v_a = _f
-                if t[self.pos] != "=":
+                if c[self.pos] != "=":
                     break
                 v_c = self.r_default()
                 if v_c is None:
@@ -2082,7 +2716,7 @@ class Parser(Actions):
             self.pos = _e
             while True:
                 v_a = _f
-                if t[self.pos] != "=":
+                if c[self.pos] != "=":
                     break
                 v_c = self.r_default()
                 if v_c is None:
@@ -2098,14 +2732,17 @@ class Parser(Actions):
     def r_param_maybe_default(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             _f = self.r_param()
             if _f is None:
                 break
             _e = self.pos
             while True:
                 v_a = _f
-                v_c = self.r_default() if t[self.pos] == "=" else None
+                v_c = self.r_default() if c[self.pos] == "=" else None
                 _2 = self.pos
                 if t[_2] != ",":
                     break
@@ -2115,7 +2752,7 @@ class Parser(Actions):
             self.pos = _e
             while True:
                 v_a = _f
-                v_c = self.r_default() if t[self.pos] == "=" else None
+                v_c = self.r_default() if c[self.pos] == "=" else None
                 v_tc = None
                 if t[self.pos] != ")":
                     break
@@ -2126,24 +2763,28 @@ class Parser(Actions):
 
     def r_param(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             v_a = self.NAME()
             if v_a is None:
                 break
-            v_b = self.r_annotation() if t[self.pos] == ":" else None
+            v_b = self.r_annotation() if c[self.pos] == ":" else None
             return self.at(_new_arg(v_a.id, v_b, None), _m)
         self.pos = _m
         return None
 
     def r_param_star_annotation(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             v_a = self.NAME()
             if v_a is None:
                 break
-            if t[self.pos] != ":":
+            if c[self.pos] != ":":
                 break
             v_b = self.r_star_annotation()
             if v_b is None:
@@ -2155,11 +2796,14 @@ class Parser(Actions):
     def r_annotation(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != ":":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_expression()
             if v_a is None:
                 break
@@ -2170,11 +2814,14 @@ class Parser(Actions):
     def r_star_annotation(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != ":":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F7:
+                break
             v_a = self.r_star_expression()
             if v_a is None:
                 break
@@ -2185,11 +2832,14 @@ class Parser(Actions):
     def r_default(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "=":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_expression()
             if v_a is None:
                 break
@@ -2200,11 +2850,14 @@ class Parser(Actions):
     def r_if_stmt(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "if":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_named_expression()
             if v_a is None:
                 break
@@ -2212,10 +2865,12 @@ class Parser(Actions):
             if t[_2] != ":":
                 break
             self.pos = _2 + 1
+            if c[self.pos] not in _F13:
+                break
             v_b = self.r_block()
             if v_b is None:
                 break
-            if t[self.pos] != "elif":
+            if c[self.pos] != "elif":
                 break
             v_c = self.r_elif_stmt()
             if v_c is None:
@@ -2227,6 +2882,8 @@ class Parser(Actions):
             if t[_0] != "if":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_named_expression()
             if v_a is None:
                 break
@@ -2234,10 +2891,12 @@ class Parser(Actions):
             if t[_2] != ":":
                 break
             self.pos = _2 + 1
+            if c[self.pos] not in _F13:
+                break
             v_b = self.r_block()
             if v_b is None:
                 break
-            v_c = self.r_else_block() if t[self.pos] == "else" else None
+            v_c = self.r_else_block() if c[self.pos] == "else" else None
             return self.at(_new_If(v_a, (v_b or []), (v_c or [])), _m)
         self.pos = _m
         return None
@@ -2245,11 +2904,14 @@ class Parser(Actions):
     def r_elif_stmt(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "elif":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_named_expression()
             if v_a is None:
                 break
@@ -2257,10 +2919,12 @@ class Parser(Actions):
             if t[_2] != ":":
                 break
             self.pos = _2 + 1
+            if c[self.pos] not in _F13:
+                break
             v_b = self.r_block()
             if v_b is None:
                 break
-            if t[self.pos] != "elif":
+            if c[self.pos] != "elif":
                 break
             v_c = self.r_elif_stmt()
             if v_c is None:
@@ -2272,6 +2936,8 @@ class Parser(Actions):
             if t[_0] != "elif":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_named_expression()
             if v_a is None:
                 break
@@ -2279,10 +2945,12 @@ class Parser(Actions):
             if t[_2] != ":":
                 break
             self.pos = _2 + 1
+            if c[self.pos] not in _F13:
+                break
             v_b = self.r_block()
             if v_b is None:
                 break
-            v_c = self.r_else_block() if t[self.pos] == "else" else None
+            v_c = self.r_else_block() if c[self.pos] == "else" else None
             return self.at(_new_If(v_a, (v_b or []), (v_c or [])), _m)
         self.pos = _m
         return None
@@ -2290,6 +2958,7 @@ class Parser(Actions):
     def r_else_block(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "else":
@@ -2297,6 +2966,8 @@ class Parser(Actions):
             self.pos = _0 + 1
             if self.tok(":") is None:
                 raise SyntaxError("expected :")
+            if c[self.pos] not in _F13:
+                break
             v_b = self.r_block()
             if v_b is None:
                 break
@@ -2307,11 +2978,14 @@ class Parser(Actions):
     def r_while_stmt(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "while":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_named_expression()
             if v_a is None:
                 break
@@ -2319,10 +2993,12 @@ class Parser(Actions):
             if t[_2] != ":":
                 break
             self.pos = _2 + 1
+            if c[self.pos] not in _F13:
+                break
             v_b = self.r_block()
             if v_b is None:
                 break
-            v_c = self.r_else_block() if t[self.pos] == "else" else None
+            v_c = self.r_else_block() if c[self.pos] == "else" else None
             return self.at(_new_While(v_a, (v_b or []), (v_c or [])), _m)
         self.pos = _m
         return None
@@ -2330,12 +3006,15 @@ class Parser(Actions):
     def r_for_stmt(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         _cut = 0
         while True:
             _0 = self.pos
             if t[_0] != "for":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F6:
+                break
             v_t = self.r_star_targets()
             if v_t is None:
                 break
@@ -2344,6 +3023,8 @@ class Parser(Actions):
                 break
             self.pos = _2 + 1
             _cut = 1
+            if c[self.pos] not in _F7:
+                break
             v_ex = self.r_star_expressions()
             if v_ex is None:
                 break
@@ -2352,10 +3033,12 @@ class Parser(Actions):
                 break
             self.pos = _5 + 1
             _6 = None
+            if c[self.pos] not in _F13:
+                break
             v_b = self.r_block()
             if v_b is None:
                 break
-            v_el = self.r_else_block() if t[self.pos] == "else" else None
+            v_el = self.r_else_block() if c[self.pos] == "else" else None
             return self.at(_new_For(v_t, v_ex, (v_b or []), (v_el or []), None), _m)
         self.pos = _m
         if _cut:
@@ -2370,6 +3053,8 @@ class Parser(Actions):
             if t[_1] != "for":
                 break
             self.pos = _1 + 1
+            if c[self.pos] not in _F6:
+                break
             v_t = self.r_star_targets()
             if v_t is None:
                 break
@@ -2378,6 +3063,8 @@ class Parser(Actions):
                 break
             self.pos = _3 + 1
             _cut = 1
+            if c[self.pos] not in _F7:
+                break
             v_ex = self.r_star_expressions()
             if v_ex is None:
                 break
@@ -2386,10 +3073,12 @@ class Parser(Actions):
                 break
             self.pos = _6 + 1
             _7 = None
+            if c[self.pos] not in _F13:
+                break
             v_b = self.r_block()
             if v_b is None:
                 break
-            v_el = self.r_else_block() if t[self.pos] == "else" else None
+            v_el = self.r_else_block() if c[self.pos] == "else" else None
             return self.at(_new_AsyncFor(v_t, v_ex, (v_b or []), (v_el or []), None), _m)
         self.pos = _m
         if _cut:
@@ -2399,6 +3088,7 @@ class Parser(Actions):
     def r_with_stmt(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "with":
@@ -2408,7 +3098,9 @@ class Parser(Actions):
             if t[_1] != "(":
                 break
             self.pos = _1 + 1
-            v_a = self._h46()
+            if c[self.pos] not in _F2:
+                break
+            v_a = self._h40()
             if v_a is None:
                 break
             _3 = None
@@ -2423,6 +3115,8 @@ class Parser(Actions):
             if t[_5] != ":":
                 break
             self.pos = _5 + 1
+            if c[self.pos] not in _F13:
+                break
             v_b = self.r_block()
             if v_b is None:
                 break
@@ -2433,7 +3127,9 @@ class Parser(Actions):
             if t[_0] != "with":
                 break
             self.pos = _0 + 1
-            v_a = self._h47()
+            if c[self.pos] not in _F2:
+                break
+            v_a = self._h41()
             if v_a is None:
                 break
             _2 = self.pos
@@ -2441,6 +3137,8 @@ class Parser(Actions):
                 break
             self.pos = _2 + 1
             _3 = None
+            if c[self.pos] not in _F13:
+                break
             v_b = self.r_block()
             if v_b is None:
                 break
@@ -2459,7 +3157,9 @@ class Parser(Actions):
             if t[_2] != "(":
                 break
             self.pos = _2 + 1
-            v_a = self._h48()
+            if c[self.pos] not in _F2:
+                break
+            v_a = self._h42()
             if v_a is None:
                 break
             _4 = None
@@ -2474,6 +3174,8 @@ class Parser(Actions):
             if t[_6] != ":":
                 break
             self.pos = _6 + 1
+            if c[self.pos] not in _F13:
+                break
             v_b = self.r_block()
             if v_b is None:
                 break
@@ -2488,7 +3190,9 @@ class Parser(Actions):
             if t[_1] != "with":
                 break
             self.pos = _1 + 1
-            v_a = self._h49()
+            if c[self.pos] not in _F2:
+                break
+            v_a = self._h43()
             if v_a is None:
                 break
             _3 = self.pos
@@ -2496,6 +3200,8 @@ class Parser(Actions):
                 break
             self.pos = _3 + 1
             _4 = None
+            if c[self.pos] not in _F13:
+                break
             v_b = self.r_block()
             if v_b is None:
                 break
@@ -2506,7 +3212,10 @@ class Parser(Actions):
     def r_with_item(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F2:
+                break
             _f = self.r_expression()
             if _f is None:
                 break
@@ -2517,13 +3226,12 @@ class Parser(Actions):
                 if t[_1] != "as":
                     break
                 self.pos = _1 + 1
+                if c[self.pos] not in _F6:
+                    break
                 v_t = self.r_star_target()
                 if v_t is None:
                     break
-                _p = self.pos
-                _ok = (self._h50() if t[self.pos] in (")", ",", ":") else None) is None
-                self.pos = _p
-                if _ok:
+                if not c[self.pos] in (")", ",", ":"):
                     break
                 return _new_withitem(v_e, v_t)
             self.pos = _e
@@ -2537,6 +3245,7 @@ class Parser(Actions):
     def r_try_stmt(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "try":
@@ -2544,10 +3253,12 @@ class Parser(Actions):
             self.pos = _0 + 1
             if self.tok(":") is None:
                 raise SyntaxError("expected :")
+            if c[self.pos] not in _F13:
+                break
             v_b = self.r_block()
             if v_b is None:
                 break
-            if t[self.pos] != "finally":
+            if c[self.pos] != "finally":
                 break
             v_f = self.r_finally_block()
             if v_f is None:
@@ -2561,16 +3272,18 @@ class Parser(Actions):
             self.pos = _0 + 1
             if self.tok(":") is None:
                 raise SyntaxError("expected :")
+            if c[self.pos] not in _F13:
+                break
             v_b = self.r_block()
             if v_b is None:
                 break
-            if t[self.pos] != "except":
+            if c[self.pos] != "except":
                 break
-            v_ex = self._h51()
+            v_ex = self._h44()
             if v_ex is None:
                 break
-            v_el = self.r_else_block() if t[self.pos] == "else" else None
-            v_f = self.r_finally_block() if t[self.pos] == "finally" else None
+            v_el = self.r_else_block() if c[self.pos] == "else" else None
+            v_f = self.r_finally_block() if c[self.pos] == "finally" else None
             return self.at(_new_Try((v_b or []), (v_ex or []), (v_el or []), (v_f or [])), _m)
         self.pos = _m
         while True:
@@ -2580,16 +3293,18 @@ class Parser(Actions):
             self.pos = _0 + 1
             if self.tok(":") is None:
                 raise SyntaxError("expected :")
+            if c[self.pos] not in _F13:
+                break
             v_b = self.r_block()
             if v_b is None:
                 break
-            if t[self.pos] != "except":
+            if c[self.pos] != "except":
                 break
-            v_ex = self._h52()
+            v_ex = self._h45()
             if v_ex is None:
                 break
-            v_el = self.r_else_block() if t[self.pos] == "else" else None
-            v_f = self.r_finally_block() if t[self.pos] == "finally" else None
+            v_el = self.r_else_block() if c[self.pos] == "else" else None
+            v_f = self.r_finally_block() if c[self.pos] == "finally" else None
             return self.at(_new_TryStar((v_b or []), (v_ex or []), (v_el or []), (v_f or [])), _m)
         self.pos = _m
         return None
@@ -2597,19 +3312,24 @@ class Parser(Actions):
     def r_except_block(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "except":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_e = self.r_expression()
             if v_e is None:
                 break
-            v_t = self._h53() if t[self.pos] == "as" else None
+            v_t = self._h46() if c[self.pos] == "as" else None
             _3 = self.pos
             if t[_3] != ":":
                 break
             self.pos = _3 + 1
+            if c[self.pos] not in _F13:
+                break
             v_b = self.r_block()
             if v_b is None:
                 break
@@ -2626,6 +3346,8 @@ class Parser(Actions):
             if t[_1] != ":":
                 break
             self.pos = _1 + 1
+            if c[self.pos] not in _F13:
+                break
             v_b = self.r_block()
             if v_b is None:
                 break
@@ -2636,6 +3358,7 @@ class Parser(Actions):
     def r_except_star_block(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "except":
@@ -2645,14 +3368,18 @@ class Parser(Actions):
             if t[_1] != "*":
                 break
             self.pos = _1 + 1
+            if c[self.pos] not in _F2:
+                break
             v_e = self.r_expression()
             if v_e is None:
                 break
-            v_t = self._h54() if t[self.pos] == "as" else None
+            v_t = self._h47() if c[self.pos] == "as" else None
             _4 = self.pos
             if t[_4] != ":":
                 break
             self.pos = _4 + 1
+            if c[self.pos] not in _F13:
+                break
             v_b = self.r_block()
             if v_b is None:
                 break
@@ -2665,6 +3392,7 @@ class Parser(Actions):
     def r_finally_block(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "finally":
@@ -2672,6 +3400,8 @@ class Parser(Actions):
             self.pos = _0 + 1
             if self.tok(":") is None:
                 raise SyntaxError("expected :")
+            if c[self.pos] not in _F13:
+                break
             v_a = self.r_block()
             if v_a is None:
                 break
@@ -2682,11 +3412,14 @@ class Parser(Actions):
     def r_match_stmt(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "match":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F7:
+                break
             v_subject = self.r_subject_expr()
             if v_subject is None:
                 break
@@ -2702,9 +3435,9 @@ class Parser(Actions):
             if t[_4] != "<indent>":
                 break
             self.pos = _4 + 1
-            if t[self.pos] != "case":
+            if c[self.pos] != "case":
                 break
-            v_cases = self._h55()
+            v_cases = self._h48()
             if v_cases is None:
                 break
             _6 = self.pos
@@ -2718,7 +3451,10 @@ class Parser(Actions):
     def r_subject_expr(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F7:
+                break
             v_value = self.r_star_named_expression()
             if v_value is None:
                 break
@@ -2726,10 +3462,12 @@ class Parser(Actions):
             if t[_1] != ",":
                 break
             self.pos = _1 + 1
-            v_values = self.r_star_named_expressions()
+            v_values = self.r_star_named_expressions() if c[self.pos] in _F7 else None
             return self.at(_new_Tuple(self.seq_insert_in_front(v_value, v_values), _Load), _m)
         self.pos = _m
         while True:
+            if c[self.pos] not in _F2:
+                break
             _0 = self.r_named_expression()
             if _0 is None:
                 break
@@ -2740,19 +3478,24 @@ class Parser(Actions):
     def r_case_block(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "case":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F15:
+                break
             v_pattern = self.r_patterns()
             if v_pattern is None:
                 break
-            v_guard = self.r_guard() if t[self.pos] == "if" else None
+            v_guard = self.r_guard() if c[self.pos] == "if" else None
             _3 = self.pos
             if t[_3] != ":":
                 break
             self.pos = _3 + 1
+            if c[self.pos] not in _F13:
+                break
             v_body = self.r_block()
             if v_body is None:
                 break
@@ -2763,11 +3506,14 @@ class Parser(Actions):
     def r_guard(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "if":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_guard = self.r_named_expression()
             if v_guard is None:
                 break
@@ -2777,13 +3523,18 @@ class Parser(Actions):
 
     def r_patterns(self):
         _m = self.pos
+        c = self.cls
         while True:
+            if c[self.pos] not in _F15:
+                break
             v_patterns = self.r_open_sequence_pattern()
             if v_patterns is None:
                 break
             return self.at(_new_MatchSequence((v_patterns or [])), _m)
         self.pos = _m
         while True:
+            if c[self.pos] not in _F16:
+                break
             _0 = self.r_pattern()
             if _0 is None:
                 break
@@ -2793,13 +3544,18 @@ class Parser(Actions):
 
     def r_pattern(self):
         _m = self.pos
+        c = self.cls
         while True:
+            if c[self.pos] not in _F16:
+                break
             _0 = self.r_as_pattern()
             if _0 is None:
                 break
             return _0
         self.pos = _m
         while True:
+            if c[self.pos] not in _F16:
+                break
             _0 = self.r_or_pattern()
             if _0 is None:
                 break
@@ -2810,7 +3566,10 @@ class Parser(Actions):
     def r_as_pattern(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F16:
+                break
             v_pattern = self.r_or_pattern()
             if v_pattern is None:
                 break
@@ -2818,6 +3577,8 @@ class Parser(Actions):
             if t[_1] != "as":
                 break
             self.pos = _1 + 1
+            if c[self.pos] not in _F8:
+                break
             v_target = self.r_pattern_capture_target()
             if v_target is None:
                 break
@@ -2827,8 +3588,11 @@ class Parser(Actions):
 
     def r_or_pattern(self):
         _m = self.pos
+        c = self.cls
         while True:
-            v_patterns = self._h56()
+            if c[self.pos] not in _F16:
+                break
+            v_patterns = self._h49()
             if v_patterns is None:
                 break
             return (
@@ -2846,8 +3610,10 @@ class Parser(Actions):
         if m is not None:
             self.pos = m[1]
             return m[0]
-        t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F17:
+                break
             _0 = self.r_literal_pattern()
             if _0 is None:
                 break
@@ -2856,6 +3622,8 @@ class Parser(Actions):
             return _v
         self.pos = _m
         while True:
+            if c[self.pos] not in _F8:
+                break
             _0 = self.r_capture_pattern()
             if _0 is None:
                 break
@@ -2864,7 +3632,7 @@ class Parser(Actions):
             return _v
         self.pos = _m
         while True:
-            if t[self.pos] != "_":
+            if c[self.pos] != "_":
                 break
             _0 = self.r_wildcard_pattern()
             if _0 is None:
@@ -2874,6 +3642,8 @@ class Parser(Actions):
             return _v
         self.pos = _m
         while True:
+            if c[self.pos] not in _F8:
+                break
             _0 = self.r_value_pattern()
             if _0 is None:
                 break
@@ -2882,7 +3652,7 @@ class Parser(Actions):
             return _v
         self.pos = _m
         while True:
-            if t[self.pos] != "(":
+            if c[self.pos] != "(":
                 break
             _0 = self.r_group_pattern()
             if _0 is None:
@@ -2892,7 +3662,7 @@ class Parser(Actions):
             return _v
         self.pos = _m
         while True:
-            if t[self.pos] not in ("(", "["):
+            if c[self.pos] not in ("(", "["):
                 break
             _0 = self.r_sequence_pattern()
             if _0 is None:
@@ -2902,7 +3672,7 @@ class Parser(Actions):
             return _v
         self.pos = _m
         while True:
-            if t[self.pos] != "{":
+            if c[self.pos] != "{":
                 break
             _0 = self.r_mapping_pattern()
             if _0 is None:
@@ -2912,6 +3682,8 @@ class Parser(Actions):
             return _v
         self.pos = _m
         while True:
+            if c[self.pos] not in _F8:
+                break
             _0 = self.r_class_pattern()
             if _0 is None:
                 break
@@ -2925,24 +3697,28 @@ class Parser(Actions):
     def r_literal_pattern(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in ("-", "0"):
+                break
             v_value = self.r_signed_number()
             if v_value is None:
                 break
-            _p = self.pos
-            _ok = (self._h57() if t[self.pos] in ("+", "-") else None) is None
-            self.pos = _p
-            if not _ok:
+            if c[self.pos] in ("+", "-"):
                 break
             return self.at(_new_MatchValue(v_value), _m)
         self.pos = _m
         while True:
+            if c[self.pos] not in ("-", "0"):
+                break
             v_value = self.r_complex_number()
             if v_value is None:
                 break
             return self.at(_new_MatchValue(v_value), _m)
         self.pos = _m
         while True:
+            if c[self.pos] not in ("F", "S"):
+                break
             v_value = self.r_strings()
             if v_value is None:
                 break
@@ -2974,24 +3750,28 @@ class Parser(Actions):
     def r_literal_expr(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in ("-", "0"):
+                break
             _0 = self.r_signed_number()
             if _0 is None:
                 break
-            _p = self.pos
-            _ok = (self._h58() if t[self.pos] in ("+", "-") else None) is None
-            self.pos = _p
-            if not _ok:
+            if c[self.pos] in ("+", "-"):
                 break
             return _0
         self.pos = _m
         while True:
+            if c[self.pos] not in ("-", "0"):
+                break
             _0 = self.r_complex_number()
             if _0 is None:
                 break
             return _0
         self.pos = _m
         while True:
+            if c[self.pos] not in ("F", "S"):
+                break
             _0 = self.r_strings()
             if _0 is None:
                 break
@@ -3023,7 +3803,10 @@ class Parser(Actions):
     def r_complex_number(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in ("-", "0"):
+                break
             _f = self.r_signed_real_number()
             if _f is None:
                 break
@@ -3034,6 +3817,8 @@ class Parser(Actions):
                 if t[_1] != "+":
                     break
                 self.pos = _1 + 1
+                if c[self.pos] != "0":
+                    break
                 v_imag = self.r_imaginary_number()
                 if v_imag is None:
                     break
@@ -3045,6 +3830,8 @@ class Parser(Actions):
                 if t[_1] != "-":
                     break
                 self.pos = _1 + 1
+                if c[self.pos] != "0":
+                    break
                 v_imag = self.r_imaginary_number()
                 if v_imag is None:
                     break
@@ -3056,7 +3843,10 @@ class Parser(Actions):
     def r_signed_number(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] != "0":
+                break
             _0 = self.NUMBER()
             if _0 is None:
                 break
@@ -3067,6 +3857,8 @@ class Parser(Actions):
             if t[_0] != "-":
                 break
             self.pos = _0 + 1
+            if c[self.pos] != "0":
+                break
             v_number = self.NUMBER()
             if v_number is None:
                 break
@@ -3077,7 +3869,10 @@ class Parser(Actions):
     def r_signed_real_number(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] != "0":
+                break
             _0 = self.r_real_number()
             if _0 is None:
                 break
@@ -3088,6 +3883,8 @@ class Parser(Actions):
             if t[_0] != "-":
                 break
             self.pos = _0 + 1
+            if c[self.pos] != "0":
+                break
             v_real = self.r_real_number()
             if v_real is None:
                 break
@@ -3097,7 +3894,10 @@ class Parser(Actions):
 
     def r_real_number(self):
         _m = self.pos
+        c = self.cls
         while True:
+            if c[self.pos] != "0":
+                break
             v_real = self.NUMBER()
             if v_real is None:
                 break
@@ -3107,7 +3907,10 @@ class Parser(Actions):
 
     def r_imaginary_number(self):
         _m = self.pos
+        c = self.cls
         while True:
+            if c[self.pos] != "0":
+                break
             v_imag = self.NUMBER()
             if v_imag is None:
                 break
@@ -3117,7 +3920,10 @@ class Parser(Actions):
 
     def r_capture_pattern(self):
         _m = self.pos
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             v_target = self.r_pattern_capture_target()
             if v_target is None:
                 break
@@ -3128,16 +3934,16 @@ class Parser(Actions):
     def r_pattern_capture_target(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             if t[self.pos] == "_":
+                break
+            if c[self.pos] not in _F8:
                 break
             v_name = self.NAME()
             if v_name is None:
                 break
-            _p = self.pos
-            _ok = (self._h59() if t[self.pos] in ("(", ".", "=") else None) is None
-            self.pos = _p
-            if not _ok:
+            if c[self.pos] in ("(", ".", "="):
                 break
             return self.set_expr_context(v_name, _Store)
         self.pos = _m
@@ -3157,15 +3963,14 @@ class Parser(Actions):
 
     def r_value_pattern(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             v_attr = self.r_attr()
             if v_attr is None:
                 break
-            _p = self.pos
-            _ok = (self._h60() if t[self.pos] in ("(", ".", "=") else None) is None
-            self.pos = _p
-            if not _ok:
+            if c[self.pos] in ("(", ".", "="):
                 break
             return self.at(_new_MatchValue(v_attr), _m)
         self.pos = _m
@@ -3193,7 +3998,10 @@ class Parser(Actions):
     def _attr(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             v_value = self.r_name_or_attr()
             if v_value is None:
                 break
@@ -3201,6 +4009,8 @@ class Parser(Actions):
             if t[_1] != ".":
                 break
             self.pos = _1 + 1
+            if c[self.pos] not in _F8:
+                break
             v_attr = self.NAME()
             if v_attr is None:
                 break
@@ -3210,13 +4020,18 @@ class Parser(Actions):
 
     def r_name_or_attr(self):
         _m = self.pos
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             _0 = self.r_attr()
             if _0 is None:
                 break
             return _0
         self.pos = _m
         while True:
+            if c[self.pos] not in _F8:
+                break
             _0 = self.NAME()
             if _0 is None:
                 break
@@ -3227,11 +4042,14 @@ class Parser(Actions):
     def r_group_pattern(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "(":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F16:
+                break
             v_pattern = self.r_pattern()
             if v_pattern is None:
                 break
@@ -3246,12 +4064,13 @@ class Parser(Actions):
     def r_sequence_pattern(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "[":
                 break
             self.pos = _0 + 1
-            v_patterns = self.r_maybe_sequence_pattern()
+            v_patterns = self.r_maybe_sequence_pattern() if c[self.pos] in _F15 else None
             _2 = self.pos
             if t[_2] != "]":
                 break
@@ -3263,7 +4082,7 @@ class Parser(Actions):
             if t[_0] != "(":
                 break
             self.pos = _0 + 1
-            v_patterns = self.r_open_sequence_pattern()
+            v_patterns = self.r_open_sequence_pattern() if c[self.pos] in _F15 else None
             _2 = self.pos
             if t[_2] != ")":
                 break
@@ -3275,7 +4094,10 @@ class Parser(Actions):
     def r_open_sequence_pattern(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F15:
+                break
             v_pattern = self.r_maybe_star_pattern()
             if v_pattern is None:
                 break
@@ -3283,7 +4105,7 @@ class Parser(Actions):
             if t[_1] != ",":
                 break
             self.pos = _1 + 1
-            v_patterns = self.r_maybe_sequence_pattern()
+            v_patterns = self.r_maybe_sequence_pattern() if c[self.pos] in _F15 else None
             return self.seq_insert_in_front(v_pattern, v_patterns)
         self.pos = _m
         return None
@@ -3291,8 +4113,11 @@ class Parser(Actions):
     def r_maybe_sequence_pattern(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
-            v_patterns = self._h61()
+            if c[self.pos] not in _F15:
+                break
+            v_patterns = self._h50()
             if v_patterns is None:
                 break
             _1 = None
@@ -3305,9 +4130,9 @@ class Parser(Actions):
 
     def r_maybe_star_pattern(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            if t[self.pos] != "*":
+            if c[self.pos] != "*":
                 break
             _0 = self.r_star_pattern()
             if _0 is None:
@@ -3315,6 +4140,8 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
+            if c[self.pos] not in _F16:
+                break
             _0 = self.r_pattern()
             if _0 is None:
                 break
@@ -3330,11 +4157,14 @@ class Parser(Actions):
             self.pos = m[1]
             return m[0]
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "*":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F8:
+                break
             v_target = self.r_pattern_capture_target()
             if v_target is None:
                 break
@@ -3347,7 +4177,7 @@ class Parser(Actions):
             if t[_0] != "*":
                 break
             self.pos = _0 + 1
-            if t[self.pos] != "_":
+            if c[self.pos] != "_":
                 break
             _1 = self.r_wildcard_pattern()
             if _1 is None:
@@ -3362,6 +4192,7 @@ class Parser(Actions):
     def r_mapping_pattern(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "{":
@@ -3378,7 +4209,7 @@ class Parser(Actions):
             if t[_0] != "{":
                 break
             self.pos = _0 + 1
-            if t[self.pos] != "**":
+            if c[self.pos] != "**":
                 break
             v_rest = self.r_double_star_pattern()
             if v_rest is None:
@@ -3398,6 +4229,8 @@ class Parser(Actions):
             if t[_0] != "{":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F18:
+                break
             v_items = self.r_items_pattern()
             if v_items is None:
                 break
@@ -3405,7 +4238,7 @@ class Parser(Actions):
             if t[_2] != ",":
                 break
             self.pos = _2 + 1
-            if t[self.pos] != "**":
+            if c[self.pos] != "**":
                 break
             v_rest = self.r_double_star_pattern()
             if v_rest is None:
@@ -3430,6 +4263,8 @@ class Parser(Actions):
             if t[_0] != "{":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F18:
+                break
             v_items = self.r_items_pattern()
             if v_items is None:
                 break
@@ -3452,8 +4287,11 @@ class Parser(Actions):
 
     def r_items_pattern(self):
         _m = self.pos
+        c = self.cls
         while True:
-            _0 = self._h62()
+            if c[self.pos] not in _F18:
+                break
+            _0 = self._h51()
             if _0 is None:
                 break
             return _0
@@ -3463,14 +4301,19 @@ class Parser(Actions):
     def r_key_value_pattern(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
-            v_key = self._h63()
+            if c[self.pos] not in _F18:
+                break
+            v_key = self._h52()
             if v_key is None:
                 break
             _1 = self.pos
             if t[_1] != ":":
                 break
             self.pos = _1 + 1
+            if c[self.pos] not in _F16:
+                break
             v_pattern = self.r_pattern()
             if v_pattern is None:
                 break
@@ -3481,11 +4324,14 @@ class Parser(Actions):
     def r_double_star_pattern(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "**":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F8:
+                break
             v_target = self.r_pattern_capture_target()
             if v_target is None:
                 break
@@ -3496,7 +4342,10 @@ class Parser(Actions):
     def r_class_pattern(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             _f = self.r_name_or_attr()
             if _f is None:
                 break
@@ -3519,6 +4368,8 @@ class Parser(Actions):
                 if t[_1] != "(":
                     break
                 self.pos = _1 + 1
+                if c[self.pos] not in _F16:
+                    break
                 v_patterns = self.r_positional_patterns()
                 if v_patterns is None:
                     break
@@ -3538,6 +4389,8 @@ class Parser(Actions):
                 if t[_1] != "(":
                     break
                 self.pos = _1 + 1
+                if c[self.pos] not in _F8:
+                    break
                 v_keywords = self.r_keyword_patterns()
                 if v_keywords is None:
                     break
@@ -3565,6 +4418,8 @@ class Parser(Actions):
                 if t[_1] != "(":
                     break
                 self.pos = _1 + 1
+                if c[self.pos] not in _F16:
+                    break
                 v_patterns = self.r_positional_patterns()
                 if v_patterns is None:
                     break
@@ -3572,6 +4427,8 @@ class Parser(Actions):
                 if t[_3] != ",":
                     break
                 self.pos = _3 + 1
+                if c[self.pos] not in _F8:
+                    break
                 v_keywords = self.r_keyword_patterns()
                 if v_keywords is None:
                     break
@@ -3598,8 +4455,11 @@ class Parser(Actions):
 
     def r_positional_patterns(self):
         _m = self.pos
+        c = self.cls
         while True:
-            v_args = self._h64()
+            if c[self.pos] not in _F16:
+                break
+            v_args = self._h53()
             if v_args is None:
                 break
             return v_args
@@ -3608,8 +4468,11 @@ class Parser(Actions):
 
     def r_keyword_patterns(self):
         _m = self.pos
+        c = self.cls
         while True:
-            _0 = self._h65()
+            if c[self.pos] not in _F8:
+                break
+            _0 = self._h54()
             if _0 is None:
                 break
             return _0
@@ -3619,7 +4482,10 @@ class Parser(Actions):
     def r_keyword_pattern(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8 or t[self.pos + 1] != "=":
+                break
             v_arg = self.NAME()
             if v_arg is None:
                 break
@@ -3627,6 +4493,8 @@ class Parser(Actions):
             if t[_1] != "=":
                 break
             self.pos = _1 + 1
+            if c[self.pos] not in _F16:
+                break
             v_value = self.r_pattern()
             if v_value is None:
                 break
@@ -3637,19 +4505,24 @@ class Parser(Actions):
     def r_type_alias(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "type":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F8:
+                break
             v_n = self.NAME()
             if v_n is None:
                 break
-            v_t = self.r_type_params() if t[self.pos] == "[" else None
+            v_t = self.r_type_params() if c[self.pos] == "[" else None
             _3 = self.pos
             if t[_3] != "=":
                 break
             self.pos = _3 + 1
+            if c[self.pos] not in _F2:
+                break
             v_b = self.r_expression()
             if v_b is None:
                 break
@@ -3662,11 +4535,14 @@ class Parser(Actions):
     def r_type_params(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "[":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F14:
+                break
             v_t = self.r_type_param_seq()
             if v_t is None:
                 break
@@ -3680,12 +4556,14 @@ class Parser(Actions):
 
     def r_type_param_seq(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            v_a = self._h66()
+            if c[self.pos] not in _F14:
+                break
+            v_a = self._h55()
             if v_a is None:
                 break
-            _1 = self.tok(",") if t[self.pos] == "," else None
+            _1 = self.tok(",") if c[self.pos] == "," else None
             return v_a
         self.pos = _m
         return None
@@ -3698,11 +4576,14 @@ class Parser(Actions):
             self.pos = m[1]
             return m[0]
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             v_a = self.NAME()
             if v_a is None:
                 break
-            v_b = self.r_type_param_bound() if t[self.pos] == ":" else None
+            v_b = self.r_type_param_bound() if c[self.pos] == ":" else None
             _v = self.at(_new_TypeVar(v_a.id, v_b), _m)
             self.memo[_k] = (_v, self.pos)
             return _v
@@ -3712,6 +4593,8 @@ class Parser(Actions):
             if t[_0] != "*":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F8:
+                break
             _1 = self.NAME()
             if _1 is None:
                 break
@@ -3719,6 +4602,8 @@ class Parser(Actions):
             if t[_2] != ":":
                 break
             self.pos = _2 + 1
+            if c[self.pos] not in _F2:
+                break
             v_e = self.r_expression()
             if v_e is None:
                 break
@@ -3737,6 +4622,8 @@ class Parser(Actions):
             if t[_0] != "*":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F8:
+                break
             v_a = self.NAME()
             if v_a is None:
                 break
@@ -3749,6 +4636,8 @@ class Parser(Actions):
             if t[_0] != "**":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F8:
+                break
             _1 = self.NAME()
             if _1 is None:
                 break
@@ -3756,6 +4645,8 @@ class Parser(Actions):
             if t[_2] != ":":
                 break
             self.pos = _2 + 1
+            if c[self.pos] not in _F2:
+                break
             v_e = self.r_expression()
             if v_e is None:
                 break
@@ -3774,6 +4665,8 @@ class Parser(Actions):
             if t[_0] != "**":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F8:
+                break
             v_a = self.NAME()
             if v_a is None:
                 break
@@ -3787,11 +4680,14 @@ class Parser(Actions):
     def r_type_param_bound(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != ":":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_e = self.r_expression()
             if v_e is None:
                 break
@@ -3802,19 +4698,22 @@ class Parser(Actions):
     def r_expressions(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F2:
+                break
             _f = self.r_expression()
             if _f is None:
                 break
             _e = self.pos
             while True:
                 v_a = _f
-                if t[self.pos] != ",":
+                if c[self.pos] != ",":
                     break
-                v_b = self._h67()
+                v_b = self._h56()
                 if v_b is None:
                     break
-                _2 = self.tok(",") if t[self.pos] == "," else None
+                _2 = self.tok(",") if c[self.pos] == "," else None
                 return self.at(_new_Tuple(self.seq_insert_in_front(v_a, v_b), _Load), _m)
             self.pos = _e
             while True:
@@ -3840,14 +4739,17 @@ class Parser(Actions):
             self.pos = m[1]
             return m[0]
         t = self.text
-        if t[_m] not in _F2:
+        c = self.cls
+        if c[_m] not in _F19:
             v = self.r_primary()
-            if v is None or t[self.pos] not in _F3:
+            if v is None or c[self.pos] not in _F20:
                 self.memo[_k] = (v, self.pos)
                 return v
             self._pp = (_m, v, self.pos)
             self.pos = _m
         while True:
+            if c[self.pos] not in _F21:
+                break
             _f = self.r_disjunction()
             if _f is None:
                 break
@@ -3858,6 +4760,8 @@ class Parser(Actions):
                 if t[_1] != "if":
                     break
                 self.pos = _1 + 1
+                if c[self.pos] not in _F21:
+                    break
                 v_b = self.r_disjunction()
                 if v_b is None:
                     break
@@ -3865,6 +4769,8 @@ class Parser(Actions):
                 if t[_3] != "else":
                     break
                 self.pos = _3 + 1
+                if c[self.pos] not in _F2:
+                    break
                 v_c = self.r_expression()
                 if v_c is None:
                     break
@@ -3880,7 +4786,7 @@ class Parser(Actions):
             break
         self.pos = _m
         while True:
-            if t[self.pos] != "lambda":
+            if c[self.pos] != "lambda":
                 break
             _0 = self.r_lambdef()
             if _0 is None:
@@ -3895,6 +4801,7 @@ class Parser(Actions):
     def r_yield_expr(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "yield":
@@ -3904,6 +4811,8 @@ class Parser(Actions):
             if t[_1] != "from":
                 break
             self.pos = _1 + 1
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_expression()
             if v_a is None:
                 break
@@ -3914,7 +4823,7 @@ class Parser(Actions):
             if t[_0] != "yield":
                 break
             self.pos = _0 + 1
-            v_a = self.r_star_expressions()
+            v_a = self.r_star_expressions() if c[self.pos] in _F7 else None
             return self.at(_new_Yield(v_a), _m)
         self.pos = _m
         return None
@@ -3922,25 +4831,28 @@ class Parser(Actions):
     def r_star_expressions(self):
         _m = self.pos
         t = self.text
-        if t[_m] not in _F4:
+        c = self.cls
+        if c[_m] not in _F22:
             v = self.r_primary()
-            if v is None or t[self.pos] not in _F5:
+            if v is None or c[self.pos] not in _F23:
                 return v
             self._pp = (_m, v, self.pos)
             self.pos = _m
         while True:
+            if c[self.pos] not in _F7:
+                break
             _f = self.r_star_expression()
             if _f is None:
                 break
             _e = self.pos
             while True:
                 v_a = _f
-                if t[self.pos] != ",":
+                if c[self.pos] != ",":
                     break
-                v_b = self._h68()
+                v_b = self._h57()
                 if v_b is None:
                     break
-                _2 = self.tok(",") if t[self.pos] == "," else None
+                _2 = self.tok(",") if c[self.pos] == "," else None
                 return self.at(_new_Tuple(self.seq_insert_in_front(v_a, v_b), _Load), _m)
             self.pos = _e
             while True:
@@ -3961,17 +4873,22 @@ class Parser(Actions):
     def r_star_expression(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "*":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F24:
+                break
             v_a = self.r_bitwise_or()
             if v_a is None:
                 break
             return self.at(_new_Starred(v_a, _Load), _m)
         self.pos = _m
         while True:
+            if c[self.pos] not in _F2:
+                break
             _0 = self.r_expression()
             if _0 is None:
                 break
@@ -3981,12 +4898,14 @@ class Parser(Actions):
 
     def r_star_named_expressions(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            v_a = self._h69()
+            if c[self.pos] not in _F7:
+                break
+            v_a = self._h58()
             if v_a is None:
                 break
-            _1 = self.tok(",") if t[self.pos] == "," else None
+            _1 = self.tok(",") if c[self.pos] == "," else None
             return v_a
         self.pos = _m
         return None
@@ -3994,17 +4913,22 @@ class Parser(Actions):
     def r_star_named_expression(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "*":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F24:
+                break
             v_a = self.r_bitwise_or()
             if v_a is None:
                 break
             return self.at(_new_Starred(v_a, _Load), _m)
         self.pos = _m
         while True:
+            if c[self.pos] not in _F2:
+                break
             _0 = self.r_named_expression()
             if _0 is None:
                 break
@@ -4015,8 +4939,11 @@ class Parser(Actions):
     def r_assignment_expression(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         _cut = 0
         while True:
+            if c[self.pos] not in _F8 or t[self.pos + 1] != ":=":
+                break
             v_a = self.NAME()
             if v_a is None:
                 break
@@ -4025,6 +4952,8 @@ class Parser(Actions):
                 break
             self.pos = _1 + 1
             _cut = 1
+            if c[self.pos] not in _F2:
+                break
             v_b = self.r_expression()
             if v_b is None:
                 break
@@ -4037,13 +4966,18 @@ class Parser(Actions):
     def r_named_expression(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if not (c[self.pos] in _F8 and t[self.pos + 1] in (":=",)):
+                break
             _0 = self.r_assignment_expression()
             if _0 is None:
                 break
             return _0
         self.pos = _m
         while True:
+            if c[self.pos] not in _F2:
+                break
             _0 = self.r_expression()
             if _0 is None:
                 break
@@ -4055,17 +4989,19 @@ class Parser(Actions):
 
     def r_disjunction(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F21:
+                break
             _f = self.r_conjunction()
             if _f is None:
                 break
             _e = self.pos
             while True:
                 v_a = _f
-                if t[self.pos] != "or":
+                if c[self.pos] != "or":
                     break
-                v_b = self._h70()
+                v_b = self._h59()
                 if v_b is None:
                     break
                 return self.at(_new_BoolOp(_Or, self.seq_insert_in_front(v_a, v_b)), _m)
@@ -4079,17 +5015,19 @@ class Parser(Actions):
 
     def r_conjunction(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F21:
+                break
             _f = self.r_inversion()
             if _f is None:
                 break
             _e = self.pos
             while True:
                 v_a = _f
-                if t[self.pos] != "and":
+                if c[self.pos] != "and":
                     break
-                v_b = self._h71()
+                v_b = self._h60()
                 if v_b is None:
                     break
                 return self.at(_new_BoolOp(_And, self.seq_insert_in_front(v_a, v_b)), _m)
@@ -4104,17 +5042,22 @@ class Parser(Actions):
     def r_inversion(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "not":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F21:
+                break
             v_a = self.r_inversion()
             if v_a is None:
                 break
             return self.at(_new_UnaryOp(_Not, v_a), _m)
         self.pos = _m
         while True:
+            if c[self.pos] not in _F24:
+                break
             _0 = self.r_comparison()
             if _0 is None:
                 break
@@ -4124,17 +5067,19 @@ class Parser(Actions):
 
     def r_comparison(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F24:
+                break
             _f = self.r_bitwise_or()
             if _f is None:
                 break
             _e = self.pos
             while True:
                 v_a = _f
-                if t[self.pos] not in _F6:
+                if c[self.pos] not in _F25:
                     break
-                v_b = self._h72()
+                v_b = self._h61()
                 if v_b is None:
                     break
                 return self.at(_new_Compare(v_a, self.get_cmpops(v_b), self.get_exprs(v_b)), _m)
@@ -4148,9 +5093,9 @@ class Parser(Actions):
 
     def r_compare_op_bitwise_or_pair(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            if t[self.pos] != "==":
+            if c[self.pos] != "==":
                 break
             _0 = self.r_eq_bitwise_or()
             if _0 is None:
@@ -4158,7 +5103,7 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
-            if t[self.pos] != "!=":
+            if c[self.pos] != "!=":
                 break
             _0 = self.r_noteq_bitwise_or()
             if _0 is None:
@@ -4166,7 +5111,7 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
-            if t[self.pos] != "<=":
+            if c[self.pos] != "<=":
                 break
             _0 = self.r_lte_bitwise_or()
             if _0 is None:
@@ -4174,7 +5119,7 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
-            if t[self.pos] != "<":
+            if c[self.pos] != "<":
                 break
             _0 = self.r_lt_bitwise_or()
             if _0 is None:
@@ -4182,7 +5127,7 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
-            if t[self.pos] != ">=":
+            if c[self.pos] != ">=":
                 break
             _0 = self.r_gte_bitwise_or()
             if _0 is None:
@@ -4190,7 +5135,7 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
-            if t[self.pos] != ">":
+            if c[self.pos] != ">":
                 break
             _0 = self.r_gt_bitwise_or()
             if _0 is None:
@@ -4198,7 +5143,7 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
-            if t[self.pos] != "not":
+            if c[self.pos] != "not":
                 break
             _0 = self.r_notin_bitwise_or()
             if _0 is None:
@@ -4206,7 +5151,7 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
-            if t[self.pos] != "in":
+            if c[self.pos] != "in":
                 break
             _0 = self.r_in_bitwise_or()
             if _0 is None:
@@ -4214,7 +5159,7 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
-            if t[self.pos] != "is":
+            if c[self.pos] != "is":
                 break
             _0 = self.r_isnot_bitwise_or()
             if _0 is None:
@@ -4222,7 +5167,7 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
-            if t[self.pos] != "is":
+            if c[self.pos] != "is":
                 break
             _0 = self.r_is_bitwise_or()
             if _0 is None:
@@ -4234,11 +5179,14 @@ class Parser(Actions):
     def r_eq_bitwise_or(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "==":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F24:
+                break
             v_a = self.r_bitwise_or()
             if v_a is None:
                 break
@@ -4248,12 +5196,14 @@ class Parser(Actions):
 
     def r_noteq_bitwise_or(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            if t[self.pos] != "!=":
+            if c[self.pos] != "!=":
                 break
-            _0 = self._h73()
+            _0 = self._h62()
             if _0 is None:
+                break
+            if c[self.pos] not in _F24:
                 break
             v_a = self.r_bitwise_or()
             if v_a is None:
@@ -4265,11 +5215,14 @@ class Parser(Actions):
     def r_lte_bitwise_or(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "<=":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F24:
+                break
             v_a = self.r_bitwise_or()
             if v_a is None:
                 break
@@ -4280,11 +5233,14 @@ class Parser(Actions):
     def r_lt_bitwise_or(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "<":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F24:
+                break
             v_a = self.r_bitwise_or()
             if v_a is None:
                 break
@@ -4295,11 +5251,14 @@ class Parser(Actions):
     def r_gte_bitwise_or(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != ">=":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F24:
+                break
             v_a = self.r_bitwise_or()
             if v_a is None:
                 break
@@ -4310,11 +5269,14 @@ class Parser(Actions):
     def r_gt_bitwise_or(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != ">":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F24:
+                break
             v_a = self.r_bitwise_or()
             if v_a is None:
                 break
@@ -4325,6 +5287,7 @@ class Parser(Actions):
     def r_notin_bitwise_or(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "not":
@@ -4334,6 +5297,8 @@ class Parser(Actions):
             if t[_1] != "in":
                 break
             self.pos = _1 + 1
+            if c[self.pos] not in _F24:
+                break
             v_a = self.r_bitwise_or()
             if v_a is None:
                 break
@@ -4344,11 +5309,14 @@ class Parser(Actions):
     def r_in_bitwise_or(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "in":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F24:
+                break
             v_a = self.r_bitwise_or()
             if v_a is None:
                 break
@@ -4359,6 +5327,7 @@ class Parser(Actions):
     def r_isnot_bitwise_or(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "is":
@@ -4368,6 +5337,8 @@ class Parser(Actions):
             if t[_1] != "not":
                 break
             self.pos = _1 + 1
+            if c[self.pos] not in _F24:
+                break
             v_a = self.r_bitwise_or()
             if v_a is None:
                 break
@@ -4378,11 +5349,14 @@ class Parser(Actions):
     def r_is_bitwise_or(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "is":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F24:
+                break
             v_a = self.r_bitwise_or()
             if v_a is None:
                 break
@@ -4393,12 +5367,13 @@ class Parser(Actions):
     def r_bitwise_or(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         res = self.r_bitwise_xor()
         if res is None:
             return None
         while True:
             _e = self.pos
-            if t[_e] not in ("|",):
+            if c[_e] not in ("|",):
                 break
             _d = 0
             nxt = None
@@ -4409,6 +5384,8 @@ class Parser(Actions):
                     if t[_1] != "|":
                         break
                     self.pos = _1 + 1
+                    if c[self.pos] not in _F24:
+                        break
                     v_b = self.r_bitwise_xor()
                     if v_b is None:
                         break
@@ -4424,12 +5401,13 @@ class Parser(Actions):
     def r_bitwise_xor(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         res = self.r_bitwise_and()
         if res is None:
             return None
         while True:
             _e = self.pos
-            if t[_e] not in ("^",):
+            if c[_e] not in ("^",):
                 break
             _d = 0
             nxt = None
@@ -4440,6 +5418,8 @@ class Parser(Actions):
                     if t[_1] != "^":
                         break
                     self.pos = _1 + 1
+                    if c[self.pos] not in _F24:
+                        break
                     v_b = self.r_bitwise_and()
                     if v_b is None:
                         break
@@ -4455,12 +5435,13 @@ class Parser(Actions):
     def r_bitwise_and(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         res = self.r_shift_expr()
         if res is None:
             return None
         while True:
             _e = self.pos
-            if t[_e] not in ("&",):
+            if c[_e] not in ("&",):
                 break
             _d = 0
             nxt = None
@@ -4471,6 +5452,8 @@ class Parser(Actions):
                     if t[_1] != "&":
                         break
                     self.pos = _1 + 1
+                    if c[self.pos] not in _F24:
+                        break
                     v_b = self.r_shift_expr()
                     if v_b is None:
                         break
@@ -4486,12 +5469,13 @@ class Parser(Actions):
     def r_shift_expr(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         res = self.r_sum()
         if res is None:
             return None
         while True:
             _e = self.pos
-            if t[_e] not in ("<<", ">>"):
+            if c[_e] not in ("<<", ">>"):
                 break
             _d = 0
             nxt = None
@@ -4502,6 +5486,8 @@ class Parser(Actions):
                     if t[_1] != "<<":
                         break
                     self.pos = _1 + 1
+                    if c[self.pos] not in _F24:
+                        break
                     v_b = self.r_sum()
                     if v_b is None:
                         break
@@ -4516,6 +5502,8 @@ class Parser(Actions):
                     if t[_1] != ">>":
                         break
                     self.pos = _1 + 1
+                    if c[self.pos] not in _F24:
+                        break
                     v_b = self.r_sum()
                     if v_b is None:
                         break
@@ -4531,12 +5519,13 @@ class Parser(Actions):
     def r_sum(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         res = self.r_term()
         if res is None:
             return None
         while True:
             _e = self.pos
-            if t[_e] not in ("+", "-"):
+            if c[_e] not in ("+", "-"):
                 break
             _d = 0
             nxt = None
@@ -4547,6 +5536,8 @@ class Parser(Actions):
                     if t[_1] != "+":
                         break
                     self.pos = _1 + 1
+                    if c[self.pos] not in _F24:
+                        break
                     v_b = self.r_term()
                     if v_b is None:
                         break
@@ -4561,6 +5552,8 @@ class Parser(Actions):
                     if t[_1] != "-":
                         break
                     self.pos = _1 + 1
+                    if c[self.pos] not in _F24:
+                        break
                     v_b = self.r_term()
                     if v_b is None:
                         break
@@ -4576,12 +5569,13 @@ class Parser(Actions):
     def r_term(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         res = self.r_factor()
         if res is None:
             return None
         while True:
             _e = self.pos
-            if t[_e] not in ("%", "*", "/", "//", "@"):
+            if c[_e] not in ("%", "*", "/", "//", "@"):
                 break
             _d = 0
             nxt = None
@@ -4592,6 +5586,8 @@ class Parser(Actions):
                     if t[_1] != "*":
                         break
                     self.pos = _1 + 1
+                    if c[self.pos] not in _F24:
+                        break
                     v_b = self.r_factor()
                     if v_b is None:
                         break
@@ -4606,6 +5602,8 @@ class Parser(Actions):
                     if t[_1] != "/":
                         break
                     self.pos = _1 + 1
+                    if c[self.pos] not in _F24:
+                        break
                     v_b = self.r_factor()
                     if v_b is None:
                         break
@@ -4620,6 +5618,8 @@ class Parser(Actions):
                     if t[_1] != "//":
                         break
                     self.pos = _1 + 1
+                    if c[self.pos] not in _F24:
+                        break
                     v_b = self.r_factor()
                     if v_b is None:
                         break
@@ -4634,6 +5634,8 @@ class Parser(Actions):
                     if t[_1] != "%":
                         break
                     self.pos = _1 + 1
+                    if c[self.pos] not in _F24:
+                        break
                     v_b = self.r_factor()
                     if v_b is None:
                         break
@@ -4648,6 +5650,8 @@ class Parser(Actions):
                     if t[_1] != "@":
                         break
                     self.pos = _1 + 1
+                    if c[self.pos] not in _F24:
+                        break
                     v_b = self.r_factor()
                     if v_b is None:
                         break
@@ -4663,11 +5667,14 @@ class Parser(Actions):
     def r_factor(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "+":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F24:
+                break
             v_a = self.r_factor()
             if v_a is None:
                 break
@@ -4678,6 +5685,8 @@ class Parser(Actions):
             if t[_0] != "-":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F24:
+                break
             v_a = self.r_factor()
             if v_a is None:
                 break
@@ -4688,12 +5697,16 @@ class Parser(Actions):
             if t[_0] != "~":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F24:
+                break
             v_a = self.r_factor()
             if v_a is None:
                 break
             return self.at(_new_UnaryOp(_Invert, v_a), _m)
         self.pos = _m
         while True:
+            if c[self.pos] not in _F26:
+                break
             _0 = self.r_power()
             if _0 is None:
                 break
@@ -4704,7 +5717,10 @@ class Parser(Actions):
     def r_power(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F26:
+                break
             _f = self.r_await_primary()
             if _f is None:
                 break
@@ -4715,6 +5731,8 @@ class Parser(Actions):
                 if t[_1] != "**":
                     break
                 self.pos = _1 + 1
+                if c[self.pos] not in _F24:
+                    break
                 v_b = self.r_factor()
                 if v_b is None:
                     break
@@ -4730,17 +5748,22 @@ class Parser(Actions):
     def r_await_primary(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "await":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F9:
+                break
             v_a = self.r_primary()
             if v_a is None:
                 break
             return self.at(_new_Await(v_a), _m)
         self.pos = _m
         while True:
+            if c[self.pos] not in _F9:
+                break
             _0 = self.r_primary()
             if _0 is None:
                 break
@@ -4751,6 +5774,7 @@ class Parser(Actions):
     def r_primary(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         pp = self._pp
         if pp[0] == _m:
             self.pos = pp[2]
@@ -4760,7 +5784,7 @@ class Parser(Actions):
             return None
         while True:
             _e = self.pos
-            if t[_e] not in ("(", ".", "["):
+            if c[_e] not in ("(", ".", "["):
                 break
             _d = 0
             nxt = None
@@ -4771,6 +5795,8 @@ class Parser(Actions):
                     if t[_1] != ".":
                         break
                     self.pos = _1 + 1
+                    if c[self.pos] not in _F8:
+                        break
                     v_b = self.NAME()
                     if v_b is None:
                         break
@@ -4781,7 +5807,7 @@ class Parser(Actions):
                 self.pos = _e
                 while True:
                     v_a = res
-                    if t[self.pos] != "(":
+                    if c[self.pos] != "(":
                         break
                     v_b = self.r_genexp()
                     if v_b is None:
@@ -4797,7 +5823,7 @@ class Parser(Actions):
                     if t[_1] != "(":
                         break
                     self.pos = _1 + 1
-                    v_b = self.r_arguments()
+                    v_b = self.r_arguments() if c[self.pos] in _F3 else None
                     _3 = self.pos
                     if t[_3] != ")":
                         break
@@ -4820,6 +5846,8 @@ class Parser(Actions):
                     if t[_1] != "[":
                         break
                     self.pos = _1 + 1
+                    if c[self.pos] not in _F27:
+                        break
                     v_b = self.r_slices()
                     if v_b is None:
                         break
@@ -4839,7 +5867,10 @@ class Parser(Actions):
     def r_slices(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F28:
+                break
             v_a = self.r_slice()
             if v_a is None:
                 break
@@ -4848,10 +5879,12 @@ class Parser(Actions):
             return v_a
         self.pos = _m
         while True:
-            v_a = self._h74()
+            if c[self.pos] not in _F27:
+                break
+            v_a = self._h63()
             if v_a is None:
                 break
-            _1 = self.tok(",") if t[self.pos] == "," else None
+            _1 = self.tok(",") if c[self.pos] == "," else None
             return self.at(_new_Tuple((v_a or []), _Load), _m)
         self.pos = _m
         return None
@@ -4859,17 +5892,20 @@ class Parser(Actions):
     def r_slice(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
-            v_a = self.r_expression()
+            v_a = self.r_expression() if c[self.pos] in _F2 else None
             _1 = self.pos
             if t[_1] != ":":
                 break
             self.pos = _1 + 1
-            v_b = self.r_expression()
-            v_c = self._h75() if t[self.pos] == ":" else None
+            v_b = self.r_expression() if c[self.pos] in _F2 else None
+            v_c = self._h64() if c[self.pos] == ":" else None
             return self.at(_new_Slice(v_a, v_b, v_c), _m)
         self.pos = _m
         while True:
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_named_expression()
             if v_a is None:
                 break
@@ -4880,7 +5916,10 @@ class Parser(Actions):
     def r_atom(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             _0 = self.NAME()
             if _0 is None:
                 break
@@ -4908,10 +5947,9 @@ class Parser(Actions):
             return self.at(_new_Constant(None, None), _m)
         self.pos = _m
         while True:
-            _p = self.pos
-            _ok = self._h76() is None
-            self.pos = _p
-            if _ok:
+            if not c[self.pos] in ("F", "S"):
+                break
+            if c[self.pos] not in ("F", "S"):
                 break
             _1 = self.r_strings()
             if _1 is None:
@@ -4919,6 +5957,8 @@ class Parser(Actions):
             return _1
         self.pos = _m
         while True:
+            if c[self.pos] != "0":
+                break
             _0 = self.NUMBER()
             if _0 is None:
                 break
@@ -4927,9 +5967,9 @@ class Parser(Actions):
         while True:
             if t[self.pos] != "(":
                 break
-            if t[self.pos] != "(":
+            if c[self.pos] != "(":
                 break
-            _1 = self._h77()
+            _1 = self._h65()
             if _1 is None:
                 break
             return _1
@@ -4937,9 +5977,9 @@ class Parser(Actions):
         while True:
             if t[self.pos] != "[":
                 break
-            if t[self.pos] != "[":
+            if c[self.pos] != "[":
                 break
-            _1 = self._h78()
+            _1 = self._h66()
             if _1 is None:
                 break
             return _1
@@ -4947,9 +5987,9 @@ class Parser(Actions):
         while True:
             if t[self.pos] != "{":
                 break
-            if t[self.pos] != "{":
+            if c[self.pos] != "{":
                 break
-            _1 = self._h79()
+            _1 = self._h67()
             if _1 is None:
                 break
             return _1
@@ -4966,12 +6006,15 @@ class Parser(Actions):
     def r_group(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "(":
                 break
             self.pos = _0 + 1
-            v_a = self._h80()
+            if c[self.pos] not in _F29:
+                break
+            v_a = self._h68()
             if v_a is None:
                 break
             _2 = self.pos
@@ -4985,16 +6028,19 @@ class Parser(Actions):
     def r_lambdef(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "lambda":
                 break
             self.pos = _0 + 1
-            v_a = self.r_lambda_params()
+            v_a = self.r_lambda_params() if c[self.pos] in _F14 else None
             _2 = self.pos
             if t[_2] != ":":
                 break
             self.pos = _2 + 1
+            if c[self.pos] not in _F2:
+                break
             v_b = self.r_expression()
             if v_b is None:
                 break
@@ -5006,7 +6052,10 @@ class Parser(Actions):
 
     def r_lambda_params(self):
         _m = self.pos
+        c = self.cls
         while True:
+            if c[self.pos] not in _F14:
+                break
             _0 = self.r_lambda_parameters()
             if _0 is None:
                 break
@@ -5016,49 +6065,57 @@ class Parser(Actions):
 
     def r_lambda_parameters(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             v_a = self.r_lambda_slash_no_default()
             if v_a is None:
                 break
-            v_b = self._h81()
+            v_b = self._h69()
             if v_b is None:
                 break
-            v_c = self._h82()
+            v_c = self._h70()
             if v_c is None:
                 break
-            v_d = self.r_lambda_star_etc() if t[self.pos] in ("*", "**") else None
+            v_d = self.r_lambda_star_etc() if c[self.pos] in ("*", "**") else None
             return self.make_arguments(v_a, None, v_b, v_c, v_d)
         self.pos = _m
         while True:
+            if c[self.pos] not in _F8:
+                break
             v_a = self.r_lambda_slash_with_default()
             if v_a is None:
                 break
-            v_b = self._h83()
+            v_b = self._h71()
             if v_b is None:
                 break
-            v_c = self.r_lambda_star_etc() if t[self.pos] in ("*", "**") else None
+            v_c = self.r_lambda_star_etc() if c[self.pos] in ("*", "**") else None
             return self.make_arguments(None, v_a, None, v_b, v_c)
         self.pos = _m
         while True:
-            v_a = self._h84()
+            if c[self.pos] not in _F8:
+                break
+            v_a = self._h72()
             if v_a is None:
                 break
-            v_b = self._h85()
+            v_b = self._h73()
             if v_b is None:
                 break
-            v_c = self.r_lambda_star_etc() if t[self.pos] in ("*", "**") else None
+            v_c = self.r_lambda_star_etc() if c[self.pos] in ("*", "**") else None
             return self.make_arguments(None, None, v_a, v_b, v_c)
         self.pos = _m
         while True:
-            v_a = self._h86()
+            if c[self.pos] not in _F8:
+                break
+            v_a = self._h74()
             if v_a is None:
                 break
-            v_b = self.r_lambda_star_etc() if t[self.pos] in ("*", "**") else None
+            v_b = self.r_lambda_star_etc() if c[self.pos] in ("*", "**") else None
             return self.make_arguments(None, None, None, v_a, v_b)
         self.pos = _m
         while True:
-            if t[self.pos] not in ("*", "**"):
+            if c[self.pos] not in ("*", "**"):
                 break
             v_a = self.r_lambda_star_etc()
             if v_a is None:
@@ -5070,8 +6127,11 @@ class Parser(Actions):
     def r_lambda_slash_no_default(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
-            v_a = self._h87()
+            if c[self.pos] not in _F8:
+                break
+            v_a = self._h75()
             if v_a is None:
                 break
             _1 = self.pos
@@ -5085,7 +6145,9 @@ class Parser(Actions):
             return v_a
         self.pos = _m
         while True:
-            v_a = self._h88()
+            if c[self.pos] not in _F8:
+                break
+            v_a = self._h76()
             if v_a is None:
                 break
             _1 = self.pos
@@ -5101,11 +6163,14 @@ class Parser(Actions):
     def r_lambda_slash_with_default(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
-            v_a = self._h89()
+            v_a = self._h77()
             if v_a is None:
                 break
-            v_b = self._h90()
+            if c[self.pos] not in _F8:
+                break
+            v_b = self._h78()
             if v_b is None:
                 break
             _2 = self.pos
@@ -5119,10 +6184,12 @@ class Parser(Actions):
             return self.slash_with_default(v_a, v_b)
         self.pos = _m
         while True:
-            v_a = self._h91()
+            v_a = self._h79()
             if v_a is None:
                 break
-            v_b = self._h92()
+            if c[self.pos] not in _F8:
+                break
+            v_b = self._h80()
             if v_b is None:
                 break
             _2 = self.pos
@@ -5138,18 +6205,21 @@ class Parser(Actions):
     def r_lambda_star_etc(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "*":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F8:
+                break
             v_a = self.r_lambda_param_no_default()
             if v_a is None:
                 break
-            v_b = self._h93()
+            v_b = self._h81()
             if v_b is None:
                 break
-            v_c = self.r_lambda_kwds() if t[self.pos] == "**" else None
+            v_c = self.r_lambda_kwds() if c[self.pos] == "**" else None
             return self.star_etc(v_a, v_b, v_c)
         self.pos = _m
         while True:
@@ -5161,14 +6231,16 @@ class Parser(Actions):
             if t[_1] != ",":
                 break
             self.pos = _1 + 1
-            v_b = self._h94()
+            if c[self.pos] not in _F8:
+                break
+            v_b = self._h82()
             if v_b is None:
                 break
-            v_c = self.r_lambda_kwds() if t[self.pos] == "**" else None
+            v_c = self.r_lambda_kwds() if c[self.pos] == "**" else None
             return self.star_etc(None, v_b, v_c)
         self.pos = _m
         while True:
-            if t[self.pos] != "**":
+            if c[self.pos] != "**":
                 break
             v_a = self.r_lambda_kwds()
             if v_a is None:
@@ -5180,11 +6252,14 @@ class Parser(Actions):
     def r_lambda_kwds(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "**":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F8:
+                break
             v_a = self.r_lambda_param_no_default()
             if v_a is None:
                 break
@@ -5195,7 +6270,10 @@ class Parser(Actions):
     def r_lambda_param_no_default(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             _f = self.r_lambda_param()
             if _f is None:
                 break
@@ -5220,14 +6298,17 @@ class Parser(Actions):
     def r_lambda_param_with_default(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             _f = self.r_lambda_param()
             if _f is None:
                 break
             _e = self.pos
             while True:
                 v_a = _f
-                if t[self.pos] != "=":
+                if c[self.pos] != "=":
                     break
                 v_c = self.r_default()
                 if v_c is None:
@@ -5240,7 +6321,7 @@ class Parser(Actions):
             self.pos = _e
             while True:
                 v_a = _f
-                if t[self.pos] != "=":
+                if c[self.pos] != "=":
                     break
                 v_c = self.r_default()
                 if v_c is None:
@@ -5255,14 +6336,17 @@ class Parser(Actions):
     def r_lambda_param_maybe_default(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             _f = self.r_lambda_param()
             if _f is None:
                 break
             _e = self.pos
             while True:
                 v_a = _f
-                v_c = self.r_default() if t[self.pos] == "=" else None
+                v_c = self.r_default() if c[self.pos] == "=" else None
                 _2 = self.pos
                 if t[_2] != ",":
                     break
@@ -5271,7 +6355,7 @@ class Parser(Actions):
             self.pos = _e
             while True:
                 v_a = _f
-                v_c = self.r_default() if t[self.pos] == "=" else None
+                v_c = self.r_default() if c[self.pos] == "=" else None
                 if t[self.pos] != ":":
                     break
                 return self.name_default_pair(v_a, v_c, None)
@@ -5281,7 +6365,10 @@ class Parser(Actions):
 
     def r_lambda_param(self):
         _m = self.pos
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             v_a = self.NAME()
             if v_a is None:
                 break
@@ -5292,12 +6379,13 @@ class Parser(Actions):
     def r_list(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "[":
                 break
             self.pos = _0 + 1
-            v_a = self.r_star_named_expressions()
+            v_a = self.r_star_named_expressions() if c[self.pos] in _F7 else None
             _2 = self.pos
             if t[_2] != "]":
                 break
@@ -5309,12 +6397,13 @@ class Parser(Actions):
     def r_tuple(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "(":
                 break
             self.pos = _0 + 1
-            v_a = self._h95()
+            v_a = self._h83() if c[self.pos] in _F7 else None
             _2 = self.pos
             if t[_2] != ")":
                 break
@@ -5326,11 +6415,14 @@ class Parser(Actions):
     def r_set(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "{":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F7:
+                break
             v_a = self.r_star_named_expressions()
             if v_a is None:
                 break
@@ -5345,12 +6437,13 @@ class Parser(Actions):
     def r_dict(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "{":
                 break
             self.pos = _0 + 1
-            v_a = self.r_double_starred_kvpairs()
+            v_a = self.r_double_starred_kvpairs() if c[self.pos] in _F30 else None
             _2 = self.pos
             if t[_2] != "}":
                 break
@@ -5361,12 +6454,14 @@ class Parser(Actions):
 
     def r_double_starred_kvpairs(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            v_a = self._h96()
+            if c[self.pos] not in _F30:
+                break
+            v_a = self._h84()
             if v_a is None:
                 break
-            _1 = self.tok(",") if t[self.pos] == "," else None
+            _1 = self.tok(",") if c[self.pos] == "," else None
             return v_a
         self.pos = _m
         return None
@@ -5374,17 +6469,22 @@ class Parser(Actions):
     def r_double_starred_kvpair(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "**":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F24:
+                break
             v_a = self.r_bitwise_or()
             if v_a is None:
                 break
             return self.key_value_pair(None, v_a)
         self.pos = _m
         while True:
+            if c[self.pos] not in _F2:
+                break
             _0 = self.r_kvpair()
             if _0 is None:
                 break
@@ -5395,7 +6495,10 @@ class Parser(Actions):
     def r_kvpair(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_expression()
             if v_a is None:
                 break
@@ -5403,6 +6506,8 @@ class Parser(Actions):
             if t[_1] != ":":
                 break
             self.pos = _1 + 1
+            if c[self.pos] not in _F2:
+                break
             v_b = self.r_expression()
             if v_b is None:
                 break
@@ -5412,11 +6517,11 @@ class Parser(Actions):
 
     def r_for_if_clauses(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            if t[self.pos] not in ("async", "for"):
+            if c[self.pos] not in ("async", "for"):
                 break
-            v_a = self._h97()
+            v_a = self._h85()
             if v_a is None:
                 break
             return v_a
@@ -5426,6 +6531,7 @@ class Parser(Actions):
     def r_for_if_clause(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         _cut = 0
         while True:
             _0 = self.pos
@@ -5436,6 +6542,8 @@ class Parser(Actions):
             if t[_1] != "for":
                 break
             self.pos = _1 + 1
+            if c[self.pos] not in _F6:
+                break
             v_a = self.r_star_targets()
             if v_a is None:
                 break
@@ -5444,10 +6552,12 @@ class Parser(Actions):
                 break
             self.pos = _3 + 1
             _cut = 1
+            if c[self.pos] not in _F21:
+                break
             v_b = self.r_disjunction()
             if v_b is None:
                 break
-            v_c = self._h98()
+            v_c = self._h86()
             if v_c is None:
                 break
             return _new_comprehension(v_a, v_b, (v_c or []), 1)
@@ -5460,6 +6570,8 @@ class Parser(Actions):
             if t[_0] != "for":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F6:
+                break
             v_a = self.r_star_targets()
             if v_a is None:
                 break
@@ -5468,10 +6580,12 @@ class Parser(Actions):
                 break
             self.pos = _2 + 1
             _cut = 1
+            if c[self.pos] not in _F21:
+                break
             v_b = self.r_disjunction()
             if v_b is None:
                 break
-            v_c = self._h99()
+            v_c = self._h87()
             if v_c is None:
                 break
             return _new_comprehension(v_a, v_b, (v_c or []), 0)
@@ -5483,15 +6597,18 @@ class Parser(Actions):
     def r_listcomp(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "[":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_named_expression()
             if v_a is None:
                 break
-            if t[self.pos] not in ("async", "for"):
+            if c[self.pos] not in ("async", "for"):
                 break
             v_b = self.r_for_if_clauses()
             if v_b is None:
@@ -5507,15 +6624,18 @@ class Parser(Actions):
     def r_setcomp(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "{":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_named_expression()
             if v_a is None:
                 break
-            if t[self.pos] not in ("async", "for"):
+            if c[self.pos] not in ("async", "for"):
                 break
             v_b = self.r_for_if_clauses()
             if v_b is None:
@@ -5531,15 +6651,18 @@ class Parser(Actions):
     def r_genexp(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "(":
                 break
             self.pos = _0 + 1
-            v_a = self._h100()
+            if c[self.pos] not in _F2:
+                break
+            v_a = self._h88()
             if v_a is None:
                 break
-            if t[self.pos] not in ("async", "for"):
+            if c[self.pos] not in ("async", "for"):
                 break
             v_b = self.r_for_if_clauses()
             if v_b is None:
@@ -5555,15 +6678,18 @@ class Parser(Actions):
     def r_dictcomp(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "{":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_kvpair()
             if v_a is None:
                 break
-            if t[self.pos] not in ("async", "for"):
+            if c[self.pos] not in ("async", "for"):
                 break
             v_b = self.r_for_if_clauses()
             if v_b is None:
@@ -5584,11 +6710,14 @@ class Parser(Actions):
             self.pos = m[1]
             return m[0]
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F3:
+                break
             v_a = self.r_args()
             if v_a is None:
                 break
-            _1 = self.tok(",") if t[self.pos] == "," else None
+            _1 = self.tok(",") if c[self.pos] == "," else None
             if t[self.pos] != ")":
                 break
             _v = v_a
@@ -5600,15 +6729,19 @@ class Parser(Actions):
 
     def r_args(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            v_a = self._h101()
+            if c[self.pos] not in _F7:
+                break
+            v_a = self._h89()
             if v_a is None:
                 break
-            v_b = self._h102() if t[self.pos] == "," else None
+            v_b = self._h90() if c[self.pos] == "," else None
             return self.collect_call_seqs(v_a, v_b, _m)
         self.pos = _m
         while True:
+            if c[self.pos] not in _F14:
+                break
             v_a = self.r_kwargs()
             if v_a is None:
                 break
@@ -5626,27 +6759,36 @@ class Parser(Actions):
     def r_kwargs(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
-            v_a = self._h103()
+            if c[self.pos] not in _F31:
+                break
+            v_a = self._h91()
             if v_a is None:
                 break
             _1 = self.pos
             if t[_1] != ",":
                 break
             self.pos = _1 + 1
-            v_b = self._h104()
+            if c[self.pos] not in _F32:
+                break
+            v_b = self._h92()
             if v_b is None:
                 break
             return self.join_sequences(v_a, v_b)
         self.pos = _m
         while True:
-            _0 = self._h105()
+            if c[self.pos] not in _F31:
+                break
+            _0 = self._h93()
             if _0 is None:
                 break
             return _0
         self.pos = _m
         while True:
-            _0 = self._h106()
+            if c[self.pos] not in _F32:
+                break
+            _0 = self._h94()
             if _0 is None:
                 break
             return _0
@@ -5656,11 +6798,14 @@ class Parser(Actions):
     def r_starred_expression(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "*":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_expression()
             if v_a is None:
                 break
@@ -5678,7 +6823,10 @@ class Parser(Actions):
     def r_kwarg_or_starred(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8 or t[self.pos + 1] != "=":
+                break
             v_a = self.NAME()
             if v_a is None:
                 break
@@ -5686,13 +6834,15 @@ class Parser(Actions):
             if t[_1] != "=":
                 break
             self.pos = _1 + 1
+            if c[self.pos] not in _F2:
+                break
             v_b = self.r_expression()
             if v_b is None:
                 break
             return self.keyword_or_starred(self.at(_new_keyword(v_a.id, v_b), _m), 1)
         self.pos = _m
         while True:
-            if t[self.pos] != "*":
+            if c[self.pos] != "*":
                 break
             v_a = self.r_starred_expression()
             if v_a is None:
@@ -5704,7 +6854,10 @@ class Parser(Actions):
     def r_kwarg_or_double_starred(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8 or t[self.pos + 1] != "=":
+                break
             v_a = self.NAME()
             if v_a is None:
                 break
@@ -5712,6 +6865,8 @@ class Parser(Actions):
             if t[_1] != "=":
                 break
             self.pos = _1 + 1
+            if c[self.pos] not in _F2:
+                break
             v_b = self.r_expression()
             if v_b is None:
                 break
@@ -5722,6 +6877,8 @@ class Parser(Actions):
             if t[_0] != "**":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_expression()
             if v_a is None:
                 break
@@ -5732,7 +6889,10 @@ class Parser(Actions):
     def r_star_targets(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F6:
+                break
             _f = self.r_star_target()
             if _f is None:
                 break
@@ -5745,10 +6905,10 @@ class Parser(Actions):
             self.pos = _e
             while True:
                 v_a = _f
-                v_b = self._h107()
+                v_b = self._h95()
                 if v_b is None:
                     break
-                _2 = self.tok(",") if t[self.pos] == "," else None
+                _2 = self.tok(",") if c[self.pos] == "," else None
                 return self.at(_new_Tuple(self.seq_insert_in_front(v_a, v_b), _Store), _m)
             break
         self.pos = _m
@@ -5756,12 +6916,14 @@ class Parser(Actions):
 
     def r_star_targets_list_seq(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            v_a = self._h108()
+            if c[self.pos] not in _F6:
+                break
+            v_a = self._h96()
             if v_a is None:
                 break
-            _1 = self.tok(",") if t[self.pos] == "," else None
+            _1 = self.tok(",") if c[self.pos] == "," else None
             return v_a
         self.pos = _m
         return None
@@ -5769,19 +6931,22 @@ class Parser(Actions):
     def r_star_targets_tuple_seq(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F6:
+                break
             _f = self.r_star_target()
             if _f is None:
                 break
             _e = self.pos
             while True:
                 v_a = _f
-                if t[self.pos] != ",":
+                if c[self.pos] != ",":
                     break
-                v_b = self._h109()
+                v_b = self._h97()
                 if v_b is None:
                     break
-                _2 = self.tok(",") if t[self.pos] == "," else None
+                _2 = self.tok(",") if c[self.pos] == "," else None
                 return self.seq_insert_in_front(v_a, v_b)
             self.pos = _e
             while True:
@@ -5798,17 +6963,22 @@ class Parser(Actions):
     def r_star_target(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "*":
                 break
             self.pos = _0 + 1
-            v_a = self._h110()
+            if c[self.pos] not in _F6:
+                break
+            v_a = self._h98()
             if v_a is None:
                 break
             return self.at(_new_Starred(self.set_expr_context(v_a, _Store), _Store), _m)
         self.pos = _m
         while True:
+            if c[self.pos] not in _F9:
+                break
             _0 = self.r_target_with_star_atom()
             if _0 is None:
                 break
@@ -5819,7 +6989,10 @@ class Parser(Actions):
     def r_target_with_star_atom(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F9:
+                break
             _f = self.r_t_primary()
             if _f is None:
                 break
@@ -5830,11 +7003,13 @@ class Parser(Actions):
                 if t[_1] != ".":
                     break
                 self.pos = _1 + 1
+                if c[self.pos] not in _F8:
+                    break
                 v_b = self.NAME()
                 if v_b is None:
                     break
                 _p = self.pos
-                _ok = (self.r_t_lookahead() if t[self.pos] in ("(", ".", "[") else None) is None
+                _ok = (self.r_t_lookahead() if c[self.pos] in ("(", ".", "[") else None) is None
                 self.pos = _p
                 if not _ok:
                     break
@@ -5846,6 +7021,8 @@ class Parser(Actions):
                 if t[_1] != "[":
                     break
                 self.pos = _1 + 1
+                if c[self.pos] not in _F27:
+                    break
                 v_b = self.r_slices()
                 if v_b is None:
                     break
@@ -5854,7 +7031,7 @@ class Parser(Actions):
                     break
                 self.pos = _3 + 1
                 _p = self.pos
-                _ok = (self.r_t_lookahead() if t[self.pos] in ("(", ".", "[") else None) is None
+                _ok = (self.r_t_lookahead() if c[self.pos] in ("(", ".", "[") else None) is None
                 self.pos = _p
                 if not _ok:
                     break
@@ -5862,6 +7039,8 @@ class Parser(Actions):
             break
         self.pos = _m
         while True:
+            if c[self.pos] not in _F33:
+                break
             _0 = self.r_star_atom()
             if _0 is None:
                 break
@@ -5872,7 +7051,10 @@ class Parser(Actions):
     def r_star_atom(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             v_a = self.NAME()
             if v_a is None:
                 break
@@ -5883,6 +7065,8 @@ class Parser(Actions):
             if t[_0] != "(":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F9:
+                break
             v_a = self.r_target_with_star_atom()
             if v_a is None:
                 break
@@ -5897,7 +7081,7 @@ class Parser(Actions):
             if t[_0] != "(":
                 break
             self.pos = _0 + 1
-            v_a = self.r_star_targets_tuple_seq()
+            v_a = self.r_star_targets_tuple_seq() if c[self.pos] in _F6 else None
             _2 = self.pos
             if t[_2] != ")":
                 break
@@ -5909,7 +7093,7 @@ class Parser(Actions):
             if t[_0] != "[":
                 break
             self.pos = _0 + 1
-            v_a = self.r_star_targets_list_seq()
+            v_a = self.r_star_targets_list_seq() if c[self.pos] in _F6 else None
             _2 = self.pos
             if t[_2] != "]":
                 break
@@ -5921,13 +7105,18 @@ class Parser(Actions):
     def r_single_target(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F9:
+                break
             _0 = self.r_single_subscript_attribute_target()
             if _0 is None:
                 break
             return _0
         self.pos = _m
         while True:
+            if c[self.pos] not in _F8:
+                break
             v_a = self.NAME()
             if v_a is None:
                 break
@@ -5938,6 +7127,8 @@ class Parser(Actions):
             if t[_0] != "(":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F9:
+                break
             v_a = self.r_single_target()
             if v_a is None:
                 break
@@ -5952,7 +7143,10 @@ class Parser(Actions):
     def r_single_subscript_attribute_target(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F9:
+                break
             _f = self.r_t_primary()
             if _f is None:
                 break
@@ -5963,11 +7157,13 @@ class Parser(Actions):
                 if t[_1] != ".":
                     break
                 self.pos = _1 + 1
+                if c[self.pos] not in _F8:
+                    break
                 v_b = self.NAME()
                 if v_b is None:
                     break
                 _p = self.pos
-                _ok = (self.r_t_lookahead() if t[self.pos] in ("(", ".", "[") else None) is None
+                _ok = (self.r_t_lookahead() if c[self.pos] in ("(", ".", "[") else None) is None
                 self.pos = _p
                 if not _ok:
                     break
@@ -5979,6 +7175,8 @@ class Parser(Actions):
                 if t[_1] != "[":
                     break
                 self.pos = _1 + 1
+                if c[self.pos] not in _F27:
+                    break
                 v_b = self.r_slices()
                 if v_b is None:
                     break
@@ -5987,7 +7185,7 @@ class Parser(Actions):
                     break
                 self.pos = _3 + 1
                 _p = self.pos
-                _ok = (self.r_t_lookahead() if t[self.pos] in ("(", ".", "[") else None) is None
+                _ok = (self.r_t_lookahead() if c[self.pos] in ("(", ".", "[") else None) is None
                 self.pos = _p
                 if not _ok:
                     break
@@ -6004,13 +7202,14 @@ class Parser(Actions):
             self.pos = m[1]
             return m[0]
         t = self.text
-        res = self._h111()
+        c = self.cls
+        res = self._h99()
         if res is None:
             self.memo[_k] = (None, _m)
             return None
         while True:
             _e = self.pos
-            if t[_e] not in ("(", ".", "["):
+            if c[_e] not in ("(", ".", "["):
                 break
             _d = 0
             nxt = None
@@ -6021,12 +7220,14 @@ class Parser(Actions):
                     if t[_1] != ".":
                         break
                     self.pos = _1 + 1
+                    if c[self.pos] not in _F8:
+                        break
                     v_b = self.NAME()
                     if v_b is None:
                         break
                     _p = self.pos
                     _ok = (
-                        self.r_t_lookahead() if t[self.pos] in ("(", ".", "[") else None
+                        self.r_t_lookahead() if c[self.pos] in ("(", ".", "[") else None
                     ) is None
                     self.pos = _p
                     if _ok:
@@ -6042,6 +7243,8 @@ class Parser(Actions):
                     if t[_1] != "[":
                         break
                     self.pos = _1 + 1
+                    if c[self.pos] not in _F27:
+                        break
                     v_b = self.r_slices()
                     if v_b is None:
                         break
@@ -6051,7 +7254,7 @@ class Parser(Actions):
                     self.pos = _3 + 1
                     _p = self.pos
                     _ok = (
-                        self.r_t_lookahead() if t[self.pos] in ("(", ".", "[") else None
+                        self.r_t_lookahead() if c[self.pos] in ("(", ".", "[") else None
                     ) is None
                     self.pos = _p
                     if _ok:
@@ -6063,14 +7266,14 @@ class Parser(Actions):
                 self.pos = _e
                 while True:
                     v_a = res
-                    if t[self.pos] != "(":
+                    if c[self.pos] != "(":
                         break
                     v_b = self.r_genexp()
                     if v_b is None:
                         break
                     _p = self.pos
                     _ok = (
-                        self.r_t_lookahead() if t[self.pos] in ("(", ".", "[") else None
+                        self.r_t_lookahead() if c[self.pos] in ("(", ".", "[") else None
                     ) is None
                     self.pos = _p
                     if _ok:
@@ -6086,14 +7289,14 @@ class Parser(Actions):
                     if t[_1] != "(":
                         break
                     self.pos = _1 + 1
-                    v_b = self.r_arguments()
+                    v_b = self.r_arguments() if c[self.pos] in _F3 else None
                     _3 = self.pos
                     if t[_3] != ")":
                         break
                     self.pos = _3 + 1
                     _p = self.pos
                     _ok = (
-                        self.r_t_lookahead() if t[self.pos] in ("(", ".", "[") else None
+                        self.r_t_lookahead() if c[self.pos] in ("(", ".", "[") else None
                     ) is None
                     self.pos = _p
                     if _ok:
@@ -6143,12 +7346,14 @@ class Parser(Actions):
 
     def r_del_targets(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            v_a = self._h112()
+            if c[self.pos] not in _F9:
+                break
+            v_a = self._h100()
             if v_a is None:
                 break
-            _1 = self.tok(",") if t[self.pos] == "," else None
+            _1 = self.tok(",") if c[self.pos] == "," else None
             return v_a
         self.pos = _m
         return None
@@ -6161,7 +7366,10 @@ class Parser(Actions):
             self.pos = m[1]
             return m[0]
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F9:
+                break
             _f = self.r_t_primary()
             if _f is None:
                 break
@@ -6172,11 +7380,13 @@ class Parser(Actions):
                 if t[_1] != ".":
                     break
                 self.pos = _1 + 1
+                if c[self.pos] not in _F8:
+                    break
                 v_b = self.NAME()
                 if v_b is None:
                     break
                 _p = self.pos
-                _ok = (self.r_t_lookahead() if t[self.pos] in ("(", ".", "[") else None) is None
+                _ok = (self.r_t_lookahead() if c[self.pos] in ("(", ".", "[") else None) is None
                 self.pos = _p
                 if not _ok:
                     break
@@ -6190,6 +7400,8 @@ class Parser(Actions):
                 if t[_1] != "[":
                     break
                 self.pos = _1 + 1
+                if c[self.pos] not in _F27:
+                    break
                 v_b = self.r_slices()
                 if v_b is None:
                     break
@@ -6198,7 +7410,7 @@ class Parser(Actions):
                     break
                 self.pos = _3 + 1
                 _p = self.pos
-                _ok = (self.r_t_lookahead() if t[self.pos] in ("(", ".", "[") else None) is None
+                _ok = (self.r_t_lookahead() if c[self.pos] in ("(", ".", "[") else None) is None
                 self.pos = _p
                 if not _ok:
                     break
@@ -6208,6 +7420,8 @@ class Parser(Actions):
             break
         self.pos = _m
         while True:
+            if c[self.pos] not in _F33:
+                break
             _0 = self.r_del_t_atom()
             if _0 is None:
                 break
@@ -6221,7 +7435,10 @@ class Parser(Actions):
     def r_del_t_atom(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F8:
+                break
             v_a = self.NAME()
             if v_a is None:
                 break
@@ -6232,6 +7449,8 @@ class Parser(Actions):
             if t[_0] != "(":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F9:
+                break
             v_a = self.r_del_target()
             if v_a is None:
                 break
@@ -6246,7 +7465,7 @@ class Parser(Actions):
             if t[_0] != "(":
                 break
             self.pos = _0 + 1
-            v_a = self.r_del_targets()
+            v_a = self.r_del_targets() if c[self.pos] in _F9 else None
             _2 = self.pos
             if t[_2] != ")":
                 break
@@ -6258,7 +7477,7 @@ class Parser(Actions):
             if t[_0] != "[":
                 break
             self.pos = _0 + 1
-            v_a = self.r_del_targets()
+            v_a = self.r_del_targets() if c[self.pos] in _F9 else None
             _2 = self.pos
             if t[_2] != "]":
                 break
@@ -6270,8 +7489,11 @@ class Parser(Actions):
     def r_type_expressions(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
-            v_a = self._h113()
+            if c[self.pos] not in _F2:
+                break
+            v_a = self._h101()
             if v_a is None:
                 break
             _1 = self.pos
@@ -6282,6 +7504,8 @@ class Parser(Actions):
             if t[_2] != "*":
                 break
             self.pos = _2 + 1
+            if c[self.pos] not in _F2:
+                break
             v_b = self.r_expression()
             if v_b is None:
                 break
@@ -6293,13 +7517,17 @@ class Parser(Actions):
             if t[_5] != "**":
                 break
             self.pos = _5 + 1
+            if c[self.pos] not in _F2:
+                break
             v_c = self.r_expression()
             if v_c is None:
                 break
             return self.seq_append_to_end(self.seq_append_to_end(v_a, v_b), v_c)
         self.pos = _m
         while True:
-            v_a = self._h114()
+            if c[self.pos] not in _F2:
+                break
+            v_a = self._h102()
             if v_a is None:
                 break
             _1 = self.pos
@@ -6310,13 +7538,17 @@ class Parser(Actions):
             if t[_2] != "*":
                 break
             self.pos = _2 + 1
+            if c[self.pos] not in _F2:
+                break
             v_b = self.r_expression()
             if v_b is None:
                 break
             return self.seq_append_to_end(v_a, v_b)
         self.pos = _m
         while True:
-            v_a = self._h115()
+            if c[self.pos] not in _F2:
+                break
+            v_a = self._h103()
             if v_a is None:
                 break
             _1 = self.pos
@@ -6327,6 +7559,8 @@ class Parser(Actions):
             if t[_2] != "**":
                 break
             self.pos = _2 + 1
+            if c[self.pos] not in _F2:
+                break
             v_b = self.r_expression()
             if v_b is None:
                 break
@@ -6337,6 +7571,8 @@ class Parser(Actions):
             if t[_0] != "*":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_expression()
             if v_a is None:
                 break
@@ -6348,6 +7584,8 @@ class Parser(Actions):
             if t[_3] != "**":
                 break
             self.pos = _3 + 1
+            if c[self.pos] not in _F2:
+                break
             v_b = self.r_expression()
             if v_b is None:
                 break
@@ -6358,6 +7596,8 @@ class Parser(Actions):
             if t[_0] != "*":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_expression()
             if v_a is None:
                 break
@@ -6368,13 +7608,17 @@ class Parser(Actions):
             if t[_0] != "**":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_a = self.r_expression()
             if v_a is None:
                 break
             return self.singleton_seq(v_a)
         self.pos = _m
         while True:
-            v_a = self._h116()
+            if c[self.pos] not in _F2:
+                break
+            v_a = self._h104()
             if v_a is None:
                 break
             return v_a
@@ -6402,15 +7646,17 @@ class Parser(Actions):
             res.append(v)
 
     def _h3(self):
+        c = self.cls
         res = []
         while True:
-            v = self.r_statement()
+            v = self.r_statement() if c[self.pos] in _F0 else None
             if v is None:
                 return res or None
             res.append(v)
 
     def _h4(self):
-        v = self.r_simple_stmt()
+        c = self.cls
+        v = self.r_simple_stmt() if c[self.pos] in _F5 else None
         if v is None:
             return None
         res = [v]
@@ -6418,7 +7664,7 @@ class Parser(Actions):
             p = self.pos
             if self.tok(";") is None:
                 return res
-            v = self.r_simple_stmt()
+            v = self.r_simple_stmt() if c[self.pos] in _F5 else None
             if v is None:
                 self.pos = p
                 return res
@@ -6427,113 +7673,14 @@ class Parser(Actions):
     def _h5(self):
         _m = self.pos
         t = self.text
-        while True:
-            _0 = self.pos
-            if t[_0] != "import":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        while True:
-            _0 = self.pos
-            if t[_0] != "from":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        return None
-
-    def _h6(self):
-        _m = self.pos
-        t = self.text
-        while True:
-            _0 = self.pos
-            if t[_0] != "def":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        while True:
-            _0 = self.pos
-            if t[_0] != "@":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        while True:
-            _0 = self.pos
-            if t[_0] != "async":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        return None
-
-    def _h7(self):
-        _m = self.pos
-        t = self.text
-        while True:
-            _0 = self.pos
-            if t[_0] != "class":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        while True:
-            _0 = self.pos
-            if t[_0] != "@":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        return None
-
-    def _h8(self):
-        _m = self.pos
-        t = self.text
-        while True:
-            _0 = self.pos
-            if t[_0] != "with":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        while True:
-            _0 = self.pos
-            if t[_0] != "async":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        return None
-
-    def _h9(self):
-        _m = self.pos
-        t = self.text
-        while True:
-            _0 = self.pos
-            if t[_0] != "for":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        while True:
-            _0 = self.pos
-            if t[_0] != "async":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        return None
-
-    def _h10(self):
-        _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "=":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F10:
+                break
             v_d = self.r_annotated_rhs()
             if v_d is None:
                 break
@@ -6541,14 +7688,17 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h11(self):
+    def _h6(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "(":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F9:
+                break
             v_b = self.r_single_target()
             if v_b is None:
                 break
@@ -6559,6 +7709,8 @@ class Parser(Actions):
             return v_b
         self.pos = _m
         while True:
+            if c[self.pos] not in _F9:
+                break
             _0 = self.r_single_subscript_attribute_target()
             if _0 is None:
                 break
@@ -6566,14 +7718,17 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h12(self):
+    def _h7(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "=":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F10:
+                break
             v_d = self.r_annotated_rhs()
             if v_d is None:
                 break
@@ -6581,19 +7736,20 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h13(self):
+    def _h8(self):
+        c = self.cls
         res = []
         while True:
-            v = self._h117()
+            v = self._h105() if c[self.pos] in _F6 else None
             if v is None:
                 return res or None
             res.append(v)
 
-    def _h14(self):
+    def _h9(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            if t[self.pos] != "yield":
+            if c[self.pos] != "yield":
                 break
             _0 = self.r_yield_expr()
             if _0 is None:
@@ -6601,6 +7757,8 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
+            if c[self.pos] not in _F7:
+                break
             _0 = self.r_star_expressions()
             if _0 is None:
                 break
@@ -6608,11 +7766,11 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h15(self):
+    def _h10(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            if t[self.pos] != "yield":
+            if c[self.pos] != "yield":
                 break
             _0 = self.r_yield_expr()
             if _0 is None:
@@ -6620,6 +7778,8 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
+            if c[self.pos] not in _F7:
+                break
             _0 = self.r_star_expressions()
             if _0 is None:
                 break
@@ -6627,14 +7787,17 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h16(self):
+    def _h11(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "from":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_z = self.r_expression()
             if v_z is None:
                 break
@@ -6642,8 +7805,9 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h17(self):
-        v = self.NAME()
+    def _h12(self):
+        c = self.cls
+        v = self.NAME() if c[self.pos] in _F8 else None
         if v is None:
             return None
         res = [v]
@@ -6651,14 +7815,101 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self.NAME()
+            v = self.NAME() if c[self.pos] in _F8 else None
+            if v is None:
+                self.pos = p
+                return res
+            res.append(v)
+
+    def _h13(self):
+        c = self.cls
+        v = self.NAME() if c[self.pos] in _F8 else None
+        if v is None:
+            return None
+        res = [v]
+        while True:
+            p = self.pos
+            if self.tok(",") is None:
+                return res
+            v = self.NAME() if c[self.pos] in _F8 else None
+            if v is None:
+                self.pos = p
+                return res
+            res.append(v)
+
+    def _h14(self):
+        _m = self.pos
+        t = self.text
+        c = self.cls
+        while True:
+            _0 = self.pos
+            if t[_0] != ",":
+                break
+            self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
+            v_z = self.r_expression()
+            if v_z is None:
+                break
+            return v_z
+        self.pos = _m
+        return None
+
+    def _h15(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self._h106() if c[self.pos] in (".", "...") else None
+            if v is None:
+                return res
+            res.append(v)
+
+    def _h16(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self._h107() if c[self.pos] in (".", "...") else None
+            if v is None:
+                return res or None
+            res.append(v)
+
+    def _h17(self):
+        c = self.cls
+        v = self.r_import_from_as_name() if c[self.pos] in _F8 else None
+        if v is None:
+            return None
+        res = [v]
+        while True:
+            p = self.pos
+            if self.tok(",") is None:
+                return res
+            v = self.r_import_from_as_name() if c[self.pos] in _F8 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
     def _h18(self):
-        v = self.NAME()
+        _m = self.pos
+        t = self.text
+        c = self.cls
+        while True:
+            _0 = self.pos
+            if t[_0] != "as":
+                break
+            self.pos = _0 + 1
+            if c[self.pos] not in _F8:
+                break
+            v_z = self.NAME()
+            if v_z is None:
+                break
+            return v_z
+        self.pos = _m
+        return None
+
+    def _h19(self):
+        c = self.cls
+        v = self.r_dotted_as_name() if c[self.pos] in _F8 else None
         if v is None:
             return None
         res = [v]
@@ -6666,40 +7917,24 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self.NAME()
+            v = self.r_dotted_as_name() if c[self.pos] in _F8 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h19(self):
-        _m = self.pos
-        t = self.text
-        while True:
-            _0 = self.pos
-            if t[_0] != ";":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        while True:
-            _0 = self.pos
-            if t[_0] != "\n":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        return None
-
     def _h20(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
-            if t[_0] != ",":
+            if t[_0] != "as":
                 break
             self.pos = _0 + 1
-            v_z = self.r_expression()
+            if c[self.pos] not in _F8:
+                break
+            v_z = self.NAME()
             if v_z is None:
                 break
             return v_z
@@ -6707,101 +7942,24 @@ class Parser(Actions):
         return None
 
     def _h21(self):
-        t = self.text
+        c = self.cls
         res = []
         while True:
-            v = self._h118() if t[self.pos] in (".", "...") else None
+            v = self._h108() if c[self.pos] == "@" else None
             if v is None:
-                return res
+                return res or None
             res.append(v)
 
     def _h22(self):
-        t = self.text
-        res = []
-        while True:
-            v = self._h119() if t[self.pos] in (".", "...") else None
-            if v is None:
-                return res or None
-            res.append(v)
-
-    def _h23(self):
-        v = self.r_import_from_as_name()
-        if v is None:
-            return None
-        res = [v]
-        while True:
-            p = self.pos
-            if self.tok(",") is None:
-                return res
-            v = self.r_import_from_as_name()
-            if v is None:
-                self.pos = p
-                return res
-            res.append(v)
-
-    def _h24(self):
         _m = self.pos
         t = self.text
-        while True:
-            _0 = self.pos
-            if t[_0] != "as":
-                break
-            self.pos = _0 + 1
-            v_z = self.NAME()
-            if v_z is None:
-                break
-            return v_z
-        self.pos = _m
-        return None
-
-    def _h25(self):
-        v = self.r_dotted_as_name()
-        if v is None:
-            return None
-        res = [v]
-        while True:
-            p = self.pos
-            if self.tok(",") is None:
-                return res
-            v = self.r_dotted_as_name()
-            if v is None:
-                self.pos = p
-                return res
-            res.append(v)
-
-    def _h26(self):
-        _m = self.pos
-        t = self.text
-        while True:
-            _0 = self.pos
-            if t[_0] != "as":
-                break
-            self.pos = _0 + 1
-            v_z = self.NAME()
-            if v_z is None:
-                break
-            return v_z
-        self.pos = _m
-        return None
-
-    def _h27(self):
-        t = self.text
-        res = []
-        while True:
-            v = self._h120() if t[self.pos] == "@" else None
-            if v is None:
-                return res or None
-            res.append(v)
-
-    def _h28(self):
-        _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "(":
                 break
             self.pos = _0 + 1
-            v_z = self.r_arguments()
+            v_z = self.r_arguments() if c[self.pos] in _F3 else None
             _2 = self.pos
             if t[_2] != ")":
                 break
@@ -6810,14 +7968,17 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h29(self):
+    def _h23(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "->":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_z = self.r_expression()
             if v_z is None:
                 break
@@ -6825,14 +7986,17 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h30(self):
+    def _h24(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "->":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_z = self.r_expression()
             if v_z is None:
                 break
@@ -6840,271 +8004,271 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h31(self):
+    def _h25(self):
+        c = self.cls
         res = []
         while True:
-            v = self.r_param_no_default()
+            v = self.r_param_no_default() if c[self.pos] in _F8 else None
             if v is None:
                 return res
+            res.append(v)
+
+    def _h26(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self.r_param_with_default() if c[self.pos] in _F8 else None
+            if v is None:
+                return res
+            res.append(v)
+
+    def _h27(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self.r_param_with_default() if c[self.pos] in _F8 else None
+            if v is None:
+                return res
+            res.append(v)
+
+    def _h28(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self.r_param_no_default() if c[self.pos] in _F8 else None
+            if v is None:
+                return res or None
+            res.append(v)
+
+    def _h29(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self.r_param_with_default() if c[self.pos] in _F8 else None
+            if v is None:
+                return res
+            res.append(v)
+
+    def _h30(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self.r_param_with_default() if c[self.pos] in _F8 else None
+            if v is None:
+                return res or None
+            res.append(v)
+
+    def _h31(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self.r_param_no_default() if c[self.pos] in _F8 else None
+            if v is None:
+                return res or None
             res.append(v)
 
     def _h32(self):
+        c = self.cls
         res = []
         while True:
-            v = self.r_param_with_default()
+            v = self.r_param_no_default() if c[self.pos] in _F8 else None
             if v is None:
-                return res
+                return res or None
             res.append(v)
 
     def _h33(self):
+        c = self.cls
         res = []
         while True:
-            v = self.r_param_with_default()
+            v = self.r_param_no_default() if c[self.pos] in _F8 else None
             if v is None:
                 return res
             res.append(v)
 
     def _h34(self):
+        c = self.cls
         res = []
         while True:
-            v = self.r_param_no_default()
+            v = self.r_param_with_default() if c[self.pos] in _F8 else None
             if v is None:
                 return res or None
             res.append(v)
 
     def _h35(self):
+        c = self.cls
         res = []
         while True:
-            v = self.r_param_with_default()
+            v = self.r_param_no_default() if c[self.pos] in _F8 else None
             if v is None:
                 return res
             res.append(v)
 
     def _h36(self):
+        c = self.cls
         res = []
         while True:
-            v = self.r_param_with_default()
+            v = self.r_param_with_default() if c[self.pos] in _F8 else None
             if v is None:
                 return res or None
             res.append(v)
 
     def _h37(self):
+        c = self.cls
         res = []
         while True:
-            v = self.r_param_no_default()
-            if v is None:
-                return res or None
-            res.append(v)
-
-    def _h38(self):
-        res = []
-        while True:
-            v = self.r_param_no_default()
-            if v is None:
-                return res or None
-            res.append(v)
-
-    def _h39(self):
-        res = []
-        while True:
-            v = self.r_param_no_default()
+            v = self.r_param_maybe_default() if c[self.pos] in _F8 else None
             if v is None:
                 return res
             res.append(v)
 
-    def _h40(self):
+    def _h38(self):
+        c = self.cls
         res = []
         while True:
-            v = self.r_param_with_default()
+            v = self.r_param_maybe_default() if c[self.pos] in _F8 else None
+            if v is None:
+                return res
+            res.append(v)
+
+    def _h39(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self.r_param_maybe_default() if c[self.pos] in _F8 else None
             if v is None:
                 return res or None
             res.append(v)
 
-    def _h41(self):
-        res = []
+    def _h40(self):
+        c = self.cls
+        v = self.r_with_item() if c[self.pos] in _F2 else None
+        if v is None:
+            return None
+        res = [v]
         while True:
-            v = self.r_param_no_default()
+            p = self.pos
+            if self.tok(",") is None:
+                return res
+            v = self.r_with_item() if c[self.pos] in _F2 else None
             if v is None:
+                self.pos = p
+                return res
+            res.append(v)
+
+    def _h41(self):
+        c = self.cls
+        v = self.r_with_item() if c[self.pos] in _F2 else None
+        if v is None:
+            return None
+        res = [v]
+        while True:
+            p = self.pos
+            if self.tok(",") is None:
+                return res
+            v = self.r_with_item() if c[self.pos] in _F2 else None
+            if v is None:
+                self.pos = p
                 return res
             res.append(v)
 
     def _h42(self):
-        res = []
+        c = self.cls
+        v = self.r_with_item() if c[self.pos] in _F2 else None
+        if v is None:
+            return None
+        res = [v]
         while True:
-            v = self.r_param_with_default()
+            p = self.pos
+            if self.tok(",") is None:
+                return res
+            v = self.r_with_item() if c[self.pos] in _F2 else None
             if v is None:
-                return res or None
+                self.pos = p
+                return res
             res.append(v)
 
     def _h43(self):
-        res = []
+        c = self.cls
+        v = self.r_with_item() if c[self.pos] in _F2 else None
+        if v is None:
+            return None
+        res = [v]
         while True:
-            v = self.r_param_maybe_default()
+            p = self.pos
+            if self.tok(",") is None:
+                return res
+            v = self.r_with_item() if c[self.pos] in _F2 else None
             if v is None:
+                self.pos = p
                 return res
             res.append(v)
 
     def _h44(self):
+        c = self.cls
         res = []
         while True:
-            v = self.r_param_maybe_default()
+            v = self.r_except_block() if c[self.pos] == "except" else None
             if v is None:
-                return res
+                return res or None
             res.append(v)
 
     def _h45(self):
+        c = self.cls
         res = []
         while True:
-            v = self.r_param_maybe_default()
+            v = self.r_except_star_block() if c[self.pos] == "except" else None
             if v is None:
                 return res or None
             res.append(v)
 
     def _h46(self):
-        v = self.r_with_item()
-        if v is None:
-            return None
-        res = [v]
+        _m = self.pos
+        t = self.text
+        c = self.cls
         while True:
-            p = self.pos
-            if self.tok(",") is None:
-                return res
-            v = self.r_with_item()
-            if v is None:
-                self.pos = p
-                return res
-            res.append(v)
+            _0 = self.pos
+            if t[_0] != "as":
+                break
+            self.pos = _0 + 1
+            if c[self.pos] not in _F8:
+                break
+            v_z = self.NAME()
+            if v_z is None:
+                break
+            return v_z
+        self.pos = _m
+        return None
 
     def _h47(self):
-        v = self.r_with_item()
-        if v is None:
-            return None
-        res = [v]
+        _m = self.pos
+        t = self.text
+        c = self.cls
         while True:
-            p = self.pos
-            if self.tok(",") is None:
-                return res
-            v = self.r_with_item()
-            if v is None:
-                self.pos = p
-                return res
-            res.append(v)
+            _0 = self.pos
+            if t[_0] != "as":
+                break
+            self.pos = _0 + 1
+            if c[self.pos] not in _F8:
+                break
+            v_z = self.NAME()
+            if v_z is None:
+                break
+            return v_z
+        self.pos = _m
+        return None
 
     def _h48(self):
-        v = self.r_with_item()
-        if v is None:
-            return None
-        res = [v]
+        c = self.cls
+        res = []
         while True:
-            p = self.pos
-            if self.tok(",") is None:
-                return res
-            v = self.r_with_item()
+            v = self.r_case_block() if c[self.pos] == "case" else None
             if v is None:
-                self.pos = p
-                return res
+                return res or None
             res.append(v)
 
     def _h49(self):
-        v = self.r_with_item()
-        if v is None:
-            return None
-        res = [v]
-        while True:
-            p = self.pos
-            if self.tok(",") is None:
-                return res
-            v = self.r_with_item()
-            if v is None:
-                self.pos = p
-                return res
-            res.append(v)
-
-    def _h50(self):
-        _m = self.pos
-        t = self.text
-        while True:
-            _0 = self.pos
-            if t[_0] != ",":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        while True:
-            _0 = self.pos
-            if t[_0] != ")":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        while True:
-            _0 = self.pos
-            if t[_0] != ":":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        return None
-
-    def _h51(self):
-        t = self.text
-        res = []
-        while True:
-            v = self.r_except_block() if t[self.pos] == "except" else None
-            if v is None:
-                return res or None
-            res.append(v)
-
-    def _h52(self):
-        t = self.text
-        res = []
-        while True:
-            v = self.r_except_star_block() if t[self.pos] == "except" else None
-            if v is None:
-                return res or None
-            res.append(v)
-
-    def _h53(self):
-        _m = self.pos
-        t = self.text
-        while True:
-            _0 = self.pos
-            if t[_0] != "as":
-                break
-            self.pos = _0 + 1
-            v_z = self.NAME()
-            if v_z is None:
-                break
-            return v_z
-        self.pos = _m
-        return None
-
-    def _h54(self):
-        _m = self.pos
-        t = self.text
-        while True:
-            _0 = self.pos
-            if t[_0] != "as":
-                break
-            self.pos = _0 + 1
-            v_z = self.NAME()
-            if v_z is None:
-                break
-            return v_z
-        self.pos = _m
-        return None
-
-    def _h55(self):
-        t = self.text
-        res = []
-        while True:
-            v = self.r_case_block() if t[self.pos] == "case" else None
-            if v is None:
-                return res or None
-            res.append(v)
-
-    def _h56(self):
-        v = self.r_closed_pattern()
+        c = self.cls
+        v = self.r_closed_pattern() if c[self.pos] in _F16 else None
         if v is None:
             return None
         res = [v]
@@ -7112,104 +8276,15 @@ class Parser(Actions):
             p = self.pos
             if self.tok("|") is None:
                 return res
-            v = self.r_closed_pattern()
+            v = self.r_closed_pattern() if c[self.pos] in _F16 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h57(self):
-        _m = self.pos
-        t = self.text
-        while True:
-            _0 = self.pos
-            if t[_0] != "+":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        while True:
-            _0 = self.pos
-            if t[_0] != "-":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        return None
-
-    def _h58(self):
-        _m = self.pos
-        t = self.text
-        while True:
-            _0 = self.pos
-            if t[_0] != "+":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        while True:
-            _0 = self.pos
-            if t[_0] != "-":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        return None
-
-    def _h59(self):
-        _m = self.pos
-        t = self.text
-        while True:
-            _0 = self.pos
-            if t[_0] != ".":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        while True:
-            _0 = self.pos
-            if t[_0] != "(":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        while True:
-            _0 = self.pos
-            if t[_0] != "=":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        return None
-
-    def _h60(self):
-        _m = self.pos
-        t = self.text
-        while True:
-            _0 = self.pos
-            if t[_0] != ".":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        while True:
-            _0 = self.pos
-            if t[_0] != "(":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        while True:
-            _0 = self.pos
-            if t[_0] != "=":
-                break
-            self.pos = _0 + 1
-            return _0
-        self.pos = _m
-        return None
-
-    def _h61(self):
-        v = self.r_maybe_star_pattern()
+    def _h50(self):
+        c = self.cls
+        v = self.r_maybe_star_pattern() if c[self.pos] in _F15 else None
         if v is None:
             return None
         res = [v]
@@ -7217,14 +8292,15 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self.r_maybe_star_pattern()
+            v = self.r_maybe_star_pattern() if c[self.pos] in _F15 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h62(self):
-        v = self.r_key_value_pattern()
+    def _h51(self):
+        c = self.cls
+        v = self.r_key_value_pattern() if c[self.pos] in _F18 else None
         if v is None:
             return None
         res = [v]
@@ -7232,21 +8308,26 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self.r_key_value_pattern()
+            v = self.r_key_value_pattern() if c[self.pos] in _F18 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h63(self):
+    def _h52(self):
         _m = self.pos
+        c = self.cls
         while True:
+            if c[self.pos] not in _F17:
+                break
             _0 = self.r_literal_expr()
             if _0 is None:
                 break
             return _0
         self.pos = _m
         while True:
+            if c[self.pos] not in _F8:
+                break
             _0 = self.r_attr()
             if _0 is None:
                 break
@@ -7254,8 +8335,9 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h64(self):
-        v = self.r_pattern()
+    def _h53(self):
+        c = self.cls
+        v = self.r_pattern() if c[self.pos] in _F16 else None
         if v is None:
             return None
         res = [v]
@@ -7263,14 +8345,20 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self.r_pattern()
+            v = self.r_pattern() if c[self.pos] in _F16 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h65(self):
-        v = self.r_keyword_pattern()
+    def _h54(self):
+        t = self.text
+        c = self.cls
+        v = (
+            self.r_keyword_pattern()
+            if (c[self.pos] in _F8 and t[self.pos + 1] in ("=",))
+            else None
+        )
         if v is None:
             return None
         res = [v]
@@ -7278,14 +8366,19 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self.r_keyword_pattern()
+            v = (
+                self.r_keyword_pattern()
+                if (c[self.pos] in _F8 and t[self.pos + 1] in ("=",))
+                else None
+            )
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h66(self):
-        v = self.r_type_param()
+    def _h55(self):
+        c = self.cls
+        v = self.r_type_param() if c[self.pos] in _F14 else None
         if v is None:
             return None
         res = [v]
@@ -7293,32 +8386,33 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self.r_type_param()
+            v = self.r_type_param() if c[self.pos] in _F14 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h67(self):
-        t = self.text
+    def _h56(self):
+        c = self.cls
         res = []
         while True:
-            v = self._h121() if t[self.pos] == "," else None
+            v = self._h109() if c[self.pos] == "," else None
             if v is None:
                 return res or None
             res.append(v)
 
-    def _h68(self):
-        t = self.text
+    def _h57(self):
+        c = self.cls
         res = []
         while True:
-            v = self._h122() if t[self.pos] == "," else None
+            v = self._h110() if c[self.pos] == "," else None
             if v is None:
                 return res or None
             res.append(v)
 
-    def _h69(self):
-        v = self.r_star_named_expression()
+    def _h58(self):
+        c = self.cls
+        v = self.r_star_named_expression() if c[self.pos] in _F7 else None
         if v is None:
             return None
         res = [v]
@@ -7326,40 +8420,40 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self.r_star_named_expression()
+            v = self.r_star_named_expression() if c[self.pos] in _F7 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h70(self):
-        t = self.text
+    def _h59(self):
+        c = self.cls
         res = []
         while True:
-            v = self._h123() if t[self.pos] == "or" else None
+            v = self._h111() if c[self.pos] == "or" else None
             if v is None:
                 return res or None
             res.append(v)
 
-    def _h71(self):
-        t = self.text
+    def _h60(self):
+        c = self.cls
         res = []
         while True:
-            v = self._h124() if t[self.pos] == "and" else None
+            v = self._h112() if c[self.pos] == "and" else None
             if v is None:
                 return res or None
             res.append(v)
 
-    def _h72(self):
-        t = self.text
+    def _h61(self):
+        c = self.cls
         res = []
         while True:
-            v = self.r_compare_op_bitwise_or_pair() if t[self.pos] in _F6 else None
+            v = self.r_compare_op_bitwise_or_pair() if c[self.pos] in _F25 else None
             if v is None:
                 return res or None
             res.append(v)
 
-    def _h73(self):
+    def _h62(self):
         _m = self.pos
         t = self.text
         while True:
@@ -7371,8 +8465,9 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h74(self):
-        v = self._h125()
+    def _h63(self):
+        c = self.cls
+        v = self._h113() if c[self.pos] in _F27 else None
         if v is None:
             return None
         res = [v]
@@ -7380,46 +8475,31 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self._h126()
+            v = self._h114() if c[self.pos] in _F27 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h75(self):
+    def _h64(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != ":":
                 break
             self.pos = _0 + 1
-            v_d = self.r_expression()
+            v_d = self.r_expression() if c[self.pos] in _F2 else None
             return v_d
         self.pos = _m
         return None
 
-    def _h76(self):
+    def _h65(self):
         _m = self.pos
+        c = self.cls
         while True:
-            _0 = self.STRING()
-            if _0 is None:
-                break
-            return _0
-        self.pos = _m
-        while True:
-            _0 = self.FSTRING_START()
-            if _0 is None:
-                break
-            return _0
-        self.pos = _m
-        return None
-
-    def _h77(self):
-        _m = self.pos
-        t = self.text
-        while True:
-            if t[self.pos] != "(":
+            if c[self.pos] != "(":
                 break
             _0 = self.r_tuple()
             if _0 is None:
@@ -7427,7 +8507,7 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
-            if t[self.pos] != "(":
+            if c[self.pos] != "(":
                 break
             _0 = self.r_group()
             if _0 is None:
@@ -7435,7 +8515,7 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
-            if t[self.pos] != "(":
+            if c[self.pos] != "(":
                 break
             _0 = self.r_genexp()
             if _0 is None:
@@ -7444,11 +8524,11 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h78(self):
+    def _h66(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            if t[self.pos] != "[":
+            if c[self.pos] != "[":
                 break
             _0 = self.r_list()
             if _0 is None:
@@ -7456,7 +8536,7 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
-            if t[self.pos] != "[":
+            if c[self.pos] != "[":
                 break
             _0 = self.r_listcomp()
             if _0 is None:
@@ -7465,11 +8545,11 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h79(self):
+    def _h67(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            if t[self.pos] != "{":
+            if c[self.pos] != "{":
                 break
             _0 = self.r_dict()
             if _0 is None:
@@ -7477,7 +8557,7 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
-            if t[self.pos] != "{":
+            if c[self.pos] != "{":
                 break
             _0 = self.r_set()
             if _0 is None:
@@ -7485,7 +8565,7 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
-            if t[self.pos] != "{":
+            if c[self.pos] != "{":
                 break
             _0 = self.r_dictcomp()
             if _0 is None:
@@ -7493,7 +8573,7 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
-            if t[self.pos] != "{":
+            if c[self.pos] != "{":
                 break
             _0 = self.r_setcomp()
             if _0 is None:
@@ -7502,11 +8582,11 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h80(self):
+    def _h68(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
-            if t[self.pos] != "yield":
+            if c[self.pos] != "yield":
                 break
             _0 = self.r_yield_expr()
             if _0 is None:
@@ -7514,6 +8594,8 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
+            if c[self.pos] not in _F2:
+                break
             _0 = self.r_named_expression()
             if _0 is None:
                 break
@@ -7521,122 +8603,139 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h81(self):
+    def _h69(self):
+        c = self.cls
         res = []
         while True:
-            v = self.r_lambda_param_no_default()
+            v = self.r_lambda_param_no_default() if c[self.pos] in _F8 else None
+            if v is None:
+                return res
+            res.append(v)
+
+    def _h70(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self.r_lambda_param_with_default() if c[self.pos] in _F8 else None
+            if v is None:
+                return res
+            res.append(v)
+
+    def _h71(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self.r_lambda_param_with_default() if c[self.pos] in _F8 else None
+            if v is None:
+                return res
+            res.append(v)
+
+    def _h72(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self.r_lambda_param_no_default() if c[self.pos] in _F8 else None
+            if v is None:
+                return res or None
+            res.append(v)
+
+    def _h73(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self.r_lambda_param_with_default() if c[self.pos] in _F8 else None
+            if v is None:
+                return res
+            res.append(v)
+
+    def _h74(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self.r_lambda_param_with_default() if c[self.pos] in _F8 else None
+            if v is None:
+                return res or None
+            res.append(v)
+
+    def _h75(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self.r_lambda_param_no_default() if c[self.pos] in _F8 else None
+            if v is None:
+                return res or None
+            res.append(v)
+
+    def _h76(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self.r_lambda_param_no_default() if c[self.pos] in _F8 else None
+            if v is None:
+                return res or None
+            res.append(v)
+
+    def _h77(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self.r_lambda_param_no_default() if c[self.pos] in _F8 else None
+            if v is None:
+                return res
+            res.append(v)
+
+    def _h78(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self.r_lambda_param_with_default() if c[self.pos] in _F8 else None
+            if v is None:
+                return res or None
+            res.append(v)
+
+    def _h79(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self.r_lambda_param_no_default() if c[self.pos] in _F8 else None
+            if v is None:
+                return res
+            res.append(v)
+
+    def _h80(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self.r_lambda_param_with_default() if c[self.pos] in _F8 else None
+            if v is None:
+                return res or None
+            res.append(v)
+
+    def _h81(self):
+        c = self.cls
+        res = []
+        while True:
+            v = self.r_lambda_param_maybe_default() if c[self.pos] in _F8 else None
             if v is None:
                 return res
             res.append(v)
 
     def _h82(self):
+        c = self.cls
         res = []
         while True:
-            v = self.r_lambda_param_with_default()
+            v = self.r_lambda_param_maybe_default() if c[self.pos] in _F8 else None
             if v is None:
-                return res
+                return res or None
             res.append(v)
 
     def _h83(self):
-        res = []
-        while True:
-            v = self.r_lambda_param_with_default()
-            if v is None:
-                return res
-            res.append(v)
-
-    def _h84(self):
-        res = []
-        while True:
-            v = self.r_lambda_param_no_default()
-            if v is None:
-                return res or None
-            res.append(v)
-
-    def _h85(self):
-        res = []
-        while True:
-            v = self.r_lambda_param_with_default()
-            if v is None:
-                return res
-            res.append(v)
-
-    def _h86(self):
-        res = []
-        while True:
-            v = self.r_lambda_param_with_default()
-            if v is None:
-                return res or None
-            res.append(v)
-
-    def _h87(self):
-        res = []
-        while True:
-            v = self.r_lambda_param_no_default()
-            if v is None:
-                return res or None
-            res.append(v)
-
-    def _h88(self):
-        res = []
-        while True:
-            v = self.r_lambda_param_no_default()
-            if v is None:
-                return res or None
-            res.append(v)
-
-    def _h89(self):
-        res = []
-        while True:
-            v = self.r_lambda_param_no_default()
-            if v is None:
-                return res
-            res.append(v)
-
-    def _h90(self):
-        res = []
-        while True:
-            v = self.r_lambda_param_with_default()
-            if v is None:
-                return res or None
-            res.append(v)
-
-    def _h91(self):
-        res = []
-        while True:
-            v = self.r_lambda_param_no_default()
-            if v is None:
-                return res
-            res.append(v)
-
-    def _h92(self):
-        res = []
-        while True:
-            v = self.r_lambda_param_with_default()
-            if v is None:
-                return res or None
-            res.append(v)
-
-    def _h93(self):
-        res = []
-        while True:
-            v = self.r_lambda_param_maybe_default()
-            if v is None:
-                return res
-            res.append(v)
-
-    def _h94(self):
-        res = []
-        while True:
-            v = self.r_lambda_param_maybe_default()
-            if v is None:
-                return res or None
-            res.append(v)
-
-    def _h95(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F7:
+                break
             v_y = self.r_star_named_expression()
             if v_y is None:
                 break
@@ -7644,13 +8743,14 @@ class Parser(Actions):
             if t[_1] != ",":
                 break
             self.pos = _1 + 1
-            v_z = self.r_star_named_expressions()
+            v_z = self.r_star_named_expressions() if c[self.pos] in _F7 else None
             return self.seq_insert_in_front(v_y, v_z)
         self.pos = _m
         return None
 
-    def _h96(self):
-        v = self.r_double_starred_kvpair()
+    def _h84(self):
+        c = self.cls
+        v = self.r_double_starred_kvpair() if c[self.pos] in _F30 else None
         if v is None:
             return None
         res = [v]
@@ -7658,49 +8758,54 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self.r_double_starred_kvpair()
+            v = self.r_double_starred_kvpair() if c[self.pos] in _F30 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h97(self):
-        t = self.text
+    def _h85(self):
+        c = self.cls
         res = []
         while True:
-            v = self.r_for_if_clause() if t[self.pos] in ("async", "for") else None
+            v = self.r_for_if_clause() if c[self.pos] in ("async", "for") else None
             if v is None:
                 return res or None
             res.append(v)
 
-    def _h98(self):
-        t = self.text
+    def _h86(self):
+        c = self.cls
         res = []
         while True:
-            v = self._h127() if t[self.pos] == "if" else None
+            v = self._h115() if c[self.pos] == "if" else None
             if v is None:
                 return res
             res.append(v)
 
-    def _h99(self):
-        t = self.text
+    def _h87(self):
+        c = self.cls
         res = []
         while True:
-            v = self._h128() if t[self.pos] == "if" else None
+            v = self._h116() if c[self.pos] == "if" else None
             if v is None:
                 return res
             res.append(v)
 
-    def _h100(self):
+    def _h88(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if not (c[self.pos] in _F8 and t[self.pos + 1] in (":=",)):
+                break
             _0 = self.r_assignment_expression()
             if _0 is None:
                 break
             return _0
         self.pos = _m
         while True:
+            if c[self.pos] not in _F2:
+                break
             _0 = self.r_expression()
             if _0 is None:
                 break
@@ -7710,8 +8815,9 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h101(self):
-        v = self._h129()
+    def _h89(self):
+        c = self.cls
+        v = self._h117() if c[self.pos] in _F7 else None
         if v is None:
             return None
         res = [v]
@@ -7719,20 +8825,23 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self._h130()
+            v = self._h118() if c[self.pos] in _F7 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h102(self):
+    def _h90(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != ",":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F14:
+                break
             v_k = self.r_kwargs()
             if v_k is None:
                 break
@@ -7740,8 +8849,9 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h103(self):
-        v = self.r_kwarg_or_starred()
+    def _h91(self):
+        c = self.cls
+        v = self.r_kwarg_or_starred() if c[self.pos] in _F31 else None
         if v is None:
             return None
         res = [v]
@@ -7749,14 +8859,15 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self.r_kwarg_or_starred()
+            v = self.r_kwarg_or_starred() if c[self.pos] in _F31 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h104(self):
-        v = self.r_kwarg_or_double_starred()
+    def _h92(self):
+        c = self.cls
+        v = self.r_kwarg_or_double_starred() if c[self.pos] in _F32 else None
         if v is None:
             return None
         res = [v]
@@ -7764,14 +8875,15 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self.r_kwarg_or_double_starred()
+            v = self.r_kwarg_or_double_starred() if c[self.pos] in _F32 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h105(self):
-        v = self.r_kwarg_or_starred()
+    def _h93(self):
+        c = self.cls
+        v = self.r_kwarg_or_starred() if c[self.pos] in _F31 else None
         if v is None:
             return None
         res = [v]
@@ -7779,14 +8891,15 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self.r_kwarg_or_starred()
+            v = self.r_kwarg_or_starred() if c[self.pos] in _F31 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h106(self):
-        v = self.r_kwarg_or_double_starred()
+    def _h94(self):
+        c = self.cls
+        v = self.r_kwarg_or_double_starred() if c[self.pos] in _F32 else None
         if v is None:
             return None
         res = [v]
@@ -7794,23 +8907,24 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self.r_kwarg_or_double_starred()
+            v = self.r_kwarg_or_double_starred() if c[self.pos] in _F32 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h107(self):
-        t = self.text
+    def _h95(self):
+        c = self.cls
         res = []
         while True:
-            v = self._h131() if t[self.pos] == "," else None
+            v = self._h119() if c[self.pos] == "," else None
             if v is None:
                 return res
             res.append(v)
 
-    def _h108(self):
-        v = self.r_star_target()
+    def _h96(self):
+        c = self.cls
+        v = self.r_star_target() if c[self.pos] in _F6 else None
         if v is None:
             return None
         res = [v]
@@ -7818,26 +8932,29 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self.r_star_target()
+            v = self.r_star_target() if c[self.pos] in _F6 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h109(self):
-        t = self.text
+    def _h97(self):
+        c = self.cls
         res = []
         while True:
-            v = self._h132() if t[self.pos] == "," else None
+            v = self._h120() if c[self.pos] == "," else None
             if v is None:
                 return res or None
             res.append(v)
 
-    def _h110(self):
+    def _h98(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             if t[self.pos] == "*":
+                break
+            if c[self.pos] not in _F6:
                 break
             _1 = self.r_star_target()
             if _1 is None:
@@ -7846,15 +8963,17 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h111(self):
+    def _h99(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F9:
+                break
             v_a = self.r_atom()
             if v_a is None:
                 break
             _p = self.pos
-            _ok = (self.r_t_lookahead() if t[self.pos] in ("(", ".", "[") else None) is None
+            _ok = (self.r_t_lookahead() if c[self.pos] in ("(", ".", "[") else None) is None
             self.pos = _p
             if _ok:
                 break
@@ -7862,8 +8981,9 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h112(self):
-        v = self.r_del_target()
+    def _h100(self):
+        c = self.cls
+        v = self.r_del_target() if c[self.pos] in _F9 else None
         if v is None:
             return None
         res = [v]
@@ -7871,14 +8991,15 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self.r_del_target()
+            v = self.r_del_target() if c[self.pos] in _F9 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h113(self):
-        v = self.r_expression()
+    def _h101(self):
+        c = self.cls
+        v = self.r_expression() if c[self.pos] in _F2 else None
         if v is None:
             return None
         res = [v]
@@ -7886,14 +9007,15 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self.r_expression()
+            v = self.r_expression() if c[self.pos] in _F2 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h114(self):
-        v = self.r_expression()
+    def _h102(self):
+        c = self.cls
+        v = self.r_expression() if c[self.pos] in _F2 else None
         if v is None:
             return None
         res = [v]
@@ -7901,14 +9023,15 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self.r_expression()
+            v = self.r_expression() if c[self.pos] in _F2 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h115(self):
-        v = self.r_expression()
+    def _h103(self):
+        c = self.cls
+        v = self.r_expression() if c[self.pos] in _F2 else None
         if v is None:
             return None
         res = [v]
@@ -7916,14 +9039,15 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self.r_expression()
+            v = self.r_expression() if c[self.pos] in _F2 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h116(self):
-        v = self.r_expression()
+    def _h104(self):
+        c = self.cls
+        v = self.r_expression() if c[self.pos] in _F2 else None
         if v is None:
             return None
         res = [v]
@@ -7931,16 +9055,19 @@ class Parser(Actions):
             p = self.pos
             if self.tok(",") is None:
                 return res
-            v = self.r_expression()
+            v = self.r_expression() if c[self.pos] in _F2 else None
             if v is None:
                 self.pos = p
                 return res
             res.append(v)
 
-    def _h117(self):
+    def _h105(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F6:
+                break
             v_z = self.r_star_targets()
             if v_z is None:
                 break
@@ -7952,7 +9079,7 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h118(self):
+    def _h106(self):
         _m = self.pos
         t = self.text
         while True:
@@ -7971,7 +9098,7 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h119(self):
+    def _h107(self):
         _m = self.pos
         t = self.text
         while True:
@@ -7990,14 +9117,17 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h120(self):
+    def _h108(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "@":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_f = self.r_named_expression()
             if v_f is None:
                 break
@@ -8009,14 +9139,17 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h121(self):
+    def _h109(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != ",":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F2:
+                break
             v_c = self.r_expression()
             if v_c is None:
                 break
@@ -8024,14 +9157,17 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h122(self):
+    def _h110(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != ",":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F7:
+                break
             v_c = self.r_star_expression()
             if v_c is None:
                 break
@@ -8039,14 +9175,17 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h123(self):
+    def _h111(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "or":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F21:
+                break
             v_c = self.r_conjunction()
             if v_c is None:
                 break
@@ -8054,14 +9193,17 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h124(self):
+    def _h112(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "and":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F21:
+                break
             v_c = self.r_inversion()
             if v_c is None:
                 break
@@ -8069,17 +9211,19 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h125(self):
+    def _h113(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F28:
+                break
             _0 = self.r_slice()
             if _0 is None:
                 break
             return _0
         self.pos = _m
         while True:
-            if t[self.pos] != "*":
+            if c[self.pos] != "*":
                 break
             _0 = self.r_starred_expression()
             if _0 is None:
@@ -8088,17 +9232,19 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h126(self):
+    def _h114(self):
         _m = self.pos
-        t = self.text
+        c = self.cls
         while True:
+            if c[self.pos] not in _F28:
+                break
             _0 = self.r_slice()
             if _0 is None:
                 break
             return _0
         self.pos = _m
         while True:
-            if t[self.pos] != "*":
+            if c[self.pos] != "*":
                 break
             _0 = self.r_starred_expression()
             if _0 is None:
@@ -8107,14 +9253,17 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h127(self):
+    def _h115(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "if":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F21:
+                break
             v_z = self.r_disjunction()
             if v_z is None:
                 break
@@ -8122,14 +9271,17 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h128(self):
+    def _h116(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != "if":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F21:
+                break
             v_z = self.r_disjunction()
             if v_z is None:
                 break
@@ -8137,11 +9289,12 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h129(self):
+    def _h117(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
-            if t[self.pos] != "*":
+            if c[self.pos] != "*":
                 break
             _0 = self.r_starred_expression()
             if _0 is None:
@@ -8149,7 +9302,9 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
-            _0 = self._h133()
+            if c[self.pos] not in _F2:
+                break
+            _0 = self._h121()
             if _0 is None:
                 break
             if t[self.pos] == "=":
@@ -8158,11 +9313,12 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h130(self):
+    def _h118(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
-            if t[self.pos] != "*":
+            if c[self.pos] != "*":
                 break
             _0 = self.r_starred_expression()
             if _0 is None:
@@ -8170,7 +9326,9 @@ class Parser(Actions):
             return _0
         self.pos = _m
         while True:
-            _0 = self._h134()
+            if c[self.pos] not in _F2:
+                break
+            _0 = self._h122()
             if _0 is None:
                 break
             if t[self.pos] == "=":
@@ -8179,14 +9337,17 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h131(self):
+    def _h119(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != ",":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F6:
+                break
             v_c = self.r_star_target()
             if v_c is None:
                 break
@@ -8194,14 +9355,17 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h132(self):
+    def _h120(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
             _0 = self.pos
             if t[_0] != ",":
                 break
             self.pos = _0 + 1
+            if c[self.pos] not in _F6:
+                break
             v_c = self.r_star_target()
             if v_c is None:
                 break
@@ -8209,16 +9373,21 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h133(self):
+    def _h121(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if not (c[self.pos] in _F8 and t[self.pos + 1] in (":=",)):
+                break
             _0 = self.r_assignment_expression()
             if _0 is None:
                 break
             return _0
         self.pos = _m
         while True:
+            if c[self.pos] not in _F2:
+                break
             _0 = self.r_expression()
             if _0 is None:
                 break
@@ -8228,16 +9397,21 @@ class Parser(Actions):
         self.pos = _m
         return None
 
-    def _h134(self):
+    def _h122(self):
         _m = self.pos
         t = self.text
+        c = self.cls
         while True:
+            if not (c[self.pos] in _F8 and t[self.pos + 1] in (":=",)):
+                break
             _0 = self.r_assignment_expression()
             if _0 is None:
                 break
             return _0
         self.pos = _m
         while True:
+            if c[self.pos] not in _F2:
+                break
             _0 = self.r_expression()
             if _0 is None:
                 break

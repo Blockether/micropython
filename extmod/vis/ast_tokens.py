@@ -137,7 +137,7 @@ def _string(data, i, size, formatted=False):
     raise SyntaxError("unterminated string literal")
 
 
-def _indentation(data, i, size, line, base, indents, tokens):
+def _indentation(data, i, size, line, base, indents, tokens, classes):
     # Compare both tab widths (8 and 1) to catch ambiguous indentation.
     width = alt = continued = 0
     while data[i] in b" \t\f\\":
@@ -166,9 +166,11 @@ def _indentation(data, i, size, line, base, indents, tokens):
                 raise IndentationError("too many levels of indentation")
             indents.append((width, alt))
             tokens.append(("<indent>", line, 0, line, i - base))
+            classes.append("<indent>")
         while width < indents[-1][0]:
             indents.pop()
             tokens.append(("<dedent>", line, i - base, line, i - base))
+            classes.append("<dedent>")
         if width != indents[-1][0]:
             raise IndentationError("unindent does not match outer indentation")
         if alt != indents[-1][1]:
@@ -177,7 +179,10 @@ def _indentation(data, i, size, line, base, indents, tokens):
     return i, line, base, True
 
 
-def tokenize(source, unicode_names=None):
+def tokenize(source, unicode_names=None, classes=None, keywords=()):
+    # classes gets one entry per token for the parser's first-token tests:
+    # "N" for a name that is not in keywords, "0" for a number, "S" for a
+    # string, "F" for a formatted string, else the token text.
     if isinstance(source, str):
         source = source.encode()
     if b"\x00" in source:
@@ -194,12 +199,16 @@ def tokenize(source, unicode_names=None):
     names = _NAME
     if unicode_names is None:
         unicode_names = {}
+    if classes is None:
+        classes = []
     line = 1
     i = base = 0
     logical_start = True
     while i < size:
         if logical_start:
-            i, line, base, logical_start = _indentation(data, i, size, line, base, indents, tokens)
+            i, line, base, logical_start = _indentation(
+                data, i, size, line, base, indents, tokens, classes
+            )
         c = data[i]
         kind = kinds[c]
         while kind == 4:
@@ -220,6 +229,7 @@ def tokenize(source, unicode_names=None):
                     raise SyntaxError("invalid line continuation")
             elif not stack and not logical_start:
                 tokens.append(("\n", line, i - base, line, i - base + 1))
+                classes.append("\n")
                 logical_start = True
             line += 1
             i += 1
@@ -235,7 +245,9 @@ def tokenize(source, unicode_names=None):
                 and i - start <= 2
                 and data[start:i].lower() in (b"r", b"b", b"f", b"u", b"br", b"rb", b"fr", b"rf")
             ):
-                i = _string(data, i, size, b"f" in data[start:i].lower())
+                formatted = b"f" in data[start:i].lower()
+                i = _string(data, i, size, formatted)
+                classes.append("F" if formatted else "S")
             else:
                 name = data[start:i].decode()
                 if len(name) != i - start and name not in unicode_names:
@@ -243,12 +255,15 @@ def tokenize(source, unicode_names=None):
                     # Grammar checks use the original spelling, even for names like ｉｆ.
                     unicode_names[name] = sys._vis_identifier(name)
                 tokens.append((name, row, col, row, i - base))
+                classes.append(name if name in keywords else "N")
                 continue
         elif kind == 3:
             i = _string(data, i, size)
+            classes.append("S")
         elif kind == 1 or (c == 46 and 48 <= data[i + 1] <= 57):
             i = _number(data, i)
             tokens.append((data[start:i].decode(), row, col, row, i - base))
+            classes.append("0")
             continue
         else:
             i += 1
@@ -269,6 +284,7 @@ def tokenize(source, unicode_names=None):
                 i += 1
             text = chr(c) if i == start + 1 else data[start:i].decode()
             tokens.append((text, row, col, row, i - base))
+            classes.append(text)
             continue
         raw = data[start:i]
         if b"\n" in raw:
@@ -279,9 +295,12 @@ def tokenize(source, unicode_names=None):
         raise SyntaxError("unclosed bracket")
     if not logical_start:
         tokens.append(("\n", line, size - base, line, size - base))
+        classes.append("\n")
     for _ in indents[1:]:
         tokens.append(("<dedent>", line, size - base, line, size - base))
+        classes.append("<dedent>")
     tokens.append(("", line, size - base, line, size - base))
+    classes.append("")
     return tokens
 
 

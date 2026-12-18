@@ -456,6 +456,9 @@ _TOKENS = {
     "ASYNC": "async",
     "AWAIT": "await",
 }
+# Token classes that ast_tokens.tokenize writes to Parser.cls. Keywords, soft
+# keywords and operators keep their text, so a NAME may also be a soft keyword.
+_CLASSES = {"NAME": "N", "NUMBER": "0", "STRING": "S", "FSTRING_START": "F"}
 # Strings arrive as whole tokens. The runtime decodes them like CPython's
 # string_parser.c, and f-string fields re-enter this parser.
 _OVERRIDE = {"strings"}
@@ -578,16 +581,19 @@ ANY = object()
 
 def negate(gate):
     """The opposite of a gate from Emitter.gate."""
-    if gate.startswith("t[self.pos] == "):
-        return "t[self.pos] != " + gate[len("t[self.pos] == ") :]
-    return "t[self.pos] not in " + gate[len("t[self.pos] in ") :]
+    if gate.startswith("("):
+        return "not " + gate
+    if gate.startswith("c[self.pos] == "):
+        return "c[self.pos] != " + gate[len("c[self.pos] == ") :]
+    return "c[self.pos] not in " + gate[len("c[self.pos] in ") :]
 
 
 def drop_unused_text(lines):
-    """Drop `t = self.text` from a method that never reads t."""
-    if any(re.search(r"\bt\[", line) for line in lines):
-        return lines
-    return [line for line in lines if line != "        t = self.text"]
+    """Drop `t = self.text` and `c = self.cls` from a method that never reads them."""
+    for var, line in (("t", "        t = self.text"), ("c", "        c = self.cls")):
+        if not any(re.search(r"\b%s\[" % var, x) for x in lines):
+            lines = [x for x in lines if x != line]
+    return lines
 
 
 def var_name(label, n, value):
@@ -607,10 +613,22 @@ class Emitter:
         self.helpers = []
         self.count = 0
         self.null = nullable_rules(rules)
+        self.soft = set(re.findall(r"\('soft', '(\w+)'\)", repr(rules)))
         self.edges = {
             n: first(("group", alts), self.null, set()) & set(rules) for n, alts in rules.items()
         }
         self.fs = self.first_sets()
+        self.pairs = {}
+        for n, alts in rules.items():
+            seconds = set()
+            for items, _ in alts:
+                if len(items) < 2 or items[0][1] != ("ref", "NAME"):
+                    break
+                if self.token(items[1][1]) is None:
+                    break
+                seconds.add(self.token(items[1][1]))
+            else:
+                self.pairs[n] = tuple(sorted(seconds))
         self.gates = {}
         self.fastpaths = {n: self.chain(n) for n in _FAST}
         assert None not in self.fastpaths.values()
@@ -647,6 +665,10 @@ class Emitter:
 
     def item_first(self, it):
         k = it[0]
+        if k == "ref" and it[1] in _CLASSES:
+            return self.classes(it[1])
+        if k == "ref" and it[1] == "strings":
+            return {"S", "F"}
         text = self.token(it)
         if text is not None:
             return {text}
@@ -667,12 +689,42 @@ class Emitter:
         f = self.item_first(it)
         if ANY in f or not f:
             return None
+        if it[0] == "ref" and it[1] in self.pairs:
+            # Every alternative starts with NAME and a token: test both.
+            return "(%s and t[self.pos + 1] in %r)" % (self.test(f), self.pairs[it[1]])
+        return self.test(f)
+
+    def classes(self, token):
+        """The classes of a NAME, NUMBER, STRING or FSTRING_START token."""
+        if token == "NAME":
+            return {"N"} | self.soft
+        return {_CLASSES[token]}
+
+    def test(self, f):
+        """Code for a test that the class of the next token is in f."""
         f = tuple(sorted(f))
         if len(f) == 1:
-            return "t[self.pos] == %r" % f[0]
+            return "c[self.pos] == %r" % f[0]
         if len(f) <= 3:
-            return "t[self.pos] in %r" % (f,)
-        return "t[self.pos] in %s" % self.gate_set(f)
+            return "c[self.pos] in %r" % (f,)
+        return "c[self.pos] in %s" % self.gate_set(f)
+
+    def exact(self, it):
+        """A test equal to matching it at the next token, or None: tokens and classes only."""
+        if it[0] == "ref" and it[1] in _CLASSES:
+            return self.test(self.classes(it[1]))
+        if it[0] == "group" and all(len(items) == 1 for items, _ in it[1]):
+            f = set()
+            for items, _ in it[1]:
+                x = items[0][1]
+                if x[0] == "ref" and x[1] in _CLASSES:
+                    f |= self.classes(x[1])
+                elif self.token(x) is not None:
+                    f.add(self.token(x))
+                else:
+                    return None
+            return self.test(f)
+        return None
 
     def chain(self, top, bottom="primary"):
         """(prefix, stop) token sets for a fast path from top to bottom, or None.
@@ -700,7 +752,7 @@ class Emitter:
                 for items, action in alts
                 if len(items) == 1 and not action and items[0][1][0] == "ref"
             ]
-            plain = [x for x in plain if x in self.rules and ANY in self.fs[x]]
+            plain = [x for x in plain if x in self.rules and "N" in self.fs[x]]
             if len(plain) != 1:
                 return None
             nxt = plain[0]
@@ -725,9 +777,9 @@ class Emitter:
         sets = self.fastpaths.get(name)
         if sets is None:
             return
-        w("        if t[_m] not in %s:" % self.gate_set(sets[0]))
+        w("        if c[_m] not in %s:" % self.gate_set(sets[0]))
         w("            v = self.r_primary()")
-        w("            if v is None or t[self.pos] not in %s:" % self.gate_set(sets[1]))
+        w("            if v is None or c[self.pos] not in %s:" % self.gate_set(sets[1]))
         if key is not None:
             w("                self.memo[_k] = (v, self.pos)")
         w("                return v")
@@ -776,6 +828,7 @@ class Emitter:
             w("            self.pos = m[1]")
             w("            return m[0]")
         w("        t = self.text")
+        w("        c = self.cls")
         self.fast(name, w, True if memo else None)
         if name == "primary" and self.fastpaths:
             w("        pp = self._pp")
@@ -793,7 +846,7 @@ class Emitter:
         for items, _ in rec:
             gate |= self.seq_first([it for _, it in items[1:]])
         if gate and ANY not in gate:
-            w("            if t[_e] not in %r:" % (tuple(sorted(gate)),))
+            w("            if c[_e] not in %r:" % (tuple(sorted(gate)),))
             w("                break")
         w("            _d = 0")
         w("            nxt = None")
@@ -889,6 +942,8 @@ class Emitter:
             i = j
         if any(re.search(r"\bt\[", line) for line in body):
             w("        t = self.text")
+        if any(re.search(r"\bc\[", line) for line in body):
+            w("        c = self.cls")
         for line in body:
             w(line)
         for line in fail:
@@ -911,8 +966,16 @@ class Emitter:
         w("        while True:")
         value = CTrans(action).run() if action else None
         values = []
+        gated = False
+        if len(items) > 1 and items[0][1] == ("ref", "NAME"):
+            nxt = self.token(items[1][1])
+            if nxt is not None:
+                # NAME takes one token, so check the one after it first.
+                w("            if %s or t[self.pos + 1] != %r:" % (negate(self.test(self.classes("NAME"))), nxt))
+                w("                break")
+                gated = True
         for n, (label, it) in enumerate(items):
-            self.item(var_name(label, n, value), it, w, values)
+            self.item(var_name(label, n, value), it, w, values, not (gated and n == 0))
         self.success(value, values, w, key)
         w("        self.pos = _m")
         if cut:
@@ -940,7 +1003,7 @@ class Emitter:
         w("            break")
         w("        self.pos = _m")
 
-    def item(self, var, it, w, values):
+    def item(self, var, it, w, values, gated=True):
         k = it[0]
         if k == "cut":
             w("            _cut = 1")
@@ -958,6 +1021,11 @@ class Emitter:
                 return
             if text is not None:
                 w("            if t[self.pos] %s %r:" % ("!=" if k == "pos" else "==", text))
+                w("                break")
+                return
+            exact = self.exact(inner)
+            if exact is not None:
+                w("            if %s%s:" % ("not " if k == "pos" else "", exact))
                 w("                break")
                 return
             w("            _p = self.pos")
@@ -987,7 +1055,7 @@ class Emitter:
             w("                break")
             w("            self.pos = %s + 1" % var)
             return
-        g = self.gate(it)
+        g = self.gate(it) if gated else None
         if g:
             w("            if %s:" % negate(g))
             w("                break")
@@ -1053,6 +1121,7 @@ class Emitter:
         k = it[0]
         if k != "group":
             w("        t = self.text")
+            w("        c = self.cls")
         if k == "group":
             self.alts(it[1], w)
         elif k == "opt":
@@ -1128,6 +1197,7 @@ def generate():
     lines = [HEADER]
     lines += ["_%s = _A.%s()" % (s, s) for s in used]
     lines.append("KEYWORDS = frozenset(%r)" % (keywords,))
+    lines.append("SOFT_KEYWORDS = frozenset(%r)" % (sorted(em.soft),))
     lines.append("_new = object.__new__")
     for cls in sorted(set(re.findall(r"\b_new_(\w+)\(", code))):
         fields = FIELDS[cls]
@@ -1135,10 +1205,14 @@ def generate():
         lines.append("    n = _new(_A.%s)" % cls)
         lines += ["    n.%s = %s" % (f, f) for f in fields]
         lines.append("    return n")
+
     lines.append("")
     lines += ["%s = {%s}" % (v, ", ".join(map(repr, f))) for f, v in em.gates.items()]
     lines.append("\n\nclass Parser(Actions):")
     lines.append("    keywords = KEYWORDS")
+    lines.append("    soft = SOFT_KEYWORDS")
+    # Names that ast_tokens classes by their text.
+    lines.append("    named = KEYWORDS | SOFT_KEYWORDS")
     # Last primary that a fast path parsed: (start, node, end).
     lines.append("    _pp = (-1, None, 0)\n")
     lines.append(code)

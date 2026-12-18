@@ -370,6 +370,32 @@ def boundaries():
         yield "exec", declaration.format(params) + "\n"
 
 
+_CLOSE = str.maketrans("([{", ")]}")
+
+
+def limits():
+    # CPython's limits: 200 open brackets in the tokenizer, MAXSTACK 6000 parser
+    # levels. Compared by error or node count: deep trees are too deep to dump.
+    for depth in (100, 150, 199, 200, 201):
+        for left, right in (("(", ")"), ("[", "]"), ("{", "}"), ("f(", ")")):
+            yield "eval", left * depth + "1" + right * depth
+        mixed = "[{(" * 67
+        yield "eval", mixed[:depth] + "1" + mixed[:depth].translate(_CLOSE)[::-1]
+        yield "exec", "x = " + "[" * depth + "]" * depth + "\n"
+        yield "exec", "x = " + "[\n" * depth + "]" * depth + "\n"
+    for depth in (1000, 5000, 7000):
+        for prefix in ("-", "~", "+", "not "):
+            yield "eval", prefix * depth + "x"
+        yield "eval", "a if b else " * depth + "c"
+        yield "exec", "x = " + "-" * depth + "1\n"
+    for depth in (1000, 2500, 3500):
+        yield "eval", "lambda:" * depth + "1"
+        yield "eval", "2" + "**2" * depth
+    for depth in (1000, 5000):
+        for item in ("+1", ".b", "()", "[0]", "(x)", "<y"):
+            yield "eval", "a" + item * depth
+
+
 def productions():
     # Read flat alternatives from the pinned grammar. Skip PEG predicates,
     # groups and gathers. Take one item for + and include trailing optionals.
@@ -465,10 +491,28 @@ def reference(mode, source, locations):
         return None
 
 
+def measure(mode, source):
+    try:
+        return "nodes %d" % sum(1 for _ in ast.walk(ast.parse(source, mode=mode)))
+    except SyntaxError as exc:
+        return "SyntaxError: " + exc.args[0]
+    except (MemoryError, RecursionError) as exc:
+        return type(exc).__name__ + ": " + str(exc)
+
+
 DRIVER = """
 import ast, json, sys
 for line in sys.stdin:
     mode, src, locations, roundtrip = json.loads(line)
+    if locations is None:
+        try:
+            result = ["nodes %d" % sum(1 for _ in ast.walk(ast.parse(src, mode=mode)))]
+        except SyntaxError as exc:
+            result = ["SyntaxError: " + exc.args[0]]
+        except Exception as exc:
+            result = [type(exc).__name__ + ": " + str(exc)]
+        print(json.dumps(result))
+        continue
     try:
         tree = ast.parse(src, mode=mode, type_comments=True)
         result = [ast.dump(tree, include_attributes=locations)]
@@ -515,9 +559,17 @@ def main():
         if key not in seen:
             seen.add(key)
             rows.append((*key, reference(*key, args.locations)))
+    measured = set()
+    for key in () if args.fuzz else limits():
+        if key not in seen:
+            seen.add(key)
+            measured.add(key)
+            rows.append((*key, measure(*key)))
     if args.emit:
         for mode, source, expected in rows:
             row = dict(mode=mode, source=source, dump=expected)
+            if (mode, source) in measured:
+                row = dict(mode=mode, source=source, measure=expected)
             if args.fuzz:
                 row["unparse"] = unparse(mode, source) if expected else None
             print(json.dumps(row))
@@ -525,7 +577,8 @@ def main():
     if not args.exe:
         parser.error("pass the staged interpreter or --emit")
     requests = "".join(
-        json.dumps([m, s, args.locations, args.roundtrip]) + "\n" for m, s, _ in rows
+        json.dumps([m, s, None if (m, s) in measured else args.locations, args.roundtrip]) + "\n"
+        for m, s, _ in rows
     )
     output = subprocess.run(
         [args.exe, "-X", "heapsize=32m", "-c", DRIVER],
@@ -541,7 +594,9 @@ def main():
     for (mode, source, expected), line in zip(rows, output.stdout.splitlines(), strict=True):
         response = json.loads(line)
         actual = response[0] if response is not None else None
-        if actual == expected and expected is not None and args.fuzz:
+        if (mode, source) in measured:
+            pass
+        elif actual == expected and expected is not None and args.fuzz:
             expected = unparse(mode, source)
             actual = response[1] if len(response) == 2 else None
         elif actual == expected and expected is not None and args.roundtrip:
@@ -562,7 +617,7 @@ def main():
                     kind = "unparse spelling"
                 samples.setdefault(kind, []).append((len(source), mode, source, expected, actual))
             elif errors <= 15:
-                print(repr(source), "expected", str(expected)[:180], "got", str(actual)[:180])
+                print(repr(source[:60]), "expected", str(expected)[:180], "got", str(actual)[:180])
     for kind, examples in samples.items():
         print(kind, len(examples))
         for _, mode, source, expected, actual in sorted(examples)[:3]:

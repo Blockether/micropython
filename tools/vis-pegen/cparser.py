@@ -481,8 +481,7 @@ class CEmitter(G.Emitter):
     def clr_rule(self, name, rec, base, w):
         memo = name not in G._NO_MEMO
         key = self.ids[name] if memo else None
-        w("static mp_obj_t r_%s(P *p) {" % name)
-        w("    MP_STACK_CHECK();")
+        w("static mp_obj_t b_%s(P *p) {" % name)
         w("    int _m = p->pos;")
         if memo:
             self.memo_get(key, w)
@@ -543,14 +542,26 @@ class CEmitter(G.Emitter):
         w("")
 
     def crule(self, name, alts, w):
+        self.cbody(name, alts, w)
+        # CPython's pegen counts each rule call against MAXSTACK; a left-recursive
+        # rule counts twice, for the rule and its _raw function.
+        n = 2 if name in self.lead else 1
+        w("static mp_obj_t r_%s(P *p) {" % name)
+        w("    enter(p, %d);" % n)
+        w("    mp_obj_t v = b_%s(p);" % name)
+        w("    p->level -= %d;" % n)
+        w("    return v;")
+        w("}")
+        w("")
+
+    def cbody(self, name, alts, w):
         split = self.direct_lr(name, alts) if name in self.lead else None
         if split:
             self.clr_rule(name, split[0], split[1], w)
             return
         if name in self.lead:
             key = self.ids[name]
-            w("static mp_obj_t r_%s(P *p) {" % name)
-            w("    MP_STACK_CHECK();")
+            w("static mp_obj_t b_%s(P *p) {" % name)
             w("    int mark = p->pos;")
             w("    mp_obj_t last = mp_const_none;")
             w("    if (memo_get(p, mark, %d, &last)) {" % key)
@@ -575,8 +586,7 @@ class CEmitter(G.Emitter):
             w("static mp_obj_t l_%s(P *p) {" % name)
             self.calts(alts, w, name=name)
         else:
-            w("static mp_obj_t r_%s(P *p) {" % name)
-            w("    MP_STACK_CHECK();")
+            w("static mp_obj_t b_%s(P *p) {" % name)
             key = self.ids[name] if name in self.memo and name not in G._NO_MEMO else None
             self.calts(alts, w, key, name)
         w("}")
@@ -721,6 +731,7 @@ typedef struct {
     int used;
     int cap;
     int pos;
+    int level;
     int pp_m;
     int pp_end;
     mp_obj_t pp_v;
@@ -767,6 +778,19 @@ static mp_obj_t append(mp_obj_t list, mp_obj_t value) {
     }
     mp_obj_list_append(list, value);
     return list;
+}
+
+// CPython's pegen MAXSTACK, with its error. The C stack check stays for
+// threads with small stacks.
+#define MAXSTACK 6000
+
+static void enter(P *p, int n) {
+    MP_STACK_CHECK();
+    p->level += n;
+    if (p->level > MAXSTACK) {
+        mp_raise_msg(&mp_type_MemoryError,
+            MP_ERROR_TEXT("Parser stack overflowed - Python source too complex to parse"));
+    }
 }
 
 static MP_NORETURN void syntax_error(const char *msg) {
@@ -999,6 +1023,7 @@ static mp_obj_t vis_pegen_run(mp_obj_t self, mp_obj_t root, mp_obj_t tables) {
     p.used = 0;
     p.pool = m_new(memo_t, p.cap);
     p.pos = mp_obj_get_int(mp_load_attr(self, MP_QSTR_pos));
+    p.level = 0;
     p.pp_m = -1;
     p.pp_end = 0;
     p.pp_v = mp_const_none;

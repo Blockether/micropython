@@ -177,6 +177,7 @@ typedef struct {
     int used;
     int cap;
     int pos;
+    int level;
     int pp_m;
     int pp_end;
     mp_obj_t pp_v;
@@ -223,6 +224,19 @@ static mp_obj_t append(mp_obj_t list, mp_obj_t value) {
     }
     mp_obj_list_append(list, value);
     return list;
+}
+
+// CPython's pegen MAXSTACK, with its error. The C stack check stays for
+// threads with small stacks.
+#define MAXSTACK 6000
+
+static void enter(P *p, int n) {
+    MP_STACK_CHECK();
+    p->level += n;
+    if (p->level > MAXSTACK) {
+        mp_raise_msg(&mp_type_MemoryError,
+            MP_ERROR_TEXT("Parser stack overflowed - Python source too complex to parse"));
+    }
 }
 
 static MP_NORETURN void syntax_error(const char *msg) {
@@ -712,8 +726,7 @@ static mp_obj_t h120(P *p);
 static mp_obj_t h121(P *p);
 static mp_obj_t h122(P *p);
 
-static mp_obj_t r_file(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t b_file(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -730,8 +743,14 @@ static mp_obj_t r_file(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_interactive(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_file(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_file(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_interactive(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -750,8 +769,14 @@ static mp_obj_t r_interactive(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_eval(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_interactive(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_interactive(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_eval(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -777,8 +802,14 @@ static mp_obj_t r_eval(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_func_type(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_eval(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_eval(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_func_type(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -817,8 +848,14 @@ static mp_obj_t r_func_type(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_statements(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_func_type(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_func_type(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_statements(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -837,8 +874,14 @@ static mp_obj_t r_statements(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_statement(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_statements(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_statements(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_statement(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -870,8 +913,14 @@ static mp_obj_t r_statement(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_statement_newline(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_statement(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_statement(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_statement_newline(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -927,8 +976,14 @@ static mp_obj_t r_statement_newline(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_simple_stmts(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_statement_newline(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_statement_newline(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_simple_stmts(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -974,8 +1029,14 @@ static mp_obj_t r_simple_stmts(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_simple_stmt(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_simple_stmts(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_simple_stmts(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_simple_stmt(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -1244,8 +1305,14 @@ static mp_obj_t r_simple_stmt(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_compound_stmt(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_simple_stmt(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_simple_stmt(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_compound_stmt(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -1376,8 +1443,14 @@ static mp_obj_t r_compound_stmt(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_assignment(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_compound_stmt(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_compound_stmt(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_assignment(P *p) {
     int _m = p->pos;
     (void)_m;
     if (!assign_line(p, _m)) {
@@ -1491,8 +1564,14 @@ static mp_obj_t r_assignment(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_annotated_rhs(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_assignment(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_assignment(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_annotated_rhs(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -1524,8 +1603,14 @@ static mp_obj_t r_annotated_rhs(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_augassign(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_annotated_rhs(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_annotated_rhs(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_augassign(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -1661,8 +1746,14 @@ static mp_obj_t r_augassign(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_return_stmt(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_augassign(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_augassign(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_return_stmt(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -1679,8 +1770,14 @@ static mp_obj_t r_return_stmt(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_raise_stmt(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_return_stmt(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_return_stmt(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_raise_stmt(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -1714,8 +1811,14 @@ static mp_obj_t r_raise_stmt(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_global_stmt(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_raise_stmt(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_raise_stmt(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_global_stmt(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -1738,8 +1841,14 @@ static mp_obj_t r_global_stmt(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_nonlocal_stmt(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_global_stmt(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_global_stmt(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_nonlocal_stmt(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -1762,8 +1871,14 @@ static mp_obj_t r_nonlocal_stmt(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_del_stmt(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_nonlocal_stmt(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_nonlocal_stmt(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_del_stmt(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -1789,8 +1904,14 @@ static mp_obj_t r_del_stmt(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_yield_stmt(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_del_stmt(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_del_stmt(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_yield_stmt(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -1809,8 +1930,14 @@ static mp_obj_t r_yield_stmt(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_assert_stmt(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_yield_stmt(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_yield_stmt(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_assert_stmt(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -1834,8 +1961,14 @@ static mp_obj_t r_assert_stmt(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_import_stmt(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_assert_stmt(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_assert_stmt(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_import_stmt(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -1867,8 +2000,14 @@ static mp_obj_t r_import_stmt(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_import_name(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_import_stmt(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_import_stmt(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_import_name(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -1891,8 +2030,14 @@ static mp_obj_t r_import_name(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_import_from(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_import_name(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_import_name(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_import_from(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -1958,8 +2103,14 @@ static mp_obj_t r_import_from(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_import_from_targets(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_import_from(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_import_from(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_import_from_targets(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -2015,8 +2166,14 @@ static mp_obj_t r_import_from_targets(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_import_from_as_names(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_import_from_targets(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_import_from_targets(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_import_from_as_names(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -2035,8 +2192,14 @@ static mp_obj_t r_import_from_as_names(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_import_from_as_name(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_import_from_as_names(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_import_from_as_names(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_import_from_as_name(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -2056,8 +2219,14 @@ static mp_obj_t r_import_from_as_name(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_dotted_as_names(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_import_from_as_name(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_import_from_as_name(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_dotted_as_names(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -2076,8 +2245,14 @@ static mp_obj_t r_dotted_as_names(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_dotted_as_name(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_dotted_as_names(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_dotted_as_names(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_dotted_as_name(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -2097,8 +2272,14 @@ static mp_obj_t r_dotted_as_name(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_dotted_name(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_dotted_as_name(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_dotted_as_name(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_dotted_name(P *p) {
     int _m = p->pos;
     {
         mp_obj_t _v;
@@ -2146,8 +2327,14 @@ static mp_obj_t r_dotted_name(P *p) {
     return res;
 }
 
-static mp_obj_t r_block(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_dotted_name(P *p) {
+    enter(p, 2);
+    mp_obj_t v = b_dotted_name(p);
+    p->level -= 2;
+    return v;
+}
+
+static mp_obj_t b_block(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -2206,8 +2393,14 @@ static mp_obj_t r_block(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_decorators(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_block(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_block(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_decorators(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -2226,8 +2419,14 @@ static mp_obj_t r_decorators(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_class_def(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_decorators(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_decorators(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_class_def(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -2266,8 +2465,14 @@ static mp_obj_t r_class_def(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_class_def_raw(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_class_def(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_class_def(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_class_def_raw(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -2303,8 +2508,14 @@ static mp_obj_t r_class_def_raw(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_function_def(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_class_def_raw(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_class_def_raw(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_function_def(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -2343,8 +2554,14 @@ static mp_obj_t r_function_def(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_function_def_raw(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_function_def(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_function_def(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_function_def_raw(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -2434,8 +2651,14 @@ static mp_obj_t r_function_def_raw(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_params(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_function_def_raw(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_function_def_raw(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_params(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -2454,8 +2677,14 @@ static mp_obj_t r_params(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_parameters(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_params(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_params(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_parameters(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -2546,8 +2775,14 @@ static mp_obj_t r_parameters(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_slash_no_default(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_parameters(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_parameters(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_slash_no_default(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -2594,8 +2829,14 @@ static mp_obj_t r_slash_no_default(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_slash_with_default(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_slash_no_default(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_slash_no_default(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_slash_with_default(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -2650,8 +2891,14 @@ static mp_obj_t r_slash_with_default(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_star_etc(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_slash_with_default(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_slash_with_default(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_star_etc(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -2736,8 +2983,14 @@ static mp_obj_t r_star_etc(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_kwds(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_star_etc(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_star_etc(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_kwds(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -2760,8 +3013,14 @@ static mp_obj_t r_kwds(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_param_no_default(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_kwds(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_kwds(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_param_no_default(P *p) {
     int _m = p->pos;
     (void)_m;
     do {
@@ -2797,8 +3056,14 @@ static mp_obj_t r_param_no_default(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_param_no_default_star_annotation(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_param_no_default(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_param_no_default(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_param_no_default_star_annotation(P *p) {
     int _m = p->pos;
     (void)_m;
     do {
@@ -2834,8 +3099,14 @@ static mp_obj_t r_param_no_default_star_annotation(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_param_with_default(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_param_no_default_star_annotation(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_param_no_default_star_annotation(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_param_with_default(P *p) {
     int _m = p->pos;
     (void)_m;
     do {
@@ -2873,6 +3144,51 @@ static mp_obj_t r_param_with_default(P *p) {
             if (v_c == mp_const_none) {
                 break;
             }
+            mp_obj_t v_tc = mp_const_none;
+            if (p->k[p->pos] != 9 /* ) */) {
+                break;
+            }
+            return act(p, 41, _m, 3, (mp_obj_t[]){v_a, v_c, v_tc});
+        } while (0);
+        (void)_e;
+    } while (0);
+    p->pos = _m;
+    return mp_const_none;
+}
+
+static mp_obj_t r_param_with_default(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_param_with_default(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_param_maybe_default(P *p) {
+    int _m = p->pos;
+    (void)_m;
+    do {
+        if (!IN(S8, p->k[p->pos])) {
+            break;
+        }
+        mp_obj_t _f = r_param(p);
+        if (_f == mp_const_none) {
+            break;
+        }
+        int _e = p->pos;
+        do {
+            mp_obj_t v_a = _f;
+            mp_obj_t v_c = ((p->k[p->pos] == 36 /* = */) ? r_default(p) : mp_const_none);
+            if (p->k[p->pos] != 16 /* , */) {
+                break;
+            }
+            p->pos++;
+            mp_obj_t v_tc = mp_const_none;
+            return act(p, 41, _m, 3, (mp_obj_t[]){v_a, v_c, v_tc});
+        } while (0);
+        p->pos = _e;
+        do {
+            mp_obj_t v_a = _f;
+            mp_obj_t v_c = ((p->k[p->pos] == 36 /* = */) ? r_default(p) : mp_const_none);
             mp_obj_t v_tc = mp_const_none;
             if (p->k[p->pos] != 9 /* ) */) {
                 break;
@@ -2886,46 +3202,13 @@ static mp_obj_t r_param_with_default(P *p) {
 }
 
 static mp_obj_t r_param_maybe_default(P *p) {
-    MP_STACK_CHECK();
-    int _m = p->pos;
-    (void)_m;
-    do {
-        if (!IN(S8, p->k[p->pos])) {
-            break;
-        }
-        mp_obj_t _f = r_param(p);
-        if (_f == mp_const_none) {
-            break;
-        }
-        int _e = p->pos;
-        do {
-            mp_obj_t v_a = _f;
-            mp_obj_t v_c = ((p->k[p->pos] == 36 /* = */) ? r_default(p) : mp_const_none);
-            if (p->k[p->pos] != 16 /* , */) {
-                break;
-            }
-            p->pos++;
-            mp_obj_t v_tc = mp_const_none;
-            return act(p, 41, _m, 3, (mp_obj_t[]){v_a, v_c, v_tc});
-        } while (0);
-        p->pos = _e;
-        do {
-            mp_obj_t v_a = _f;
-            mp_obj_t v_c = ((p->k[p->pos] == 36 /* = */) ? r_default(p) : mp_const_none);
-            mp_obj_t v_tc = mp_const_none;
-            if (p->k[p->pos] != 9 /* ) */) {
-                break;
-            }
-            return act(p, 41, _m, 3, (mp_obj_t[]){v_a, v_c, v_tc});
-        } while (0);
-        (void)_e;
-    } while (0);
-    p->pos = _m;
-    return mp_const_none;
+    enter(p, 1);
+    mp_obj_t v = b_param_maybe_default(p);
+    p->level -= 1;
+    return v;
 }
 
-static mp_obj_t r_param(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t b_param(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -2945,8 +3228,14 @@ static mp_obj_t r_param(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_param_star_annotation(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_param(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_param(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_param_star_annotation(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -2972,8 +3261,14 @@ static mp_obj_t r_param_star_annotation(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_annotation(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_param_star_annotation(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_param_star_annotation(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_annotation(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -2996,8 +3291,14 @@ static mp_obj_t r_annotation(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_star_annotation(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_annotation(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_annotation(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_star_annotation(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -3020,8 +3321,14 @@ static mp_obj_t r_star_annotation(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_default(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_star_annotation(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_star_annotation(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_default(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -3044,8 +3351,14 @@ static mp_obj_t r_default(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_if_stmt(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_default(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_default(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_if_stmt(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -3086,6 +3399,83 @@ static mp_obj_t r_if_stmt(P *p) {
     {
         do {
             if (p->k[p->pos] != 73 /* if */) {
+                break;
+            }
+            p->pos++;
+            if (!IN(S2, p->k[p->pos])) {
+                break;
+            }
+            mp_obj_t v_a = r_named_expression(p);
+            if (v_a == mp_const_none) {
+                break;
+            }
+            if (p->k[p->pos] != 27 /* : */) {
+                break;
+            }
+            p->pos++;
+            if (!IN(S13, p->k[p->pos])) {
+                break;
+            }
+            mp_obj_t v_b = r_block(p);
+            if (v_b == mp_const_none) {
+                break;
+            }
+            mp_obj_t v_c = ((p->k[p->pos] == 67 /* else */) ? r_else_block(p) : mp_const_none);
+            return at(p, node(p, OBJ(33), 3, (const qstr[]){MP_QSTR_test, MP_QSTR_body, MP_QSTR_orelse}, (mp_obj_t[]){v_a, or_list(v_b), or_list(v_c)}), _m);
+        } while (0);
+        p->pos = _m;
+    }
+    return mp_const_none;
+}
+
+static mp_obj_t r_if_stmt(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_if_stmt(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_elif_stmt(P *p) {
+    int _m = p->pos;
+    (void)_m;
+    {
+        do {
+            if (p->k[p->pos] != 66 /* elif */) {
+                break;
+            }
+            p->pos++;
+            if (!IN(S2, p->k[p->pos])) {
+                break;
+            }
+            mp_obj_t v_a = r_named_expression(p);
+            if (v_a == mp_const_none) {
+                break;
+            }
+            if (p->k[p->pos] != 27 /* : */) {
+                break;
+            }
+            p->pos++;
+            if (!IN(S13, p->k[p->pos])) {
+                break;
+            }
+            mp_obj_t v_b = r_block(p);
+            if (v_b == mp_const_none) {
+                break;
+            }
+            if (!(p->k[p->pos] == 66 /* elif */)) {
+                break;
+            }
+            mp_obj_t v_c = r_elif_stmt(p);
+            if (v_c == mp_const_none) {
+                break;
+            }
+            return at(p, node(p, OBJ(33), 3, (const qstr[]){MP_QSTR_test, MP_QSTR_body, MP_QSTR_orelse}, (mp_obj_t[]){v_a, or_list(v_b), singleton_seq(v_c)}), _m);
+        } while (0);
+        p->pos = _m;
+    }
+    {
+        do {
+            if (p->k[p->pos] != 66 /* elif */) {
                 break;
             }
             p->pos++;
@@ -3116,78 +3506,13 @@ static mp_obj_t r_if_stmt(P *p) {
 }
 
 static mp_obj_t r_elif_stmt(P *p) {
-    MP_STACK_CHECK();
-    int _m = p->pos;
-    (void)_m;
-    {
-        do {
-            if (p->k[p->pos] != 66 /* elif */) {
-                break;
-            }
-            p->pos++;
-            if (!IN(S2, p->k[p->pos])) {
-                break;
-            }
-            mp_obj_t v_a = r_named_expression(p);
-            if (v_a == mp_const_none) {
-                break;
-            }
-            if (p->k[p->pos] != 27 /* : */) {
-                break;
-            }
-            p->pos++;
-            if (!IN(S13, p->k[p->pos])) {
-                break;
-            }
-            mp_obj_t v_b = r_block(p);
-            if (v_b == mp_const_none) {
-                break;
-            }
-            if (!(p->k[p->pos] == 66 /* elif */)) {
-                break;
-            }
-            mp_obj_t v_c = r_elif_stmt(p);
-            if (v_c == mp_const_none) {
-                break;
-            }
-            return at(p, node(p, OBJ(33), 3, (const qstr[]){MP_QSTR_test, MP_QSTR_body, MP_QSTR_orelse}, (mp_obj_t[]){v_a, or_list(v_b), singleton_seq(v_c)}), _m);
-        } while (0);
-        p->pos = _m;
-    }
-    {
-        do {
-            if (p->k[p->pos] != 66 /* elif */) {
-                break;
-            }
-            p->pos++;
-            if (!IN(S2, p->k[p->pos])) {
-                break;
-            }
-            mp_obj_t v_a = r_named_expression(p);
-            if (v_a == mp_const_none) {
-                break;
-            }
-            if (p->k[p->pos] != 27 /* : */) {
-                break;
-            }
-            p->pos++;
-            if (!IN(S13, p->k[p->pos])) {
-                break;
-            }
-            mp_obj_t v_b = r_block(p);
-            if (v_b == mp_const_none) {
-                break;
-            }
-            mp_obj_t v_c = ((p->k[p->pos] == 67 /* else */) ? r_else_block(p) : mp_const_none);
-            return at(p, node(p, OBJ(33), 3, (const qstr[]){MP_QSTR_test, MP_QSTR_body, MP_QSTR_orelse}, (mp_obj_t[]){v_a, or_list(v_b), or_list(v_c)}), _m);
-        } while (0);
-        p->pos = _m;
-    }
-    return mp_const_none;
+    enter(p, 1);
+    mp_obj_t v = b_elif_stmt(p);
+    p->level -= 1;
+    return v;
 }
 
-static mp_obj_t r_else_block(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t b_else_block(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -3213,8 +3538,14 @@ static mp_obj_t r_else_block(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_while_stmt(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_else_block(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_else_block(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_while_stmt(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -3249,8 +3580,14 @@ static mp_obj_t r_while_stmt(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_for_stmt(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_while_stmt(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_while_stmt(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_for_stmt(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -3350,8 +3687,14 @@ static mp_obj_t r_for_stmt(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_with_stmt(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_for_stmt(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_for_stmt(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_with_stmt(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -3499,8 +3842,14 @@ static mp_obj_t r_with_stmt(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_with_item(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_with_stmt(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_with_stmt(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_with_item(P *p) {
     int _m = p->pos;
     (void)_m;
     do {
@@ -3541,8 +3890,14 @@ static mp_obj_t r_with_item(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_try_stmt(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_with_item(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_with_item(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_try_stmt(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -3633,8 +3988,14 @@ static mp_obj_t r_try_stmt(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_except_block(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_try_stmt(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_try_stmt(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_except_block(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -3690,8 +4051,14 @@ static mp_obj_t r_except_block(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_except_star_block(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_except_block(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_except_block(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_except_star_block(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -3730,8 +4097,14 @@ static mp_obj_t r_except_star_block(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_finally_block(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_except_star_block(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_except_star_block(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_finally_block(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -3757,8 +4130,14 @@ static mp_obj_t r_finally_block(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_match_stmt(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_finally_block(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_finally_block(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_match_stmt(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -3804,8 +4183,14 @@ static mp_obj_t r_match_stmt(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_subject_expr(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_match_stmt(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_match_stmt(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_subject_expr(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -3842,8 +4227,14 @@ static mp_obj_t r_subject_expr(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_case_block(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_subject_expr(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_subject_expr(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_case_block(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -3878,8 +4269,14 @@ static mp_obj_t r_case_block(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_guard(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_case_block(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_case_block(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_guard(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -3902,8 +4299,14 @@ static mp_obj_t r_guard(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_patterns(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_guard(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_guard(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_patterns(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -3935,8 +4338,14 @@ static mp_obj_t r_patterns(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_pattern(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_patterns(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_patterns(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_pattern(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -3968,8 +4377,14 @@ static mp_obj_t r_pattern(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_as_pattern(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_pattern(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_pattern(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_as_pattern(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -3999,8 +4414,14 @@ static mp_obj_t r_as_pattern(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_or_pattern(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_as_pattern(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_as_pattern(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_or_pattern(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4019,8 +4440,14 @@ static mp_obj_t r_or_pattern(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_closed_pattern(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_or_pattern(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_or_pattern(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_closed_pattern(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4169,8 +4596,14 @@ static mp_obj_t r_closed_pattern(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_literal_pattern(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_closed_pattern(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_closed_pattern(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_literal_pattern(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4248,8 +4681,14 @@ static mp_obj_t r_literal_pattern(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_literal_expr(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_literal_pattern(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_literal_pattern(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_literal_expr(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4327,8 +4766,14 @@ static mp_obj_t r_literal_expr(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_complex_number(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_literal_expr(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_literal_expr(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_complex_number(P *p) {
     int _m = p->pos;
     (void)_m;
     do {
@@ -4377,8 +4822,14 @@ static mp_obj_t r_complex_number(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_signed_number(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_complex_number(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_complex_number(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_signed_number(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4414,8 +4865,14 @@ static mp_obj_t r_signed_number(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_signed_real_number(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_signed_number(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_signed_number(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_signed_real_number(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4451,8 +4908,14 @@ static mp_obj_t r_signed_real_number(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_real_number(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_signed_real_number(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_signed_real_number(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_real_number(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4471,8 +4934,14 @@ static mp_obj_t r_real_number(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_imaginary_number(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_real_number(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_real_number(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_imaginary_number(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4491,8 +4960,14 @@ static mp_obj_t r_imaginary_number(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_capture_pattern(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_imaginary_number(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_imaginary_number(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_capture_pattern(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4511,8 +4986,14 @@ static mp_obj_t r_capture_pattern(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_pattern_capture_target(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_capture_pattern(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_capture_pattern(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_pattern_capture_target(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4537,8 +5018,14 @@ static mp_obj_t r_pattern_capture_target(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_wildcard_pattern(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_pattern_capture_target(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_pattern_capture_target(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_wildcard_pattern(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4554,8 +5041,14 @@ static mp_obj_t r_wildcard_pattern(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_value_pattern(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_wildcard_pattern(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_wildcard_pattern(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_value_pattern(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4577,8 +5070,14 @@ static mp_obj_t r_value_pattern(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_attr(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_value_pattern(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_value_pattern(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_attr(P *p) {
     int mark = p->pos;
     mp_obj_t last = mp_const_none;
     if (memo_get(p, mark, 81, &last)) {
@@ -4630,8 +5129,14 @@ static mp_obj_t l_attr(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_name_or_attr(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_attr(P *p) {
+    enter(p, 2);
+    mp_obj_t v = b_attr(p);
+    p->level -= 2;
+    return v;
+}
+
+static mp_obj_t b_name_or_attr(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4663,8 +5168,14 @@ static mp_obj_t r_name_or_attr(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_group_pattern(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_name_or_attr(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_name_or_attr(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_group_pattern(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4691,8 +5202,14 @@ static mp_obj_t r_group_pattern(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_sequence_pattern(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_group_pattern(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_group_pattern(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_sequence_pattern(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4728,8 +5245,14 @@ static mp_obj_t r_sequence_pattern(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_open_sequence_pattern(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_sequence_pattern(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_sequence_pattern(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_open_sequence_pattern(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4753,8 +5276,14 @@ static mp_obj_t r_open_sequence_pattern(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_maybe_sequence_pattern(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_open_sequence_pattern(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_open_sequence_pattern(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_maybe_sequence_pattern(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4776,8 +5305,14 @@ static mp_obj_t r_maybe_sequence_pattern(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_maybe_star_pattern(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_maybe_sequence_pattern(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_maybe_sequence_pattern(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_maybe_star_pattern(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4809,8 +5344,14 @@ static mp_obj_t r_maybe_star_pattern(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_star_pattern(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_maybe_star_pattern(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_maybe_star_pattern(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_star_pattern(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4864,8 +5405,14 @@ static mp_obj_t r_star_pattern(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_mapping_pattern(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_star_pattern(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_star_pattern(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_mapping_pattern(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4968,8 +5515,14 @@ static mp_obj_t r_mapping_pattern(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_items_pattern(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_mapping_pattern(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_mapping_pattern(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_items_pattern(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -4988,8 +5541,14 @@ static mp_obj_t r_items_pattern(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_key_value_pattern(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_items_pattern(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_items_pattern(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_key_value_pattern(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -5019,8 +5578,14 @@ static mp_obj_t r_key_value_pattern(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_double_star_pattern(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_key_value_pattern(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_key_value_pattern(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_double_star_pattern(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -5043,8 +5608,14 @@ static mp_obj_t r_double_star_pattern(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_class_pattern(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_double_star_pattern(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_double_star_pattern(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_class_pattern(P *p) {
     int _m = p->pos;
     (void)_m;
     do {
@@ -5154,8 +5725,14 @@ static mp_obj_t r_class_pattern(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_positional_patterns(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_class_pattern(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_class_pattern(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_positional_patterns(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -5174,8 +5751,14 @@ static mp_obj_t r_positional_patterns(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_keyword_patterns(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_positional_patterns(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_positional_patterns(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_keyword_patterns(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -5194,8 +5777,14 @@ static mp_obj_t r_keyword_patterns(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_keyword_pattern(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_keyword_patterns(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_keyword_patterns(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_keyword_pattern(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -5225,8 +5814,14 @@ static mp_obj_t r_keyword_pattern(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_type_alias(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_keyword_pattern(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_keyword_pattern(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_type_alias(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -5261,8 +5856,14 @@ static mp_obj_t r_type_alias(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_type_params(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_type_alias(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_type_alias(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_type_params(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -5289,8 +5890,14 @@ static mp_obj_t r_type_params(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_type_param_seq(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_type_params(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_type_params(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_type_param_seq(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -5312,8 +5919,14 @@ static mp_obj_t r_type_param_seq(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_type_param(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_type_param_seq(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_type_param_seq(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_type_param(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -5448,8 +6061,14 @@ static mp_obj_t r_type_param(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_type_param_bound(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_type_param(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_type_param(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_type_param_bound(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -5472,8 +6091,14 @@ static mp_obj_t r_type_param_bound(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_expressions(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_type_param_bound(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_type_param_bound(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_expressions(P *p) {
     int _m = p->pos;
     (void)_m;
     do {
@@ -5519,8 +6144,14 @@ static mp_obj_t r_expressions(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_expression(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_expressions(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_expressions(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_expression(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -5620,8 +6251,14 @@ static mp_obj_t r_expression(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_yield_expr(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_expression(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_expression(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_yield_expr(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -5659,8 +6296,14 @@ static mp_obj_t r_yield_expr(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_star_expressions(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_yield_expr(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_yield_expr(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_star_expressions(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -5723,8 +6366,14 @@ static mp_obj_t r_star_expressions(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_star_expression(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_star_expressions(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_star_expressions(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_star_expression(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -5760,8 +6409,14 @@ static mp_obj_t r_star_expression(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_star_named_expressions(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_star_expression(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_star_expression(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_star_named_expressions(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -5783,8 +6438,14 @@ static mp_obj_t r_star_named_expressions(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_star_named_expression(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_star_named_expressions(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_star_named_expressions(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_star_named_expression(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -5820,8 +6481,14 @@ static mp_obj_t r_star_named_expression(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_assignment_expression(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_star_named_expression(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_star_named_expression(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_assignment_expression(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -5856,8 +6523,14 @@ static mp_obj_t r_assignment_expression(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_named_expression(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_assignment_expression(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_assignment_expression(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_named_expression(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -5892,8 +6565,14 @@ static mp_obj_t r_named_expression(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_disjunction(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_named_expression(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_named_expression(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_disjunction(P *p) {
     int _m = p->pos;
     (void)_m;
     do {
@@ -5927,8 +6606,14 @@ static mp_obj_t r_disjunction(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_conjunction(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_disjunction(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_disjunction(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_conjunction(P *p) {
     int _m = p->pos;
     (void)_m;
     do {
@@ -5962,8 +6647,14 @@ static mp_obj_t r_conjunction(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_inversion(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_conjunction(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_conjunction(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_inversion(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -5999,8 +6690,14 @@ static mp_obj_t r_inversion(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_comparison(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_inversion(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_inversion(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_comparison(P *p) {
     int _m = p->pos;
     (void)_m;
     do {
@@ -6034,8 +6731,14 @@ static mp_obj_t r_comparison(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_compare_op_bitwise_or_pair(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_comparison(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_comparison(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_compare_op_bitwise_or_pair(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -6171,8 +6874,14 @@ static mp_obj_t r_compare_op_bitwise_or_pair(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_eq_bitwise_or(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_compare_op_bitwise_or_pair(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_compare_op_bitwise_or_pair(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_eq_bitwise_or(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -6195,8 +6904,14 @@ static mp_obj_t r_eq_bitwise_or(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_noteq_bitwise_or(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_eq_bitwise_or(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_eq_bitwise_or(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_noteq_bitwise_or(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -6221,8 +6936,14 @@ static mp_obj_t r_noteq_bitwise_or(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_lte_bitwise_or(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_noteq_bitwise_or(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_noteq_bitwise_or(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_lte_bitwise_or(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -6245,8 +6966,14 @@ static mp_obj_t r_lte_bitwise_or(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_lt_bitwise_or(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_lte_bitwise_or(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_lte_bitwise_or(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_lt_bitwise_or(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -6269,8 +6996,14 @@ static mp_obj_t r_lt_bitwise_or(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_gte_bitwise_or(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_lt_bitwise_or(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_lt_bitwise_or(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_gte_bitwise_or(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -6293,8 +7026,14 @@ static mp_obj_t r_gte_bitwise_or(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_gt_bitwise_or(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_gte_bitwise_or(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_gte_bitwise_or(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_gt_bitwise_or(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -6317,8 +7056,14 @@ static mp_obj_t r_gt_bitwise_or(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_notin_bitwise_or(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_gt_bitwise_or(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_gt_bitwise_or(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_notin_bitwise_or(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -6345,8 +7090,14 @@ static mp_obj_t r_notin_bitwise_or(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_in_bitwise_or(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_notin_bitwise_or(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_notin_bitwise_or(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_in_bitwise_or(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -6369,8 +7120,14 @@ static mp_obj_t r_in_bitwise_or(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_isnot_bitwise_or(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_in_bitwise_or(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_in_bitwise_or(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_isnot_bitwise_or(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -6397,8 +7154,14 @@ static mp_obj_t r_isnot_bitwise_or(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_is_bitwise_or(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_isnot_bitwise_or(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_isnot_bitwise_or(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_is_bitwise_or(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -6421,8 +7184,14 @@ static mp_obj_t r_is_bitwise_or(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_bitwise_or(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_is_bitwise_or(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_is_bitwise_or(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_bitwise_or(P *p) {
     int _m = p->pos;
     mp_obj_t res = r_bitwise_xor(p);
     if (res == mp_const_none) {
@@ -6462,8 +7231,14 @@ static mp_obj_t r_bitwise_or(P *p) {
     return res;
 }
 
-static mp_obj_t r_bitwise_xor(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_bitwise_or(P *p) {
+    enter(p, 2);
+    mp_obj_t v = b_bitwise_or(p);
+    p->level -= 2;
+    return v;
+}
+
+static mp_obj_t b_bitwise_xor(P *p) {
     int _m = p->pos;
     mp_obj_t res = r_bitwise_and(p);
     if (res == mp_const_none) {
@@ -6503,8 +7278,14 @@ static mp_obj_t r_bitwise_xor(P *p) {
     return res;
 }
 
-static mp_obj_t r_bitwise_and(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_bitwise_xor(P *p) {
+    enter(p, 2);
+    mp_obj_t v = b_bitwise_xor(p);
+    p->level -= 2;
+    return v;
+}
+
+static mp_obj_t b_bitwise_and(P *p) {
     int _m = p->pos;
     mp_obj_t res = r_shift_expr(p);
     if (res == mp_const_none) {
@@ -6544,8 +7325,14 @@ static mp_obj_t r_bitwise_and(P *p) {
     return res;
 }
 
-static mp_obj_t r_shift_expr(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_bitwise_and(P *p) {
+    enter(p, 2);
+    mp_obj_t v = b_bitwise_and(p);
+    p->level -= 2;
+    return v;
+}
+
+static mp_obj_t b_shift_expr(P *p) {
     int _m = p->pos;
     mp_obj_t res = r_sum(p);
     if (res == mp_const_none) {
@@ -6604,8 +7391,14 @@ static mp_obj_t r_shift_expr(P *p) {
     return res;
 }
 
-static mp_obj_t r_sum(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_shift_expr(P *p) {
+    enter(p, 2);
+    mp_obj_t v = b_shift_expr(p);
+    p->level -= 2;
+    return v;
+}
+
+static mp_obj_t b_sum(P *p) {
     int _m = p->pos;
     mp_obj_t res = r_term(p);
     if (res == mp_const_none) {
@@ -6664,8 +7457,14 @@ static mp_obj_t r_sum(P *p) {
     return res;
 }
 
-static mp_obj_t r_term(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_sum(P *p) {
+    enter(p, 2);
+    mp_obj_t v = b_sum(p);
+    p->level -= 2;
+    return v;
+}
+
+static mp_obj_t b_term(P *p) {
     int _m = p->pos;
     mp_obj_t res = r_factor(p);
     if (res == mp_const_none) {
@@ -6781,8 +7580,14 @@ static mp_obj_t r_term(P *p) {
     return res;
 }
 
-static mp_obj_t r_factor(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_term(P *p) {
+    enter(p, 2);
+    mp_obj_t v = b_term(p);
+    p->level -= 2;
+    return v;
+}
+
+static mp_obj_t b_factor(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -6852,8 +7657,14 @@ static mp_obj_t r_factor(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_power(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_factor(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_factor(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_power(P *p) {
     int _m = p->pos;
     (void)_m;
     do {
@@ -6891,8 +7702,14 @@ static mp_obj_t r_power(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_await_primary(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_power(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_power(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_await_primary(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -6928,8 +7745,14 @@ static mp_obj_t r_await_primary(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_primary(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_await_primary(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_await_primary(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_primary(P *p) {
     int _m = p->pos;
     if (p->pp_m == _m) {
         p->pos = p->pp_end;
@@ -7028,8 +7851,14 @@ static mp_obj_t r_primary(P *p) {
     return res;
 }
 
-static mp_obj_t r_slices(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_primary(P *p) {
+    enter(p, 2);
+    mp_obj_t v = b_primary(p);
+    p->level -= 2;
+    return v;
+}
+
+static mp_obj_t b_slices(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -7067,8 +7896,14 @@ static mp_obj_t r_slices(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_slice(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_slices(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_slices(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_slice(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -7100,8 +7935,14 @@ static mp_obj_t r_slice(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_atom(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_slice(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_slice(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_atom(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -7237,8 +8078,14 @@ static mp_obj_t r_atom(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_group(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_atom(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_atom(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_group(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -7265,8 +8112,14 @@ static mp_obj_t r_group(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_lambdef(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_group(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_group(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_lambdef(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -7294,8 +8147,14 @@ static mp_obj_t r_lambdef(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_lambda_params(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_lambdef(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_lambdef(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_lambda_params(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -7314,8 +8173,14 @@ static mp_obj_t r_lambda_params(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_lambda_parameters(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_lambda_params(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_lambda_params(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_lambda_parameters(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -7406,8 +8271,14 @@ static mp_obj_t r_lambda_parameters(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_lambda_slash_no_default(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_lambda_parameters(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_lambda_parameters(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_lambda_slash_no_default(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -7454,8 +8325,14 @@ static mp_obj_t r_lambda_slash_no_default(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_lambda_slash_with_default(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_lambda_slash_no_default(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_lambda_slash_no_default(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_lambda_slash_with_default(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -7510,8 +8387,14 @@ static mp_obj_t r_lambda_slash_with_default(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_lambda_star_etc(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_lambda_slash_with_default(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_lambda_slash_with_default(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_lambda_star_etc(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -7574,8 +8457,14 @@ static mp_obj_t r_lambda_star_etc(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_lambda_kwds(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_lambda_star_etc(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_lambda_star_etc(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_lambda_kwds(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -7598,8 +8487,14 @@ static mp_obj_t r_lambda_kwds(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_lambda_param_no_default(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_lambda_kwds(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_lambda_kwds(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_lambda_param_no_default(P *p) {
     int _m = p->pos;
     (void)_m;
     do {
@@ -7633,8 +8528,14 @@ static mp_obj_t r_lambda_param_no_default(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_lambda_param_with_default(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_lambda_param_no_default(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_lambda_param_no_default(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_lambda_param_with_default(P *p) {
     int _m = p->pos;
     (void)_m;
     do {
@@ -7671,6 +8572,49 @@ static mp_obj_t r_lambda_param_with_default(P *p) {
             if (v_c == mp_const_none) {
                 break;
             }
+            if (p->k[p->pos] != 27 /* : */) {
+                break;
+            }
+            return act(p, 59, _m, 2, (mp_obj_t[]){v_a, v_c});
+        } while (0);
+        (void)_e;
+    } while (0);
+    p->pos = _m;
+    return mp_const_none;
+}
+
+static mp_obj_t r_lambda_param_with_default(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_lambda_param_with_default(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_lambda_param_maybe_default(P *p) {
+    int _m = p->pos;
+    (void)_m;
+    do {
+        if (!IN(S8, p->k[p->pos])) {
+            break;
+        }
+        mp_obj_t _f = r_lambda_param(p);
+        if (_f == mp_const_none) {
+            break;
+        }
+        int _e = p->pos;
+        do {
+            mp_obj_t v_a = _f;
+            mp_obj_t v_c = ((p->k[p->pos] == 36 /* = */) ? r_default(p) : mp_const_none);
+            if (p->k[p->pos] != 16 /* , */) {
+                break;
+            }
+            p->pos++;
+            return act(p, 59, _m, 2, (mp_obj_t[]){v_a, v_c});
+        } while (0);
+        p->pos = _e;
+        do {
+            mp_obj_t v_a = _f;
+            mp_obj_t v_c = ((p->k[p->pos] == 36 /* = */) ? r_default(p) : mp_const_none);
             if (p->k[p->pos] != 27 /* : */) {
                 break;
             }
@@ -7683,44 +8627,13 @@ static mp_obj_t r_lambda_param_with_default(P *p) {
 }
 
 static mp_obj_t r_lambda_param_maybe_default(P *p) {
-    MP_STACK_CHECK();
-    int _m = p->pos;
-    (void)_m;
-    do {
-        if (!IN(S8, p->k[p->pos])) {
-            break;
-        }
-        mp_obj_t _f = r_lambda_param(p);
-        if (_f == mp_const_none) {
-            break;
-        }
-        int _e = p->pos;
-        do {
-            mp_obj_t v_a = _f;
-            mp_obj_t v_c = ((p->k[p->pos] == 36 /* = */) ? r_default(p) : mp_const_none);
-            if (p->k[p->pos] != 16 /* , */) {
-                break;
-            }
-            p->pos++;
-            return act(p, 59, _m, 2, (mp_obj_t[]){v_a, v_c});
-        } while (0);
-        p->pos = _e;
-        do {
-            mp_obj_t v_a = _f;
-            mp_obj_t v_c = ((p->k[p->pos] == 36 /* = */) ? r_default(p) : mp_const_none);
-            if (p->k[p->pos] != 27 /* : */) {
-                break;
-            }
-            return act(p, 59, _m, 2, (mp_obj_t[]){v_a, v_c});
-        } while (0);
-        (void)_e;
-    } while (0);
-    p->pos = _m;
-    return mp_const_none;
+    enter(p, 1);
+    mp_obj_t v = b_lambda_param_maybe_default(p);
+    p->level -= 1;
+    return v;
 }
 
-static mp_obj_t r_lambda_param(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t b_lambda_param(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -7739,8 +8652,14 @@ static mp_obj_t r_lambda_param(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_list(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_lambda_param(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_lambda_param(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_list(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -7761,8 +8680,14 @@ static mp_obj_t r_list(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_tuple(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_list(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_list(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_tuple(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -7783,8 +8708,14 @@ static mp_obj_t r_tuple(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_set(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_tuple(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_tuple(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_set(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -7811,8 +8742,14 @@ static mp_obj_t r_set(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_dict(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_set(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_set(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_dict(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -7833,8 +8770,14 @@ static mp_obj_t r_dict(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_double_starred_kvpairs(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_dict(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_dict(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_double_starred_kvpairs(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -7856,8 +8799,14 @@ static mp_obj_t r_double_starred_kvpairs(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_double_starred_kvpair(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_double_starred_kvpairs(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_double_starred_kvpairs(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_double_starred_kvpair(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -7893,8 +8842,14 @@ static mp_obj_t r_double_starred_kvpair(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_kvpair(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_double_starred_kvpair(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_double_starred_kvpair(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_kvpair(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -7924,8 +8879,14 @@ static mp_obj_t r_kvpair(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_for_if_clauses(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_kvpair(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_kvpair(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_for_if_clauses(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -7944,8 +8905,14 @@ static mp_obj_t r_for_if_clauses(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_for_if_clause(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_for_if_clauses(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_for_if_clauses(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_for_if_clause(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -8029,8 +8996,14 @@ static mp_obj_t r_for_if_clause(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_listcomp(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_for_if_clause(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_for_if_clause(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_listcomp(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -8064,8 +9037,14 @@ static mp_obj_t r_listcomp(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_setcomp(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_listcomp(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_listcomp(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_setcomp(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -8099,8 +9078,14 @@ static mp_obj_t r_setcomp(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_genexp(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_setcomp(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_setcomp(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_genexp(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -8134,8 +9119,14 @@ static mp_obj_t r_genexp(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_dictcomp(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_genexp(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_genexp(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_dictcomp(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -8169,8 +9160,14 @@ static mp_obj_t r_dictcomp(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_arguments(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_dictcomp(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_dictcomp(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_arguments(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -8206,8 +9203,14 @@ static mp_obj_t r_arguments(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_args(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_arguments(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_arguments(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_args(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -8240,8 +9243,14 @@ static mp_obj_t r_args(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_kwargs(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_args(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_args(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_kwargs(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -8297,8 +9306,14 @@ static mp_obj_t r_kwargs(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_starred_expression(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_kwargs(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_kwargs(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_starred_expression(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -8331,8 +9346,14 @@ static mp_obj_t r_starred_expression(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_kwarg_or_starred(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_starred_expression(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_starred_expression(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_kwarg_or_starred(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -8375,8 +9396,14 @@ static mp_obj_t r_kwarg_or_starred(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_kwarg_or_double_starred(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_kwarg_or_starred(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_kwarg_or_starred(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_kwarg_or_double_starred(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -8423,8 +9450,14 @@ static mp_obj_t r_kwarg_or_double_starred(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_star_targets(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_kwarg_or_double_starred(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_kwarg_or_double_starred(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_star_targets(P *p) {
     int _m = p->pos;
     (void)_m;
     do {
@@ -8461,8 +9494,14 @@ static mp_obj_t r_star_targets(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_star_targets_list_seq(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_star_targets(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_star_targets(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_star_targets_list_seq(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -8484,8 +9523,14 @@ static mp_obj_t r_star_targets_list_seq(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_star_targets_tuple_seq(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_star_targets_list_seq(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_star_targets_list_seq(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_star_targets_tuple_seq(P *p) {
     int _m = p->pos;
     (void)_m;
     do {
@@ -8526,8 +9571,14 @@ static mp_obj_t r_star_targets_tuple_seq(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_star_target(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_star_targets_tuple_seq(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_star_targets_tuple_seq(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_star_target(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -8563,8 +9614,14 @@ static mp_obj_t r_star_target(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_target_with_star_atom(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_star_target(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_star_target(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_target_with_star_atom(P *p) {
     int _m = p->pos;
     (void)_m;
     do {
@@ -8646,8 +9703,14 @@ static mp_obj_t r_target_with_star_atom(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_star_atom(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_target_with_star_atom(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_target_with_star_atom(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_star_atom(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -8717,8 +9780,14 @@ static mp_obj_t r_star_atom(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_single_target(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_star_atom(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_star_atom(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_single_target(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -8771,8 +9840,14 @@ static mp_obj_t r_single_target(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_single_subscript_attribute_target(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_single_target(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_single_target(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_single_subscript_attribute_target(P *p) {
     int _m = p->pos;
     (void)_m;
     do {
@@ -8841,8 +9916,14 @@ static mp_obj_t r_single_subscript_attribute_target(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_t_primary(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_single_subscript_attribute_target(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_single_subscript_attribute_target(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_t_primary(P *p) {
     int _m = p->pos;
     {
         mp_obj_t _v;
@@ -8977,8 +10058,14 @@ static mp_obj_t r_t_primary(P *p) {
     return res;
 }
 
-static mp_obj_t r_t_lookahead(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_t_primary(P *p) {
+    enter(p, 2);
+    mp_obj_t v = b_t_primary(p);
+    p->level -= 2;
+    return v;
+}
+
+static mp_obj_t b_t_lookahead(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -9017,8 +10104,14 @@ static mp_obj_t r_t_lookahead(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_del_targets(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_t_lookahead(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_t_lookahead(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_del_targets(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -9040,8 +10133,14 @@ static mp_obj_t r_del_targets(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_del_target(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_del_targets(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_del_targets(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_del_target(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -9142,8 +10241,14 @@ static mp_obj_t r_del_target(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_del_t_atom(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_del_target(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_del_target(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_del_t_atom(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -9213,8 +10318,14 @@ static mp_obj_t r_del_t_atom(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_type_expressions(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_del_t_atom(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_del_t_atom(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_type_expressions(P *p) {
     int _m = p->pos;
     (void)_m;
     {
@@ -9398,11 +10509,24 @@ static mp_obj_t r_type_expressions(P *p) {
     return mp_const_none;
 }
 
-static mp_obj_t r_func_type_comment(P *p) {
-    MP_STACK_CHECK();
+static mp_obj_t r_type_expressions(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_type_expressions(p);
+    p->level -= 1;
+    return v;
+}
+
+static mp_obj_t b_func_type_comment(P *p) {
     int _m = p->pos;
     (void)_m;
     return mp_const_none;
+}
+
+static mp_obj_t r_func_type_comment(P *p) {
+    enter(p, 1);
+    mp_obj_t v = b_func_type_comment(p);
+    p->level -= 1;
+    return v;
 }
 
 static mp_obj_t h1(P *p) {
@@ -11818,6 +12942,7 @@ static mp_obj_t vis_pegen_run(mp_obj_t self, mp_obj_t root, mp_obj_t tables) {
     p.used = 0;
     p.pool = m_new(memo_t, p.cap);
     p.pos = mp_obj_get_int(mp_load_attr(self, MP_QSTR_pos));
+    p.level = 0;
     p.pp_m = -1;
     p.pp_end = 0;
     p.pp_v = mp_const_none;

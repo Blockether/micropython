@@ -57,6 +57,10 @@
 #include "stack_size.h"
 #include "shared/runtime/pyexec.h"
 
+#if MICROPY_VIS_PROFILE && !defined(_WIN32)
+#include <sys/resource.h>
+#endif
+
 // Command line options, with their defaults
 bool mp_compile_only = false;
 static uint emit_opt = MP_EMIT_OPT_NONE;
@@ -433,6 +437,22 @@ static void sys_set_excecutable(char *argv0) {
 #define PATHLIST_SEP_CHAR ':'
 #endif
 
+#if MICROPY_VIS_PROFILE && !defined(_WIN32)
+// CPython runs on the whole main thread stack: 1000 Python frames and 6000
+// parser levels. Guard most of the real stack, not 80 KB. The kernel puts
+// arguments and the environment in up to a quarter of the limit.
+static mp_uint_t vis_stack_size(mp_uint_t fallback) {
+    const mp_uint_t most = 8 * 1024 * 1024;
+    struct rlimit limit;
+    if (getrlimit(RLIMIT_STACK, &limit) != 0) {
+        return fallback;
+    }
+    mp_uint_t size = limit.rlim_cur == RLIM_INFINITY || limit.rlim_cur > most ? most : limit.rlim_cur;
+    size = size - size / 4 - 64 * 1024;
+    return size > fallback ? size : fallback;
+}
+#endif
+
 #if MICROPY_VIS_PROFILE && MICROPY_PY_THREAD
 // Join Python workers before exit callbacks, without importing threading.
 static void shutdown_threads(void) {
@@ -464,6 +484,9 @@ int main(int argc, char **argv) {
 
     // Define a reasonable stack limit to detect stack overflow.
     mp_uint_t stack_size = 40000 * UNIX_STACK_MULTIPLIER;
+    #if MICROPY_VIS_PROFILE && !defined(_WIN32)
+    stack_size = vis_stack_size(stack_size);
+    #endif
 
     // We should capture stack top ASAP after start, and it should be
     // captured guaranteedly before any other stack variables are allocated.

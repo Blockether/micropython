@@ -777,6 +777,15 @@ class Emitter:
         sets = self.fastpaths.get(name)
         if sets is None:
             return
+        # A name or number followed by none of the trailers or operators is
+        # the whole result: skip primary and atom.
+        leaf = self.gate_set(set(sets[1]) | {"(", ".", "["})
+        w("        _l = c[_m]")
+        w('        if (_l == "N" or _l == "0") and c[_m + 1] not in %s:' % leaf)
+        w('            v = self.NAME() if _l == "N" else self.NUMBER()')
+        if key is not None:
+            w("            self.memo[_k] = (v, self.pos)")
+        w("            return v")
         w("        if c[_m] not in %s:" % self.gate_set(sets[0]))
         w("            v = self.r_primary()")
         w("            if v is None or c[self.pos] not in %s:" % self.gate_set(sets[1]))
@@ -971,7 +980,10 @@ class Emitter:
             nxt = self.token(items[1][1])
             if nxt is not None:
                 # NAME takes one token, so check the one after it first.
-                w("            if %s or t[self.pos + 1] != %r:" % (negate(self.test(self.classes("NAME"))), nxt))
+                w(
+                    "            if %s or t[self.pos + 1] != %r:"
+                    % (negate(self.test(self.classes("NAME"))), nxt)
+                )
                 w("                break")
                 gated = True
         for n, (label, it) in enumerate(items):
@@ -1071,6 +1083,15 @@ class Emitter:
     def rule(self, name, alts, w):
         body = []
         self.rule_body(name, alts, body.append)
+        if name == "assignment":
+            # Every alternative needs "=", ":" or an augmented assignment
+            # outside brackets before the NEWLINE; the tokenizer lists those lines.
+            at = body.index("        _m = self.pos") + 1
+            body[at:at] = [
+                "        a = self.assigns",
+                '        if a is not None and self.cls.index("\\n", _m) not in a:',
+                "            return None",
+            ]
         for line in drop_unused_text(body):
             w(line)
 
@@ -1140,8 +1161,14 @@ class Emitter:
             w("        res = [v]")
             w("        while True:")
             w("            p = self.pos")
-            w("            if %s is None:" % self.expr(it[1]))
-            w("                return res")
+            sep = self.token(it[1])
+            if sep is not None:
+                w("            if t[p] != %r:" % sep)
+                w("                return res")
+                w("            self.pos = p + 1")
+            else:
+                w("            if %s is None:" % self.expr(it[1]))
+                w("                return res")
             w("            v = " + self.guarded(it[2]))
             w("            if v is None:")
             w("                self.pos = p")

@@ -5,7 +5,7 @@ Never execute the input.
 """
 
 import ast as a
-from ast_tokens import _string, tokenize
+from ast_tokens import _NAME as _NAMES, _string, tokenize
 
 _WS = ("\n", "<indent>", "<dedent>", "")
 # Node classes have no __init__ of their own: setting the fields directly gives
@@ -55,17 +55,21 @@ def _copy(node, new):
 
 class Actions:
     @classmethod
-    def from_source(cls, source):
+    def from_source(cls, source, line=1, column=0):
         names = {}
         classes = []
-        return cls(tokenize(source, names, classes, cls.named), names, classes)
+        assigns = set()
+        tokens = tokenize(source, names, classes, cls.named, line, column, assigns)
+        return cls(tokens, names, classes, assigns)
 
-    def __init__(self, tokens, names, classes):
+    def __init__(self, tokens, names, classes, assigns=None):
         self.tokens = tokens
         self.names = names
         classes.append("")
         self.cls = classes
         self.pos = 0
+        # NEWLINE indexes of lines that can hold an assignment; None: any line.
+        self.assigns = assigns
         self.memo = {}
         self.text = [token[0] for token in tokens]
         self.text.append("")
@@ -105,14 +109,19 @@ class Actions:
         c = self.cls[pos]
         if c != "N" and c not in self.soft:
             return None
+        self.pos = pos + 1
         node = self.leaves.get(pos)
         if node is None:
             text = self.text[pos]
             if self.names:
                 text = self.names.get(text, text)
-            self.pos = pos + 1
-            node = self.leaves[pos] = self.mark(_name(text, _Load), pos)
-        self.pos = pos + 1
+            # Inline _name and mark: names are the most common leaf.
+            node = self.leaves[pos] = _new(_Name)
+            node.id = text
+            node.ctx = _Load
+            token = self.tokens[pos]
+            node.lineno, node.col_offset = token[1], token[2]
+            node.end_lineno, node.end_col_offset = token[3], token[4]
         return node
 
     def NUMBER(self):
@@ -445,6 +454,31 @@ def _decode(text, raw, binary):
     return "".join(result)
 
 
+_PARSER = []
+
+
+def _parser():
+    # ast_parser imports this module, so bind its Parser on first use.
+    if not _PARSER:
+        from ast_parser import Parser
+
+        _PARSER.append(Parser)
+    return _PARSER[0]
+
+
+def _plain_name(data, start, end):
+    # An ASCII identifier that is not a keyword, as the whole field text.
+    if start >= end or _NAMES[data[start]] != 2:
+        return None
+    for i in range(start, end):
+        if data[i] > 127 or not _NAMES[data[i]]:
+            return None
+    text = data[start:end].decode()
+    if text in _parser().keywords:
+        return None
+    return _name(text, _Load)
+
+
 def _joined(parts):
     # Fold adjacent constants before dropping empty runs: even an empty
     # literal contributes its source span and the first literal sets kind.
@@ -595,28 +629,22 @@ class _FString:
         begin = self.location(self.pos)
         start = self.pos + 1
         end = self.separator(start)
-        # The parentheses allow line breaks and indentation inside a field.
-        from ast_parser import Parser
-
-        parser = Parser.from_source(b"(" + data[start:end] + b")")
         row, col = begin
-        parser.tokens = [
-            (
-                t,
-                line + row - 1,
-                x + col if line == 1 else x,
-                last + row - 1,
-                y + col if last == 1 else y,
-            )
-            for t, line, x, last, y in parser.tokens
-        ]
-        parser.pos = 1
-        value = None
-        if parser.text[0] == "(":
-            value = parser.r_yield_expr() if parser.cls[1] == "yield" else None
-            value = value or parser.r_star_expressions()
-        if value is None or parser.tok(")") is None:
-            parser.fail()
+        value = _plain_name(data, start, end)
+        if value is not None:
+            # A lone name needs no parser; it covers the field text exactly.
+            value.lineno = value.end_lineno = row
+            value.col_offset = col + 1
+            value.end_col_offset = col + 1 + end - start
+        else:
+            # The parentheses allow line breaks and indentation inside a field.
+            parser = _parser().from_source(b"(" + data[start:end] + b")", row, col)
+            parser.pos = 1
+            if parser.text[0] == "(":
+                value = parser.r_yield_expr() if parser.cls[1] == "yield" else None
+                value = value or parser.r_star_expressions()
+            if value is None or parser.tok(")") is None:
+                parser.fail()
         debug = data[end] == 61
         if debug:
             end = self.skip_space(end + 1)

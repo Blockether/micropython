@@ -66,14 +66,14 @@ def _sites(tree, tokens):
     return sites, suites, starts
 
 
-def _with_comment(node, tokens, start):
+def _with_comment(node, tokens, names, classes, start):
     # Only the ungrouped grammar accepts TYPE_COMMENT. In that grammar
     # (a, b) is a tuple expression and (a as b) is invalid.
     start += 2 if isinstance(node, a.AsyncWith) else 1
     if tokens[start][0] == "(":
         from ast_parser import Parser
 
-        parser = Parser(tokens)
+        parser = Parser(tokens, names, classes[:])
         parser.pos = start
         items = [parser.r_with_item()]
         while parser.tok(",") is not None:
@@ -128,7 +128,17 @@ def _field_comments(tree, lines):
 def apply(tree, source):
     if "type:" not in source:
         return tree
-    tokens = [t for t in tokenize(source) if t[0] not in ("<indent>", "<dedent>", "")]
+    from ast_parser import Parser
+
+    names = {}
+    every = []
+    tokens = []
+    classes = []
+    # The with-item parser needs the token classes too.
+    for t, k in zip(tokenize(source, names, every, Parser.named), every):
+        if t[0] not in ("<indent>", "<dedent>", ""):
+            tokens.append(t)
+            classes.append(k)
     sites = None
     i = 0
     lines = source.encode().replace(b"\r\n", b"\n").replace(b"\r", b"\n").split(b"\n")
@@ -187,5 +197,5 @@ def apply(tree, source):
                 parent.end_lineno, parent.end_col_offset = line, len(raw)
             node.end_lineno, node.end_col_offset = line, len(raw)
         elif isinstance(node, (a.With, a.AsyncWith)):
-            _with_comment(node, tokens, starts[node.lineno, node.col_offset])
+            _with_comment(node, tokens, names, classes, starts[node.lineno, node.col_offset])
     return tree

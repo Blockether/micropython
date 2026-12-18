@@ -3,6 +3,7 @@
 import sys
 
 _PAIRS = {40: 41, 91: 93, 123: 125}
+_COMPARE = ("==", "!=", "<=", ">=")
 _RADIX = {120: b"0123456789abcdefABCDEF_", 98: b"01_", 111: b"01234567_"}
 # Identifier byte classes: 1 continues, 2 starts (including non-ASCII).
 _NAME = (
@@ -179,10 +180,15 @@ def _indentation(data, i, size, line, base, indents, tokens, classes):
     return i, line, base, True
 
 
-def tokenize(source, unicode_names=None, classes=None, keywords=()):
+def tokenize(
+    source, unicode_names=None, classes=None, keywords=(), line=1, column=0, assigns=None
+):
     # classes gets one entry per token for the parser's first-token tests:
     # "N" for a name that is not in keywords, "0" for a number, "S" for a
-    # string, "F" for a formatted string, else the token text.
+    # string, "F" for a formatted string, else the token text. line and
+    # column place the first byte, for f-string fields inside a string.
+    # assigns gets the index of each NEWLINE whose logical line has "=",
+    # ":" or an augmented assignment outside brackets.
     if isinstance(source, str):
         source = source.encode()
     if b"\x00" in source:
@@ -201,9 +207,12 @@ def tokenize(source, unicode_names=None, classes=None, keywords=()):
         unicode_names = {}
     if classes is None:
         classes = []
-    line = 1
-    i = base = 0
+    if assigns is None:
+        assigns = set()
+    i = 0
+    base = -column
     logical_start = True
+    assigned = False
     while i < size:
         if logical_start:
             i, line, base, logical_start = _indentation(
@@ -228,6 +237,9 @@ def tokenize(source, unicode_names=None, classes=None, keywords=()):
                 if data[i] != 10 or i + 1 == size:
                     raise SyntaxError("invalid line continuation")
             elif not stack and not logical_start:
+                if assigned:
+                    assigns.add(len(tokens))
+                    assigned = False
                 tokens.append(("\n", line, i - base, line, i - base + 1))
                 classes.append("\n")
                 logical_start = True
@@ -283,6 +295,8 @@ def tokenize(source, unicode_names=None, classes=None, keywords=()):
             elif c == 45 and data[i] == 62:
                 i += 1
             text = chr(c) if i == start + 1 else data[start:i].decode()
+            if not stack and (c == 58 or data[i - 1] == 61) and text not in _COMPARE:
+                assigned = True
             tokens.append((text, row, col, row, i - base))
             classes.append(text)
             continue
@@ -294,6 +308,8 @@ def tokenize(source, unicode_names=None, classes=None, keywords=()):
     if stack:
         raise SyntaxError("unclosed bracket")
     if not logical_start:
+        if assigned:
+            assigns.add(len(tokens))
         tokens.append(("\n", line, size - base, line, size - base))
         classes.append("\n")
     for _ in indents[1:]:

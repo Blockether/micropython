@@ -4,7 +4,8 @@
 # and are left out.
 # ruff: noqa: C901
 import ast as _A
-from ast_expressions import Actions, _number
+from ast_expressions import Actions, _DUMMY, _decode, _number
+from ast_tokens import tokenize as _tokenize
 
 _Add = _A.Add()
 _And = _A.And()
@@ -9552,455 +9553,37 @@ class Parser(Actions):
         return None
 
 
-def _a0(self, _m, v_a):
-    return self.make_module(v_a)
-
-
-def _a1(self, _m, v_a):
-    return self.seq_flatten(v_a)
-
-
-def _a2(self, _m):
-    return self.singleton_seq(self.at(_A.Pass(), _m))
-
-
-def _a3(self, _m):
-    return self.interactive_exit()
-
-
-def _a4(self, _m):
-    return self.at(_A.Pass(), _m)
-
-
-def _a5(self, _m):
-    return self.at(_A.Break(), _m)
-
-
-def _a6(self, _m):
-    return self.at(_A.Continue(), _m)
-
-
-def _a7(self, _m, v_a, v_b, v_c):
-    return self.at(_new_AnnAssign(self.set_expr_context(v_a, _Store), v_b, v_c, 1), _m)
-
-
-def _a8(self, _m):
-    return self.augoperator(_Add)
-
-
-def _a9(self, _m):
-    return self.augoperator(_Sub)
-
-
-def _a10(self, _m):
-    return self.augoperator(_Mult)
-
-
-def _a11(self, _m):
-    return self.augoperator(_MatMult)
-
-
-def _a12(self, _m):
-    return self.augoperator(_Div)
-
-
-def _a13(self, _m):
-    return self.augoperator(_Mod)
-
-
-def _a14(self, _m):
-    return self.augoperator(_BitAnd)
-
-
-def _a15(self, _m):
-    return self.augoperator(_BitOr)
-
-
-def _a16(self, _m):
-    return self.augoperator(_BitXor)
-
-
-def _a17(self, _m):
-    return self.augoperator(_LShift)
-
-
-def _a18(self, _m):
-    return self.augoperator(_RShift)
-
-
-def _a19(self, _m):
-    return self.augoperator(_Pow)
-
-
-def _a20(self, _m):
-    return self.augoperator(_FloorDiv)
-
-
-def _a21(self, _m, v_a):
-    return self.at(_new_Global(self.map_names_to_ids(v_a)), _m)
-
-
-def _a22(self, _m, v_a):
-    return self.at(_new_Nonlocal(self.map_names_to_ids(v_a)), _m)
-
-
-def _a23(self, _m, v_a, v_b, v_c):
-    return self.checked_future_import(v_b.id, v_c, self.seq_count_dots(v_a), _m)
-
-
-def _a24(self, _m, v_a, v_b):
-    return self.at(_new_ImportFrom(None, (v_b or []), self.seq_count_dots(v_a)), _m)
-
-
-def _a25(self, _m):
-    return self.singleton_seq(self.alias_for_star(_m))
-
-
-def _a26(self, _m, v_a, v_b):
-    return self.join_names_with_dot(v_a, v_b)
-
-
-def _a27(self, _m, v_a, v_b):
-    return self.class_def_decorators(v_a, v_b)
-
-
-def _a28(self, _m, v_d, v_f):
-    return self.function_def_decorators(v_d, v_f)
-
-
-def _a29(self, _m, v_n, v_t, v_params, v_a, v_b):
-    return self.at(
-        _new_FunctionDef(
-            v_n.id,
-            (v_params if v_params is not None else self.empty_arguments()),
-            (v_b or []),
-            [],
-            v_a,
-            None,
-            (v_t or []),
-        ),
-        _m,
-    )
-
-
-def _a30(self, _m, v_n, v_t, v_params, v_a, v_b):
-    return self.at(
-        _new_AsyncFunctionDef(
-            v_n.id,
-            (v_params if v_params is not None else self.empty_arguments()),
-            (v_b or []),
-            [],
-            v_a,
-            None,
-            (v_t or []),
-        ),
-        _m,
-    )
-
-
-def _a31(self, _m, v_a, v_b, v_c, v_d):
-    return self.make_arguments(v_a, None, v_b, v_c, v_d)
-
-
-def _a32(self, _m, v_a, v_b, v_c):
-    return self.make_arguments(None, v_a, None, v_b, v_c)
-
-
-def _a33(self, _m, v_a, v_b, v_c):
-    return self.make_arguments(None, None, v_a, v_b, v_c)
-
-
-def _a34(self, _m, v_a, v_b):
-    return self.make_arguments(None, None, None, v_a, v_b)
-
-
-def _a35(self, _m, v_a):
-    return self.make_arguments(None, None, None, None, v_a)
-
-
-def _a36(self, _m, v_a, v_b):
-    return self.slash_with_default(v_a, v_b)
-
-
-def _a37(self, _m, v_a, v_b, v_c):
-    return self.star_etc(v_a, v_b, v_c)
-
-
-def _a38(self, _m, v_b, v_c):
-    return self.star_etc(None, v_b, v_c)
-
-
-def _a39(self, _m, v_a):
-    return self.star_etc(None, None, v_a)
-
-
-def _a40(self, _m, v_a, v_tc):
-    return self.add_type_comment_to_arg(v_a, v_tc)
-
-
-def _a41(self, _m, v_a, v_c, v_tc):
-    return self.name_default_pair(v_a, v_c, v_tc)
-
-
-def _a42(self, _m, v_patterns):
-    return v_patterns[0] if len(v_patterns) == 1 else self.at(_new_MatchOr((v_patterns or [])), _m)
-
-
-def _a43(self, _m, v_real):
-    return self.ensure_real(v_real)
-
-
-def _a44(self, _m, v_imag):
-    return self.ensure_imaginary(v_imag)
-
-
-def _a45(self, _m, v_name):
-    return self.set_expr_context(v_name, _Store)
-
-
-def _a46(self, _m, v_items, v_rest):
-    return self.at(
-        _new_MatchMapping(self.get_pattern_keys(v_items), self.get_patterns(v_items), v_rest.id),
-        _m,
-    )
-
-
-def _a47(self, _m, v_items):
-    return self.at(
-        _new_MatchMapping(self.get_pattern_keys(v_items), self.get_patterns(v_items), None), _m
-    )
-
-
-def _a48(self, _m, v_key, v_pattern):
-    return self.key_pattern_pair(v_key, v_pattern)
-
-
-def _a49(self, _m, v_cls, v_keywords):
-    return self.at(
-        _new_MatchClass(
-            v_cls,
-            [],
-            self.map_names_to_ids(self.get_pattern_keys(v_keywords)),
-            self.get_patterns(v_keywords),
-        ),
-        _m,
-    )
-
-
-def _a50(self, _m, v_cls, v_patterns, v_keywords):
-    return self.at(
-        _new_MatchClass(
-            v_cls,
-            (v_patterns or []),
-            self.map_names_to_ids(self.get_pattern_keys(v_keywords)),
-            self.get_patterns(v_keywords),
-        ),
-        _m,
-    )
-
-
-def _a51(self, _m, v_arg, v_value):
-    return self.key_pattern_pair(v_arg, v_value)
-
-
-def _a52(self, _m, v_n, v_t, v_b):
-    return self.at(_new_TypeAlias(self.set_expr_context(v_n, _Store), (v_t or []), v_b), _m)
-
-
-def _a53(self, _m, v_e):
-    return self.raise_error(
-        (
-            "cannot use constraints with TypeVarTuple"
-            if isinstance(v_e, _A.Tuple)
-            else "cannot use bound with TypeVarTuple"
-        )
-    )
-
-
-def _a54(self, _m, v_e):
-    return self.raise_error(
-        (
-            "cannot use constraints with ParamSpec"
-            if isinstance(v_e, _A.Tuple)
-            else "cannot use bound with ParamSpec"
-        )
-    )
-
-
-def _a55(self, _m, v_a, v_b):
-    return self.at(_new_NamedExpr(self.set_expr_context(v_a, _Store), v_b), _m)
-
-
-def _a56(self, _m, v_a, v_b):
-    return self.at(_new_Compare(v_a, self.get_cmpops(v_b), self.get_exprs(v_b)), _m)
-
-
-def _a57(self, _m):
-    return self.at(_new_Constant(..., None), _m)
-
-
-def _a58(self, _m, v_a, v_b):
-    return self.at(_new_Lambda((v_a if v_a is not None else self.empty_arguments()), v_b), _m)
-
-
-def _a59(self, _m, v_a, v_c):
-    return self.name_default_pair(v_a, v_c, None)
-
-
-def _a60(self, _m, v_a):
-    return self.at(_new_Dict(self.get_keys(v_a), self.get_values(v_a)), _m)
-
-
-def _a61(self, _m, v_a):
-    return self.key_value_pair(None, v_a)
-
-
-def _a62(self, _m, v_a, v_b):
-    return self.key_value_pair(v_a, v_b)
-
-
-def _a63(self, _m, v_a, v_b):
-    return self.at(_new_DictComp(v_a[0], v_a[1], (v_b or [])), _m)
-
-
-def _a64(self, _m, v_a, v_b):
-    return self.collect_call_seqs(v_a, v_b, _m)
-
-
-def _a65(self, _m, v_a):
-    return self.at(
-        _new_Call(
-            self.dummy_name(),
-            self.seq_extract_starred_exprs(v_a),
-            self.seq_delete_starred_exprs(v_a),
-        ),
-        _m,
-    )
-
-
-def _a66(self, _m, v_a, v_b):
-    return self.join_sequences(v_a, v_b)
-
-
-def _a67(self, _m):
-    return self.raise_error("Invalid star expression")
-
-
-def _a68(self, _m, v_a, v_b):
-    return self.keyword_or_starred(self.at(_new_keyword(v_a.id, v_b), _m), 1)
-
-
-def _a69(self, _m, v_a):
-    return self.keyword_or_starred(v_a, 0)
-
-
-def _a70(self, _m, v_a):
-    return self.keyword_or_starred(self.at(_new_keyword(None, v_a), _m), 1)
-
-
-def _a71(self, _m, v_a):
-    return self.at(_new_Starred(self.set_expr_context(v_a, _Store), _Store), _m)
-
-
-def _a72(self, _m, v_a):
-    return self.set_expr_context(v_a, _Store)
-
-
-def _a73(self, _m, v_a):
-    return self.set_expr_context(v_a, _Del)
-
-
-def _a74(self, _m, v_tok):
-    return None if self.check_barry_as_flufl(v_tok) else v_tok
-
-
-_ACTIONS = (
-    _a0,
-    _a1,
-    _a2,
-    _a3,
-    _a4,
-    _a5,
-    _a6,
-    _a7,
-    _a8,
-    _a9,
-    _a10,
-    _a11,
-    _a12,
-    _a13,
-    _a14,
-    _a15,
-    _a16,
-    _a17,
-    _a18,
-    _a19,
-    _a20,
-    _a21,
-    _a22,
-    _a23,
-    _a24,
-    _a25,
-    _a26,
-    _a27,
-    _a28,
-    _a29,
-    _a30,
-    _a31,
-    _a32,
-    _a33,
-    _a34,
-    _a35,
-    _a36,
-    _a37,
-    _a38,
-    _a39,
-    _a40,
-    _a41,
-    _a42,
-    _a43,
-    _a44,
-    _a45,
-    _a46,
-    _a47,
-    _a48,
-    _a49,
-    _a50,
-    _a51,
-    _a52,
-    _a53,
-    _a54,
-    _a55,
-    _a56,
-    _a57,
-    _a58,
-    _a59,
-    _a60,
-    _a61,
-    _a62,
-    _a63,
-    _a64,
-    _a65,
-    _a66,
-    _a67,
-    _a68,
-    _a69,
-    _a70,
-    _a71,
-    _a72,
-    _a73,
-    _a74,
-)
+_ACTIONS = ()
 
 _OBJECTS = (
     _A.Name,
     _A.Constant,
     _Load,
     _number,
+    _A.Tuple,
+    _A.List,
+    _A.Subscript,
+    _A.Attribute,
+    _A.Starred,
+    _A.arguments,
+    _A.Call,
+    _A.Module,
+    _A.alias,
+    _A.ImportFrom,
+    _A.JoinedStr,
+    _A.FormattedValue,
+    _DUMMY,
+    _decode,
+    _tokenize,
+    KEYWORDS,
+    Parser.named,
     _A.Interactive,
     _A.Expression,
     _A.FunctionType,
+    _A.Pass,
     _A.Expr,
+    _A.Break,
+    _A.Continue,
     _Store,
     _A.AnnAssign,
     _A.Assign,
@@ -10020,11 +9603,14 @@ _OBJECTS = (
     _FloorDiv,
     _A.Return,
     _A.Raise,
+    _A.Global,
+    _A.Nonlocal,
     _A.Delete,
     _A.Assert,
     _A.Import,
-    _A.alias,
     _A.ClassDef,
+    _A.FunctionDef,
+    _A.AsyncFunctionDef,
     _A.arg,
     _A.If,
     _A.While,
@@ -10037,30 +9623,31 @@ _OBJECTS = (
     _A.TryStar,
     _A.ExceptHandler,
     _A.Match,
-    _A.Tuple,
     _A.match_case,
     _A.MatchSequence,
     _A.MatchAs,
+    _A.MatchOr,
     _A.MatchValue,
     _A.MatchSingleton,
     _A.BinOp,
     _USub,
     _A.UnaryOp,
-    _A.Attribute,
     _A.MatchStar,
     _A.MatchMapping,
     _A.MatchClass,
+    _A.TypeAlias,
     _A.TypeVar,
     _A.TypeVarTuple,
     _A.ParamSpec,
     _A.IfExp,
     _A.YieldFrom,
     _A.Yield,
-    _A.Starred,
+    _A.NamedExpr,
     _Or,
     _A.BoolOp,
     _And,
     _Not,
+    _A.Compare,
     _Eq,
     _NotEq,
     _LtE,
@@ -10074,15 +9661,15 @@ _OBJECTS = (
     _UAdd,
     _Invert,
     _A.Await,
-    _A.Call,
-    _A.Subscript,
     _A.Slice,
-    _A.List,
+    _A.Lambda,
     _A.Set,
+    _A.Dict,
     _A.comprehension,
     _A.ListComp,
     _A.SetComp,
     _A.GeneratorExp,
+    _A.DictComp,
     _A.keyword,
     _Del,
 )

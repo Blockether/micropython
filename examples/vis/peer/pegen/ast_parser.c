@@ -18,6 +18,9 @@
 #define K_END 1
 #define K_INDENT 35
 #define K_DEDENT 34
+#define K_STRING 48
+#define K_FSTRING 44
+#define STRINGS_MEMO 185
 #define IS_SOFT(k) ((k) == 54 || (k) == 61 || (k) == 78 || (k) == 86)
 static const char *const kind_text[] = {
     "\x7f<other>",
@@ -245,29 +248,10 @@ static MP_NORETURN void syntax_error(const char *msg) {
 }
 
 static void sync_pos(P *p) {
-    mp_store_attr(p->self, MP_QSTR_pos, MP_OBJ_NEW_SMALL_INT(p->pos));
-}
-
-// A rule or token method of the Python parser, at the current position.
-static mp_obj_t py_rule(P *p, qstr name) {
-    sync_pos(p);
-    mp_obj_t dest[2];
-    mp_load_method(p->self, name, dest);
-    mp_obj_t value = mp_call_method_n_kw(0, 0, dest);
-    p->pos = mp_obj_get_int(mp_load_attr(p->self, MP_QSTR_pos));
-    return value;
-}
-
-static mp_obj_t act(P *p, int i, int start, size_t n, const mp_obj_t *values) {
-    mp_obj_t args[2 + 8];
-    assert(n <= 8);
-    args[0] = p->self;
-    args[1] = MP_OBJ_NEW_SMALL_INT(start);
-    for (size_t j = 0; j < n; j++) {
-        args[2 + j] = values[j];
+    // An f-string field has no Python parser.
+    if (p->self != MP_OBJ_NULL) {
+        mp_store_attr(p->self, MP_QSTR_pos, MP_OBJ_NEW_SMALL_INT(p->pos));
     }
-    sync_pos(p);
-    return mp_call_function_n_kw(p->acts[i], 2 + n, 0, args);
 }
 
 static mp_obj_t tok(P *p, int kind) {
@@ -336,11 +320,6 @@ static mp_obj_t seq_insert_in_front(mp_obj_t x, mp_obj_t seq) {
 static mp_obj_t seq_append_to_end(mp_obj_t seq, mp_obj_t x) {
     mp_obj_t one = mp_obj_new_list(1, &x);
     return mp_obj_is_true(seq) ? mp_binary_op(MP_BINARY_OP_ADD, seq, one) : one;
-}
-
-static mp_obj_t cmpop_expr_pair(mp_obj_t op, mp_obj_t expr) {
-    mp_obj_t items[2] = {op, expr};
-    return mp_obj_new_tuple(2, items);
 }
 
 // Leaves, made once per token like Actions.NAME and Actions.NUMBER.
@@ -415,6 +394,885 @@ static uint8_t kind_of(mp_obj_t text) {
         }
     }
     return 0;
+}
+
+enum {
+    O_NAME, O_CONSTANT, O_LOAD, O_NUMBER, O_TUPLE, O_LIST, O_SUBSCRIPT, O_ATTRIBUTE,
+    O_STARRED, O_ARGUMENTS, O_CALL, O_MODULE, O_ALIAS, O_IMPORTFROM, O_JOINEDSTR,
+    O_FORMATTEDVALUE, O_DUMMY, O_DECODE, O_TOKENIZE, O_KEYWORDS, O_NAMED,
+};
+
+// The Actions helpers of ast_expressions.py.
+
+#define IS(o, i) (mp_obj_get_type(o) == MP_OBJ_TO_PTR(OBJ(i)))
+#define NEW_LIST() mp_obj_new_list(0, NULL)
+
+static mp_obj_t pair(mp_obj_t a, mp_obj_t b) {
+    mp_obj_t t[2] = {a, b};
+    return mp_obj_new_tuple(2, t);
+}
+
+static mp_obj_t triple(mp_obj_t a, mp_obj_t b, mp_obj_t c) {
+    mp_obj_t t[3] = {a, b, c};
+    return mp_obj_new_tuple(3, t);
+}
+
+// The items of `seq or ()`.
+static size_t seq_items(mp_obj_t seq, mp_obj_t **items) {
+    size_t n = 0;
+    *items = NULL;
+    if (seq != mp_const_none) {
+        mp_obj_get_array(seq, &n, items);
+    }
+    return n;
+}
+
+static mp_obj_t item(mp_obj_t seq, size_t i) {
+    size_t n;
+    mp_obj_t *xs;
+    mp_obj_get_array(seq, &n, &xs);
+    return xs[i];
+}
+
+// [x[i] for x in seq or ()]
+static mp_obj_t column(mp_obj_t seq, size_t i) {
+    mp_obj_t *xs;
+    size_t n = seq_items(seq, &xs);
+    mp_obj_t out = NEW_LIST();
+    for (size_t j = 0; j < n; j++) {
+        mp_obj_list_append(out, item(xs[j], i));
+    }
+    return out;
+}
+
+// [x[0] for x in seq or () if bool(x[1]) == keep]
+static mp_obj_t flagged(mp_obj_t seq, bool keep) {
+    mp_obj_t *xs;
+    size_t n = seq_items(seq, &xs);
+    mp_obj_t out = NEW_LIST();
+    for (size_t j = 0; j < n; j++) {
+        if (mp_obj_is_true(item(xs[j], 1)) == keep) {
+            mp_obj_list_append(out, item(xs[j], 0));
+        }
+    }
+    return out;
+}
+
+static mp_obj_t ids(mp_obj_t seq) {
+    mp_obj_t *xs;
+    size_t n = seq_items(seq, &xs);
+    mp_obj_t out = NEW_LIST();
+    for (size_t j = 0; j < n; j++) {
+        mp_obj_list_append(out, mp_load_attr(xs[j], MP_QSTR_id));
+    }
+    return out;
+}
+
+static mp_obj_t count_dots(P *p, mp_obj_t seq) {
+    mp_obj_t *xs;
+    size_t n = seq_items(seq, &xs);
+    mp_int_t dots = 0;
+    for (size_t j = 0; j < n; j++) {
+        size_t len;
+        mp_obj_str_get_data(p->texts[MP_OBJ_SMALL_INT_VALUE(xs[j])], &len);
+        dots += len;
+    }
+    return MP_OBJ_NEW_SMALL_INT(dots);
+}
+
+// (x or []) + (y or [])
+static mp_obj_t cat(mp_obj_t x, mp_obj_t y) {
+    return mp_binary_op(MP_BINARY_OP_ADD, or_list(x), or_list(y));
+}
+
+static mp_obj_t flatten(mp_obj_t seqs) {
+    mp_obj_t *xs;
+    size_t n = seq_items(seqs, &xs);
+    mp_obj_t out = NEW_LIST();
+    for (size_t j = 0; j < n; j++) {
+        mp_obj_t *ys;
+        size_t m = seq_items(xs[j], &ys);
+        for (size_t k = 0; k < m; k++) {
+            mp_obj_list_append(out, ys[k]);
+        }
+    }
+    return out;
+}
+
+static void copy_location(mp_obj_t to, mp_obj_t from_start, mp_obj_t from_end) {
+    put(to, MP_QSTR_lineno, mp_load_attr(from_start, MP_QSTR_lineno));
+    put(to, MP_QSTR_col_offset, mp_load_attr(from_start, MP_QSTR_col_offset));
+    put(to, MP_QSTR_end_lineno, mp_load_attr(from_end, MP_QSTR_end_lineno));
+    put(to, MP_QSTR_end_col_offset, mp_load_attr(from_end, MP_QSTR_end_col_offset));
+}
+
+static mp_obj_t name_node(P *p, mp_obj_t id, mp_obj_t ctx) {
+    return node(p, OBJ(O_NAME), 2, (const qstr[]){MP_QSTR_id, MP_QSTR_ctx}, (mp_obj_t[]){id, ctx});
+}
+
+static mp_obj_t dotted(P *p, mp_obj_t first, mp_obj_t second) {
+    size_t a, b;
+    const char *s = mp_obj_str_get_data(mp_load_attr(first, MP_QSTR_id), &a);
+    const char *t = mp_obj_str_get_data(mp_load_attr(second, MP_QSTR_id), &b);
+    vstr_t v;
+    vstr_init(&v, a + b + 1);
+    vstr_add_strn(&v, s, a);
+    vstr_add_byte(&v, '.');
+    vstr_add_strn(&v, t, b);
+    mp_obj_t o = name_node(p, mp_obj_new_str_from_vstr(&v), OBJ(O_LOAD));
+    copy_location(o, first, second);
+    return o;
+}
+
+// Copy, never mutate: memoized nodes can be shared by other alternatives.
+static mp_obj_t set_ctx(P *p, mp_obj_t n, mp_obj_t ctx) {
+    MP_STACK_CHECK();
+    mp_obj_t o;
+    if (IS(n, O_NAME)) {
+        o = name_node(p, mp_load_attr(n, MP_QSTR_id), ctx);
+    } else if (IS(n, O_TUPLE) || IS(n, O_LIST)) {
+        mp_obj_t *xs;
+        size_t len = seq_items(mp_load_attr(n, MP_QSTR_elts), &xs);
+        mp_obj_t elts = NEW_LIST();
+        for (size_t j = 0; j < len; j++) {
+            mp_obj_list_append(elts, set_ctx(p, xs[j], ctx));
+        }
+        o = node(p, MP_OBJ_FROM_PTR(mp_obj_get_type(n)), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx},
+            (mp_obj_t[]){elts, ctx});
+    } else if (IS(n, O_SUBSCRIPT)) {
+        o = node(p, OBJ(O_SUBSCRIPT), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_slice, MP_QSTR_ctx},
+            (mp_obj_t[]){mp_load_attr(n, MP_QSTR_value), mp_load_attr(n, MP_QSTR_slice), ctx});
+    } else if (IS(n, O_ATTRIBUTE)) {
+        o = node(p, OBJ(O_ATTRIBUTE), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_attr, MP_QSTR_ctx},
+            (mp_obj_t[]){mp_load_attr(n, MP_QSTR_value), mp_load_attr(n, MP_QSTR_attr), ctx});
+    } else if (IS(n, O_STARRED)) {
+        mp_obj_t value = set_ctx(p, mp_load_attr(n, MP_QSTR_value), ctx);
+        o = node(p, OBJ(O_STARRED), 2, (const qstr[]){MP_QSTR_value, MP_QSTR_ctx},
+            (mp_obj_t[]){value, ctx});
+    } else {
+        return n;
+    }
+    copy_location(o, n, n);
+    return o;
+}
+
+static const qstr arguments_fields[] = {
+    MP_QSTR_posonlyargs, MP_QSTR_args, MP_QSTR_vararg, MP_QSTR_kwonlyargs,
+    MP_QSTR_kw_defaults, MP_QSTR_kwarg, MP_QSTR_defaults,
+};
+
+static mp_obj_t empty_arguments(P *p) {
+    return node(p, OBJ(O_ARGUMENTS), 7, arguments_fields, (mp_obj_t[]){
+        NEW_LIST(), NEW_LIST(), mp_const_none, NEW_LIST(), NEW_LIST(), mp_const_none, NEW_LIST(),
+    });
+}
+
+static mp_obj_t make_arguments(P *p, mp_obj_t slash_plain, mp_obj_t slash_default,
+    mp_obj_t plain, mp_obj_t defaults, mp_obj_t star) {
+    mp_obj_t posonly;
+    bool slash = mp_obj_is_true(slash_default);
+    if (mp_obj_is_true(slash_plain)) {
+        posonly = slash_plain;
+    } else if (slash) {
+        posonly = cat(item(slash_default, 0), column(item(slash_default, 1), 0));
+    } else {
+        posonly = NEW_LIST();
+    }
+    mp_obj_t args = cat(plain, column(defaults, 0));
+    mp_obj_t values = column(defaults, 1);
+    if (slash) {
+        values = cat(column(item(slash_default, 1), 1), values);
+    }
+    mp_obj_t vararg = mp_const_none, kwarg = mp_const_none;
+    mp_obj_t kwonly, kw_defaults;
+    if (mp_obj_is_true(star)) {
+        vararg = item(star, 0);
+        kwonly = column(item(star, 1), 0);
+        kw_defaults = column(item(star, 1), 1);
+        kwarg = item(star, 2);
+    } else {
+        kwonly = NEW_LIST();
+        kw_defaults = NEW_LIST();
+    }
+    return node(p, OBJ(O_ARGUMENTS), 7, arguments_fields,
+        (mp_obj_t[]){posonly, args, vararg, kwonly, kw_defaults, kwarg, values});
+}
+
+static mp_obj_t collect_call_seqs(P *p, mp_obj_t args, mp_obj_t kwargs, int start) {
+    mp_obj_t a, k;
+    if (kwargs == mp_const_none) {
+        a = args;
+        k = NEW_LIST();
+    } else {
+        a = mp_binary_op(MP_BINARY_OP_ADD, args, flagged(kwargs, false));
+        k = flagged(kwargs, true);
+    }
+    mp_obj_t o = node(p, OBJ(O_CALL), 3, (const qstr[]){MP_QSTR_func, MP_QSTR_args, MP_QSTR_keywords},
+        (mp_obj_t[]){OBJ(O_DUMMY), a, k});
+    return at(p, o, start);
+}
+
+static mp_obj_t make_module(P *p, mp_obj_t body) {
+    return node(p, OBJ(O_MODULE), 2, (const qstr[]){MP_QSTR_body, MP_QSTR_type_ignores},
+        (mp_obj_t[]){or_list(body), NEW_LIST()});
+}
+
+static mp_obj_t ensure(P *p, mp_obj_t n, bool imaginary) {
+    (void)p;
+    #if MICROPY_PY_BUILTINS_COMPLEX
+    bool complex = mp_obj_is_type(mp_load_attr(n, MP_QSTR_value), &mp_type_complex);
+    #else
+    bool complex = false;
+    #endif
+    if (complex != imaginary) {
+        syntax_error(imaginary ? "imaginary number required in complex literal"
+            : "real number required in complex literal");
+    }
+    return n;
+}
+
+static mp_obj_t decorate(mp_obj_t decorators, mp_obj_t n) {
+    put(n, MP_QSTR_decorator_list, decorators);
+    return n;
+}
+
+static mp_obj_t alias_for_star(P *p, int start) {
+    mp_obj_t o = node(p, OBJ(O_ALIAS), 2, (const qstr[]){MP_QSTR_name, MP_QSTR_asname},
+        (mp_obj_t[]){mp_obj_new_str("*", 1), mp_const_none});
+    return at(p, o, start);
+}
+
+static mp_obj_t import_from(P *p, mp_obj_t module, mp_obj_t names, mp_obj_t level, int start) {
+    mp_obj_t o = node(p, OBJ(O_IMPORTFROM), 3, (const qstr[]){MP_QSTR_module, MP_QSTR_names, MP_QSTR_level},
+        (mp_obj_t[]){module, names, level});
+    return at(p, o, start);
+}
+
+static mp_obj_t raise_error(const char *msg) {
+    syntax_error(msg);
+}
+
+// string_parser.c: Actions._strings and _FString of ast_expressions.py.
+
+static mp_obj_t constant(P *p, mp_obj_t value, mp_obj_t kind) {
+    return node(p, OBJ(O_CONSTANT), 2, (const qstr[]){MP_QSTR_value, MP_QSTR_kind}, (mp_obj_t[]){value, kind});
+}
+
+static void place(mp_obj_t o, mp_int_t line, mp_int_t col, mp_int_t end_line, mp_int_t end_col) {
+    put(o, MP_QSTR_lineno, MP_OBJ_NEW_SMALL_INT(line));
+    put(o, MP_QSTR_col_offset, MP_OBJ_NEW_SMALL_INT(col));
+    put(o, MP_QSTR_end_lineno, MP_OBJ_NEW_SMALL_INT(end_line));
+    put(o, MP_QSTR_end_col_offset, MP_OBJ_NEW_SMALL_INT(end_col));
+}
+
+static mp_obj_t decode(P *p, const byte *s, size_t n, bool raw, bool binary) {
+    if (binary) {
+        for (size_t i = 0; i < n; i++) {
+            if (s[i] > 127) {
+                syntax_error("non-ASCII bytes literal");
+            }
+        }
+    }
+    if (raw || memchr(s, '\\', n) == NULL) {
+        return binary ? mp_obj_new_bytes(s, n) : mp_obj_new_str((const char *)s, n);
+    }
+    mp_obj_t args[3] = {mp_obj_new_str((const char *)s, n), mp_obj_new_bool(raw), mp_obj_new_bool(binary)};
+    return mp_call_function_n_kw(OBJ(O_DECODE), 3, 0, args);
+}
+
+static mp_int_t find_byte(const byte *d, size_t i, size_t end, byte c) {
+    if (i >= end) {
+        return -1;
+    }
+    const byte *f = memchr(d + i, c, end - i);
+    return f == NULL ? -1 : f - d;
+}
+
+// ast_tokens._string and _field, on data with three NUL bytes after size.
+static size_t skip_string(const byte *d, size_t i, size_t size, bool formatted);
+
+// Whether the quote at i opens a formatted string: data[lo:i].lower() ends
+// with f or is fr.
+static bool formatted_at(const byte *d, size_t lo, size_t i) {
+    if (i <= lo) {
+        return false;
+    }
+    if ((d[i - 1] | 32) == 'f') {
+        return true;
+    }
+    return i - lo >= 2 && (d[i - 2] | 32) == 'f' && (d[i - 1] | 32) == 'r';
+}
+
+static size_t skip_field(const byte *d, size_t i, size_t size, byte q, size_t width) {
+    mp_int_t depth = 0;
+    while (i < size) {
+        byte c = d[i];
+        if (c == '\'' || c == '"') {
+            i = skip_string(d, i, size, formatted_at(d, i >= 2 ? i - 2 : i, i));
+            continue;
+        }
+        if (c == '#') {
+            mp_int_t nl = find_byte(d, i, size + 3, '\n');
+            if (nl < 0) {
+                break;
+            }
+            i = nl;
+        } else if (c == '(' || c == '[' || c == '{') {
+            depth++;
+        } else if (c == ')' || c == ']' || c == '}') {
+            if (!depth && c == '}') {
+                return i + 1;
+            }
+            depth--;
+        } else if (c == ':' && !depth) {
+            i++;
+            while (i < size) {
+                if (d[i] == '}') {
+                    return i + 1;
+                }
+                if (d[i] == q) {
+                    size_t j = 1;
+                    while (j < width && d[i + j] == q) {
+                        j++;
+                    }
+                    if (j == width) {
+                        syntax_error("unterminated f-string");
+                    }
+                }
+                if (d[i] == '\\' && (d[i + 1] == '\\' || d[i + 1] == q)) {
+                    i += 2;
+                } else if (d[i] == '{') {
+                    i = skip_field(d, i + 1, size, q, width);
+                } else {
+                    i++;
+                }
+            }
+            break;
+        }
+        i++;
+    }
+    syntax_error("unclosed f-string field");
+}
+
+static size_t skip_string(const byte *d, size_t i, size_t size, bool formatted) {
+    byte quote = d[i];
+    bool triple = quote == d[i + 1] && d[i + 1] == d[i + 2];
+    size_t width = triple ? 3 : 1;
+    i += width;
+    if (!formatted) {
+        // data.find(delimiter, i): the sentinels never match a quote.
+        size_t end = i;
+        while (end < size) {
+            if (d[end] == quote && (!triple || (d[end + 1] == quote && d[end + 2] == quote))) {
+                break;
+            }
+            end++;
+        }
+        if (end < size && find_byte(d, i, end, '\\') < 0 && (triple || find_byte(d, i, end, '\n') < 0)) {
+            return end + width;
+        }
+    }
+    while (i < size) {
+        if (d[i] == quote) {
+            if (!triple) {
+                return i + 1;
+            }
+            if (d[i + 1] == quote && d[i + 2] == quote) {
+                return i + 3;
+            }
+        } else if (formatted && d[i] == '{') {
+            if (d[i + 1] == '{') {
+                i += 2;
+            } else {
+                i = skip_field(d, i + 1, size, quote, width);
+            }
+            continue;
+        } else if (d[i] == '\\' && !(formatted && d[i + 1] == '{')) {
+            i++;
+        } else if (d[i] == '\n' && !triple) {
+            break;
+        }
+        i++;
+    }
+    syntax_error("unterminated string literal");
+}
+
+typedef struct {
+    P *p;
+    const byte *d;
+    size_t size;
+    bool raw;
+    bool triple;
+    mp_int_t line;
+    mp_int_t col;
+    size_t offset;
+    size_t pos;
+    size_t bang;
+} fstr_t;
+
+// _FString.location: fields and text are read in source order.
+static void location(fstr_t *f, size_t offset, mp_int_t *line, mp_int_t *col) {
+    size_t start = f->offset;
+    f->offset = offset;
+    if (offset > start) {
+        mp_int_t nl = -1;
+        mp_int_t lines = 0;
+        for (size_t i = start; i < offset; i++) {
+            if (f->d[i] == '\n') {
+                nl = i;
+                lines++;
+            }
+        }
+        if (nl < 0) {
+            f->col += offset - start;
+        } else {
+            f->line += lines;
+            f->col = offset - nl - 1;
+        }
+    }
+    *line = f->line;
+    *col = f->col;
+}
+
+static mp_obj_t fmark(fstr_t *f, mp_obj_t o, mp_int_t line, mp_int_t col, size_t end) {
+    mp_int_t end_line, end_col;
+    location(f, end, &end_line, &end_col);
+    place(o, line, col, end_line, end_col);
+    return o;
+}
+
+static mp_obj_t literal(fstr_t *f, size_t start, size_t stop) {
+    return decode(f->p, f->d + start, stop - start, f->raw, false);
+}
+
+// _joined: fold adjacent constants, then drop empty ones.
+static mp_obj_t joined(P *p, mp_obj_t parts) {
+    size_t n;
+    mp_obj_t *xs;
+    mp_obj_get_array(parts, &n, &xs);
+    mp_obj_t out = NEW_LIST();
+    size_t i = 0;
+    while (i < n) {
+        mp_obj_t o = xs[i++];
+        if (IS(o, O_CONSTANT)) {
+            size_t start = i - 1;
+            while (i < n && IS(xs[i], O_CONSTANT)) {
+                i++;
+            }
+            if (i > start + 1) {
+                vstr_t v;
+                vstr_init(&v, 16);
+                for (size_t j = start; j < i; j++) {
+                    size_t len;
+                    const char *s = mp_obj_str_get_data(mp_load_attr(xs[j], MP_QSTR_value), &len);
+                    vstr_add_strn(&v, s, len);
+                }
+                put(o, MP_QSTR_value, mp_obj_new_str_from_vstr(&v));
+                put(o, MP_QSTR_end_lineno, mp_load_attr(xs[i - 1], MP_QSTR_end_lineno));
+                put(o, MP_QSTR_end_col_offset, mp_load_attr(xs[i - 1], MP_QSTR_end_col_offset));
+            }
+            if (!mp_obj_is_true(mp_load_attr(o, MP_QSTR_value))) {
+                continue;
+            }
+        }
+        mp_obj_list_append(out, o);
+    }
+    return out;
+}
+
+static mp_obj_t joined_str(P *p, mp_obj_t values) {
+    return node(p, OBJ(O_JOINEDSTR), 1, (const qstr[]){MP_QSTR_values}, &values);
+}
+
+static MP_NORETURN void missing_brace(void) {
+    syntax_error("missing '}' in f-string");
+}
+
+static size_t separator(fstr_t *f, size_t i) {
+    const byte *d = f->d;
+    f->bang = 0;
+    mp_int_t depth = 0;
+    while (i < f->size) {
+        byte c = d[i];
+        if (c == '\'' || c == '"') {
+            i = skip_string(d, i, f->size, formatted_at(d, i >= 2 ? i - 2 : 0, i));
+            continue;
+        }
+        if (c == '#') {
+            mp_int_t nl = find_byte(d, i, f->size + 3, '\n');
+            if (nl < 0) {
+                break;
+            }
+            i = nl;
+            continue;
+        }
+        if (c == '!' || c == '=' || c == '<' || c == '>') {
+            if (d[i + 1] == '=') {
+                // CPython 3.12 remembers the last field-level bang for debug text.
+                if (!depth && c == '!') {
+                    f->bang = i;
+                }
+                i += 2;
+                continue;
+            }
+            if (!depth && c != '<' && c != '>') {
+                return i;
+            }
+            i++;
+            continue;
+        }
+        if (!depth && (c == '}' || c == ':')) {
+            return i;
+        }
+        if (c == '(' || c == '[' || c == '{') {
+            depth++;
+        } else if (c == ')' || c == ']' || c == '}') {
+            if (!depth) {
+                syntax_error("unmatched closing bracket in f-string");
+            }
+            depth--;
+        }
+        i++;
+    }
+    missing_brace();
+}
+
+static size_t skip_space(fstr_t *f, size_t i) {
+    const byte *d = f->d;
+    for (;;) {
+        byte c = d[i];
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f') {
+            i++;
+        } else if (c == '#') {
+            mp_int_t nl = find_byte(d, i, f->size + 3, '\n');
+            if (nl < 0) {
+                missing_brace();
+            }
+            i = nl;
+        } else if (c == '\\' && d[i + 1] == '\n') {
+            i += 2;
+        } else {
+            return i;
+        }
+    }
+}
+
+// An ASCII identifier that is not a keyword, as the whole field text.
+static mp_obj_t plain_name(P *p, const byte *d, size_t start, size_t end) {
+    if (start >= end || !(unichar_isalpha(d[start]) || d[start] == '_')) {
+        return MP_OBJ_NULL;
+    }
+    for (size_t i = start; i < end; i++) {
+        if (!(unichar_isalnum(d[i]) || d[i] == '_')) {
+            return MP_OBJ_NULL;
+        }
+    }
+    mp_obj_t text = mp_obj_new_str((const char *)d + start, end - start);
+    if (mp_obj_is_true(mp_binary_op(MP_BINARY_OP_CONTAINS, OBJ(O_KEYWORDS), text))) {
+        return MP_OBJ_NULL;
+    }
+    return name_node(p, text, OBJ(O_LOAD));
+}
+
+static mp_obj_t fparts(fstr_t *f, int depth);
+static mp_obj_t r_star_expressions(P *p);
+static mp_obj_t r_yield_expr(P *p);
+
+static bool text_is(mp_obj_t text, const char *s) {
+    size_t len;
+    const char *t = mp_obj_str_get_data(text, &len);
+    return len == strlen(s) && memcmp(t, s, len) == 0;
+}
+
+// ast_expressions._field_expr: one field in parentheses, which allow line
+// breaks and indentation. Parses the tokens of the field without a Parser.
+static mp_obj_t field_expr(P *p, mp_obj_t source, mp_int_t row, mp_int_t col) {
+    mp_obj_t names = mp_obj_new_dict(0);
+    mp_obj_t classes = NEW_LIST();
+    mp_obj_t assigns = mp_obj_new_set(0, NULL);
+    mp_obj_t args[7] = {
+        source, names, classes, OBJ(O_NAMED), MP_OBJ_NEW_SMALL_INT(row), MP_OBJ_NEW_SMALL_INT(col), assigns,
+    };
+    mp_obj_t tokens = mp_call_function_n_kw(OBJ(O_TOKENIZE), 7, 0, args);
+    size_t n, nc;
+    mp_obj_t *toks, *cls;
+    mp_obj_get_array(tokens, &n, &toks);
+    mp_obj_get_array(classes, &nc, &cls);
+    mp_obj_t *texts = m_new(mp_obj_t, n + 1);
+    byte *k = m_new(byte, n + 2);
+    for (size_t i = 0; i < n; i++) {
+        size_t m;
+        mp_obj_t *t;
+        mp_obj_get_array(toks[i], &m, &t);
+        texts[i] = t[0];
+        k[i] = kind_of(cls[i]);
+    }
+    texts[n] = MP_OBJ_NEW_QSTR(MP_QSTR_);
+    k[n] = k[n + 1] = K_END;
+    P q = *p;
+    q.self = MP_OBJ_NULL;
+    q.toks = toks;
+    q.texts = texts;
+    q.names = mp_obj_is_true(names) ? mp_obj_dict_get_map(names) : NULL;
+    q.assigns = assigns;
+    q.k = k;
+    q.leaf = m_new0(mp_obj_t, n + 2);
+    q.head = m_new(int, n + 2);
+    memset(q.head, 0xff, (n + 2) * sizeof(int));
+    q.cap = 16;
+    q.used = 0;
+    q.pool = m_new(memo_t, q.cap);
+    q.pos = 1;
+    q.pp_m = -1;
+    q.pp_end = 0;
+    q.pp_v = mp_const_none;
+    mp_obj_t value = mp_const_none;
+    if (n > 1 && text_is(texts[0], "(")) {
+        if (text_is(cls[1], "yield")) {
+            value = r_yield_expr(&q);
+        }
+        if (value == mp_const_none) {
+            q.pos = 1;
+            value = r_star_expressions(&q);
+        }
+    }
+    if (value == mp_const_none || !text_is(texts[q.pos], ")")) {
+        syntax_error("invalid syntax");
+    }
+    m_del(mp_obj_t, q.leaf, n + 2);
+    m_del(int, q.head, n + 2);
+    m_del(memo_t, q.pool, q.cap);
+    m_del(mp_obj_t, texts, n + 1);
+    m_del(byte, k, n + 2);
+    return value;
+}
+
+static void field(fstr_t *f, mp_obj_t result, int depth) {
+    P *p = f->p;
+    const byte *d = f->d;
+    mp_int_t row, col;
+    location(f, f->pos, &row, &col);
+    size_t start = f->pos + 1;
+    size_t end = separator(f, start);
+    mp_obj_t value = plain_name(p, d, start, end);
+    if (value != MP_OBJ_NULL) {
+        // A lone name needs no parser; it covers the field text exactly.
+        put(value, MP_QSTR_lineno, MP_OBJ_NEW_SMALL_INT(row));
+        put(value, MP_QSTR_end_lineno, MP_OBJ_NEW_SMALL_INT(row));
+        put(value, MP_QSTR_col_offset, MP_OBJ_NEW_SMALL_INT(col + 1));
+        put(value, MP_QSTR_end_col_offset, MP_OBJ_NEW_SMALL_INT(col + 1 + end - start));
+    } else {
+        vstr_t v;
+        vstr_init(&v, end - start + 2);
+        vstr_add_byte(&v, '(');
+        vstr_add_strn(&v, (const char *)d + start, end - start);
+        vstr_add_byte(&v, ')');
+        value = field_expr(p, mp_obj_new_bytes_from_vstr(&v), row, col);
+    }
+    bool debug = d[end] == '=';
+    if (debug) {
+        end = skip_space(f, end + 1);
+        size_t text_end = f->bang && d[end] == ':' ? f->bang : end;
+        vstr_t v;
+        vstr_init(&v, text_end - start);
+        bool comment = false;
+        for (size_t i = start; i < text_end; i++) {
+            if (d[i] == '\n') {
+                comment = false;
+            } else if (d[i] == '#') {
+                comment = true;
+            }
+            if (!comment) {
+                vstr_add_byte(&v, d[i]);
+            }
+        }
+        mp_int_t line, c;
+        location(f, start, &line, &c);
+        mp_obj_t text = constant(p, mp_obj_new_str_from_vstr(&v), mp_const_none);
+        mp_obj_list_append(result, fmark(f, text, line, c, end));
+    }
+    mp_int_t conversion = -1;
+    if (d[end] == '!') {
+        byte k = d[end + 1];
+        if (k != 's' && k != 'r' && k != 'a') {
+            syntax_error("invalid f-string conversion");
+        }
+        conversion = k;
+        end = skip_space(f, end + 2);
+    }
+    mp_obj_t spec = mp_const_none;
+    f->pos = end + 1;
+    if (d[end] == ':') {
+        mp_int_t line, c;
+        location(f, end, &line, &c);
+        mp_obj_t parts = fparts(f, depth + 1);
+        size_t stop = f->pos - (!f->triple && d[f->pos - 1] == '\n');
+        spec = fmark(f, joined_str(p, parts), line, c, stop);
+        f->pos++;
+    } else if (d[end] != '}') {
+        syntax_error("expected '}' in f-string");
+    } else if (debug && conversion == -1) {
+        conversion = 'r';
+    }
+    mp_obj_t o = node(p, OBJ(O_FORMATTEDVALUE), 3,
+        (const qstr[]){MP_QSTR_value, MP_QSTR_conversion, MP_QSTR_format_spec},
+        (mp_obj_t[]){value, MP_OBJ_NEW_SMALL_INT(conversion), spec});
+    mp_obj_list_append(result, fmark(f, o, row, col, f->pos));
+}
+
+static mp_obj_t fparts(fstr_t *f, int depth) {
+    P *p = f->p;
+    const byte *d = f->d;
+    mp_obj_t result = NEW_LIST();
+    size_t start = f->pos;
+    while (f->pos < f->size) {
+        // Jump to the next brace; literal text never needs a closer look.
+        size_t i = f->pos;
+        while (i < f->size && d[i] != '{' && d[i] != '}') {
+            i++;
+        }
+        if (i == f->size) {
+            f->pos = f->size;
+            break;
+        }
+        f->pos = i;
+        byte c = d[i];
+        size_t stop = i;
+        if (depth && !f->triple && c == '}' && stop > 0 && d[stop - 1] == '\n') {
+            stop--;
+        }
+        mp_obj_t text = literal(f, start, stop);
+        mp_int_t line, col;
+        if (!depth && d[f->pos + 1] == c) {
+            f->pos += 2;
+            text = mp_binary_op(MP_BINARY_OP_ADD, text, mp_obj_new_str((const char *)&c, 1));
+            location(f, start, &line, &col);
+            mp_obj_list_append(result, fmark(f, constant(p, text, mp_const_none), line, col, f->pos));
+        } else {
+            if (mp_obj_is_true(text)) {
+                location(f, start, &line, &col);
+                mp_obj_list_append(result, fmark(f, constant(p, text, mp_const_none), line, col, stop));
+            }
+            if (c == '}') {
+                if (depth) {
+                    return joined(p, result);
+                }
+                syntax_error("single '}' in f-string");
+            }
+            if (depth >= 3) {
+                syntax_error("f-string: expressions nested too deeply");
+            }
+            field(f, result, depth);
+        }
+        start = f->pos;
+    }
+    if (depth) {
+        missing_brace();
+    }
+    if (start < f->pos) {
+        mp_obj_t text = literal(f, start, f->pos);
+        mp_int_t line, col;
+        location(f, start, &line, &col);
+        mp_obj_list_append(result, fmark(f, constant(p, text, mp_const_none), line, col, f->pos));
+    }
+    return joined(p, result);
+}
+
+// Actions._strings: adjacent literals form one node.
+static mp_obj_t strings_body(P *p) {
+    mp_obj_t parts = NEW_LIST();
+    bool formatted = false;
+    mp_obj_t kind = mp_const_none;
+    int binary = -1;
+    while (p->k[p->pos] == K_STRING || p->k[p->pos] == K_FSTRING) {
+        size_t len;
+        const byte *s = (const byte *)mp_obj_str_get_data(p->texts[p->pos], &len);
+        size_t q = 0;
+        while (q < 3 && q < len && s[q] != '\'' && s[q] != '"') {
+            q++;
+        }
+        bool b = false, r = false, fs = false;
+        for (size_t j = 0; j < q; j++) {
+            byte c = s[j] | 32;
+            b |= c == 'b';
+            r |= c == 'r';
+            fs |= c == 'f';
+        }
+        if (binary < 0) {
+            binary = b;
+        } else if (binary != b) {
+            syntax_error("cannot mix bytes and nonbytes literals");
+        }
+        size_t width = len >= q + 3 && s[q + 1] == s[q] && s[q + 2] == s[q] ? 3 : 1;
+        const byte *body = s + q + width;
+        size_t size = len - q - 2 * width;
+        if (fs) {
+            formatted = true;
+            mp_obj_t *tok;
+            size_t n;
+            mp_obj_get_array(p->toks[p->pos], &n, &tok);
+            byte *data = m_new(byte, size + 3);
+            memcpy(data, body, size);
+            data[size] = data[size + 1] = data[size + 2] = 0;
+            fstr_t f = {
+                .p = p, .d = data, .size = size, .raw = r, .triple = width == 3,
+                .line = MP_OBJ_SMALL_INT_VALUE(tok[1]),
+                .col = MP_OBJ_SMALL_INT_VALUE(tok[2]) + q + width,
+                .offset = 0, .pos = 0, .bang = 0,
+            };
+            mp_obj_t got = fparts(&f, 0);
+            m_del(byte, data, size + 3);
+            mp_obj_t *xs;
+            size_t m = seq_items(got, &xs);
+            for (size_t j = 0; j < m; j++) {
+                mp_obj_list_append(parts, xs[j]);
+            }
+        } else {
+            mp_obj_t value = decode(p, body, size, r, b);
+            p->pos++;
+            mp_obj_t part_kind = q == 1 && s[0] == 'u' ? MP_OBJ_NEW_QSTR(MP_QSTR_u) : mp_const_none;
+            if (!formatted && !mp_obj_is_true(parts)) {
+                kind = part_kind;
+                if (p->k[p->pos] != K_STRING && p->k[p->pos] != K_FSTRING) {
+                    return constant(p, value, kind);
+                }
+            }
+            mp_obj_t o = constant(p, value, part_kind);
+            locate(p, o, p->pos - 1, p->pos - 1);
+            mp_obj_list_append(parts, o);
+            continue;
+        }
+        p->pos++;
+    }
+    if (!formatted) {
+        mp_obj_t *xs;
+        size_t n = seq_items(parts, &xs);
+        vstr_t v;
+        vstr_init(&v, 16);
+        for (size_t j = 0; j < n; j++) {
+            mp_buffer_info_t buf;
+            mp_get_buffer_raise(mp_load_attr(xs[j], MP_QSTR_value), &buf, MP_BUFFER_READ);
+            vstr_add_strn(&v, buf.buf, buf.len);
+        }
+        mp_obj_t value = binary ? mp_obj_new_bytes_from_vstr(&v) : mp_obj_new_str_from_vstr(&v);
+        return constant(p, value, kind);
+    }
+    return joined_str(p, joined(p, parts));
+}
+
+static mp_obj_t strings_rule(P *p) {
+    int start = p->pos;
+    if (p->k[start] != K_STRING && p->k[start] != K_FSTRING) {
+        return mp_const_none;
+    }
+    mp_obj_t v;
+    if (memo_get(p, start, STRINGS_MEMO, &v)) {
+        return v;
+    }
+    v = strings_body(p);
+    locate(p, v, start, p->pos - 1);
+    memo_set(p, start, STRINGS_MEMO, v, p->pos);
+    return v;
 }
 
 static mp_obj_t r_file(P *p);
@@ -736,7 +1594,7 @@ static mp_obj_t b_file(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 0, _m, 1, (mp_obj_t[]){v_a});
+            return make_module(p, v_a);
         } while (0);
         p->pos = _m;
     }
@@ -762,7 +1620,7 @@ static mp_obj_t b_interactive(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return node(p, OBJ(4), 1, (const qstr[]){MP_QSTR_body}, (mp_obj_t[]){or_list(v_a)});
+            return node(p, OBJ(21), 1, (const qstr[]){MP_QSTR_body}, (mp_obj_t[]){or_list(v_a)});
         } while (0);
         p->pos = _m;
     }
@@ -795,7 +1653,7 @@ static mp_obj_t b_eval(P *p) {
                 break;
             }
             p->pos++;
-            return node(p, OBJ(5), 1, (const qstr[]){MP_QSTR_body}, (mp_obj_t[]){v_a});
+            return node(p, OBJ(22), 1, (const qstr[]){MP_QSTR_body}, (mp_obj_t[]){v_a});
         } while (0);
         p->pos = _m;
     }
@@ -841,7 +1699,7 @@ static mp_obj_t b_func_type(P *p) {
                 break;
             }
             p->pos++;
-            return node(p, OBJ(6), 2, (const qstr[]){MP_QSTR_argtypes, MP_QSTR_returns}, (mp_obj_t[]){or_list(v_a), v_b});
+            return node(p, OBJ(23), 2, (const qstr[]){MP_QSTR_argtypes, MP_QSTR_returns}, (mp_obj_t[]){or_list(v_a), v_b});
         } while (0);
         p->pos = _m;
     }
@@ -867,7 +1725,7 @@ static mp_obj_t b_statements(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return act(p, 1, _m, 1, (mp_obj_t[]){v_a});
+            return flatten(v_a);
         } while (0);
         p->pos = _m;
     }
@@ -959,7 +1817,7 @@ static mp_obj_t b_statement_newline(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 2, _m, 0, NULL);
+            return singleton_seq(at(p, node(p, OBJ(24), 0, NULL, NULL), _m));
         } while (0);
         p->pos = _m;
     }
@@ -969,7 +1827,7 @@ static mp_obj_t b_statement_newline(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 3, _m, 0, NULL);
+            return mp_const_none;
         } while (0);
         p->pos = _m;
     }
@@ -1092,7 +1950,7 @@ static mp_obj_t b_simple_stmt(P *p) {
                 break;
             }
             {
-                mp_obj_t _v = at(p, node(p, OBJ(7), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){v_e}), _m);
+                mp_obj_t _v = at(p, node(p, OBJ(25), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){v_e}), _m);
                 memo_set(p, _m, 8, _v, p->pos);
                 return _v;
             }
@@ -1166,7 +2024,7 @@ static mp_obj_t b_simple_stmt(P *p) {
             }
             p->pos++;
             {
-                mp_obj_t _v = act(p, 4, _m, 0, NULL);
+                mp_obj_t _v = at(p, node(p, OBJ(24), 0, NULL, NULL), _m);
                 memo_set(p, _m, 8, _v, p->pos);
                 return _v;
             }
@@ -1240,7 +2098,7 @@ static mp_obj_t b_simple_stmt(P *p) {
             }
             p->pos++;
             {
-                mp_obj_t _v = act(p, 5, _m, 0, NULL);
+                mp_obj_t _v = at(p, node(p, OBJ(26), 0, NULL, NULL), _m);
                 memo_set(p, _m, 8, _v, p->pos);
                 return _v;
             }
@@ -1254,7 +2112,7 @@ static mp_obj_t b_simple_stmt(P *p) {
             }
             p->pos++;
             {
-                mp_obj_t _v = act(p, 6, _m, 0, NULL);
+                mp_obj_t _v = at(p, node(p, OBJ(27), 0, NULL, NULL), _m);
                 memo_set(p, _m, 8, _v, p->pos);
                 return _v;
             }
@@ -1477,7 +2335,7 @@ static mp_obj_t b_assignment(P *p) {
                 break;
             }
             mp_obj_t v_c = ((p->k[p->pos] == 36 /* = */) ? h5(p) : mp_const_none);
-            return act(p, 7, _m, 3, (mp_obj_t[]){v_a, v_b, v_c});
+            return at(p, node(p, OBJ(29), 4, (const qstr[]){MP_QSTR_target, MP_QSTR_annotation, MP_QSTR_value, MP_QSTR_simple}, (mp_obj_t[]){set_ctx(p, v_a, OBJ(28)), v_b, v_c, MP_OBJ_NEW_SMALL_INT(1)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -1502,7 +2360,7 @@ static mp_obj_t b_assignment(P *p) {
                 break;
             }
             mp_obj_t v_c = ((p->k[p->pos] == 36 /* = */) ? h7(p) : mp_const_none);
-            return at(p, node(p, OBJ(9), 4, (const qstr[]){MP_QSTR_target, MP_QSTR_annotation, MP_QSTR_value, MP_QSTR_simple}, (mp_obj_t[]){v_a, v_b, v_c, MP_OBJ_NEW_SMALL_INT(0)}), _m);
+            return at(p, node(p, OBJ(29), 4, (const qstr[]){MP_QSTR_target, MP_QSTR_annotation, MP_QSTR_value, MP_QSTR_simple}, (mp_obj_t[]){v_a, v_b, v_c, MP_OBJ_NEW_SMALL_INT(0)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -1525,7 +2383,7 @@ static mp_obj_t b_assignment(P *p) {
             if (p->k[p->pos] == 36 /* = */) {
                 break;
             }
-            return at(p, node(p, OBJ(10), 3, (const qstr[]){MP_QSTR_targets, MP_QSTR_value, MP_QSTR_type_comment}, (mp_obj_t[]){or_list(v_a), v_b, mp_const_none}), _m);
+            return at(p, node(p, OBJ(30), 3, (const qstr[]){MP_QSTR_targets, MP_QSTR_value, MP_QSTR_type_comment}, (mp_obj_t[]){or_list(v_a), v_b, mp_const_none}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -1554,7 +2412,7 @@ static mp_obj_t b_assignment(P *p) {
             if (v_c == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(11), 3, (const qstr[]){MP_QSTR_target, MP_QSTR_op, MP_QSTR_value}, (mp_obj_t[]){v_a, v_b, v_c}), _m);
+            return at(p, node(p, OBJ(31), 3, (const qstr[]){MP_QSTR_target, MP_QSTR_op, MP_QSTR_value}, (mp_obj_t[]){v_a, v_b, v_c}), _m);
         } while (0);
         p->pos = _m;
         if (_cut) {
@@ -1619,7 +2477,7 @@ static mp_obj_t b_augassign(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 8, _m, 0, NULL);
+            return OBJ(32);
         } while (0);
         p->pos = _m;
     }
@@ -1629,7 +2487,7 @@ static mp_obj_t b_augassign(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 9, _m, 0, NULL);
+            return OBJ(33);
         } while (0);
         p->pos = _m;
     }
@@ -1639,7 +2497,7 @@ static mp_obj_t b_augassign(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 10, _m, 0, NULL);
+            return OBJ(34);
         } while (0);
         p->pos = _m;
     }
@@ -1649,7 +2507,7 @@ static mp_obj_t b_augassign(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 11, _m, 0, NULL);
+            return OBJ(35);
         } while (0);
         p->pos = _m;
     }
@@ -1659,7 +2517,7 @@ static mp_obj_t b_augassign(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 12, _m, 0, NULL);
+            return OBJ(36);
         } while (0);
         p->pos = _m;
     }
@@ -1669,7 +2527,7 @@ static mp_obj_t b_augassign(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 13, _m, 0, NULL);
+            return OBJ(37);
         } while (0);
         p->pos = _m;
     }
@@ -1679,7 +2537,7 @@ static mp_obj_t b_augassign(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 14, _m, 0, NULL);
+            return OBJ(38);
         } while (0);
         p->pos = _m;
     }
@@ -1689,7 +2547,7 @@ static mp_obj_t b_augassign(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 15, _m, 0, NULL);
+            return OBJ(39);
         } while (0);
         p->pos = _m;
     }
@@ -1699,7 +2557,7 @@ static mp_obj_t b_augassign(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 16, _m, 0, NULL);
+            return OBJ(40);
         } while (0);
         p->pos = _m;
     }
@@ -1709,7 +2567,7 @@ static mp_obj_t b_augassign(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 17, _m, 0, NULL);
+            return OBJ(41);
         } while (0);
         p->pos = _m;
     }
@@ -1719,7 +2577,7 @@ static mp_obj_t b_augassign(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 18, _m, 0, NULL);
+            return OBJ(42);
         } while (0);
         p->pos = _m;
     }
@@ -1729,7 +2587,7 @@ static mp_obj_t b_augassign(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 19, _m, 0, NULL);
+            return OBJ(43);
         } while (0);
         p->pos = _m;
     }
@@ -1739,7 +2597,7 @@ static mp_obj_t b_augassign(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 20, _m, 0, NULL);
+            return OBJ(44);
         } while (0);
         p->pos = _m;
     }
@@ -1763,7 +2621,7 @@ static mp_obj_t b_return_stmt(P *p) {
             }
             p->pos++;
             mp_obj_t v_a = (IN(S7, p->k[p->pos]) ? r_star_expressions(p) : mp_const_none);
-            return at(p, node(p, OBJ(25), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){v_a}), _m);
+            return at(p, node(p, OBJ(45), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){v_a}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -1794,7 +2652,7 @@ static mp_obj_t b_raise_stmt(P *p) {
                 break;
             }
             mp_obj_t v_b = ((p->k[p->pos] == 71 /* from */) ? h11(p) : mp_const_none);
-            return at(p, node(p, OBJ(26), 2, (const qstr[]){MP_QSTR_exc, MP_QSTR_cause}, (mp_obj_t[]){v_a, v_b}), _m);
+            return at(p, node(p, OBJ(46), 2, (const qstr[]){MP_QSTR_exc, MP_QSTR_cause}, (mp_obj_t[]){v_a, v_b}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -1804,7 +2662,7 @@ static mp_obj_t b_raise_stmt(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(26), 2, (const qstr[]){MP_QSTR_exc, MP_QSTR_cause}, (mp_obj_t[]){mp_const_none, mp_const_none}), _m);
+            return at(p, node(p, OBJ(46), 2, (const qstr[]){MP_QSTR_exc, MP_QSTR_cause}, (mp_obj_t[]){mp_const_none, mp_const_none}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -1834,7 +2692,7 @@ static mp_obj_t b_global_stmt(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return act(p, 21, _m, 1, (mp_obj_t[]){v_a});
+            return at(p, node(p, OBJ(47), 1, (const qstr[]){MP_QSTR_names}, (mp_obj_t[]){ids(v_a)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -1864,7 +2722,7 @@ static mp_obj_t b_nonlocal_stmt(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return act(p, 22, _m, 1, (mp_obj_t[]){v_a});
+            return at(p, node(p, OBJ(48), 1, (const qstr[]){MP_QSTR_names}, (mp_obj_t[]){ids(v_a)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -1897,7 +2755,7 @@ static mp_obj_t b_del_stmt(P *p) {
             if (!((p->k[p->pos] == 2 /* \n */ || p->k[p->pos] == 29 /* ; */))) {
                 break;
             }
-            return at(p, node(p, OBJ(27), 1, (const qstr[]){MP_QSTR_targets}, (mp_obj_t[]){or_list(v_a)}), _m);
+            return at(p, node(p, OBJ(49), 1, (const qstr[]){MP_QSTR_targets}, (mp_obj_t[]){or_list(v_a)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -1923,7 +2781,7 @@ static mp_obj_t b_yield_stmt(P *p) {
             if (v_y == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(7), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){v_y}), _m);
+            return at(p, node(p, OBJ(25), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){v_y}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -1954,7 +2812,7 @@ static mp_obj_t b_assert_stmt(P *p) {
                 break;
             }
             mp_obj_t v_b = ((p->k[p->pos] == 16 /* , */) ? h14(p) : mp_const_none);
-            return at(p, node(p, OBJ(28), 2, (const qstr[]){MP_QSTR_test, MP_QSTR_msg}, (mp_obj_t[]){v_a, v_b}), _m);
+            return at(p, node(p, OBJ(50), 2, (const qstr[]){MP_QSTR_test, MP_QSTR_msg}, (mp_obj_t[]){v_a, v_b}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -2023,7 +2881,7 @@ static mp_obj_t b_import_name(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(29), 1, (const qstr[]){MP_QSTR_names}, (mp_obj_t[]){or_list(v_a)}), _m);
+            return at(p, node(p, OBJ(51), 1, (const qstr[]){MP_QSTR_names}, (mp_obj_t[]){or_list(v_a)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -2068,7 +2926,7 @@ static mp_obj_t b_import_from(P *p) {
             if (v_c == mp_const_none) {
                 break;
             }
-            return act(p, 23, _m, 3, (mp_obj_t[]){v_a, v_b, v_c});
+            return import_from(p, mp_load_attr(v_b, MP_QSTR_id), v_c, count_dots(p, v_a), _m);
         } while (0);
         p->pos = _m;
     }
@@ -2096,7 +2954,7 @@ static mp_obj_t b_import_from(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return act(p, 24, _m, 2, (mp_obj_t[]){v_a, v_b});
+            return at(p, node(p, OBJ(13), 3, (const qstr[]){MP_QSTR_module, MP_QSTR_names, MP_QSTR_level}, (mp_obj_t[]){mp_const_none, or_list(v_b), count_dots(p, v_a)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -2159,7 +3017,7 @@ static mp_obj_t b_import_from_targets(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 25, _m, 0, NULL);
+            return singleton_seq(alias_for_star(p, _m));
         } while (0);
         p->pos = _m;
     }
@@ -2212,7 +3070,7 @@ static mp_obj_t b_import_from_as_name(P *p) {
                 break;
             }
             mp_obj_t v_b = ((p->k[p->pos] == 56 /* as */) ? h18(p) : mp_const_none);
-            return at(p, node(p, OBJ(30), 2, (const qstr[]){MP_QSTR_name, MP_QSTR_asname}, (mp_obj_t[]){mp_load_attr(v_a, MP_QSTR_id), (v_b != mp_const_none ? mp_load_attr(v_b, MP_QSTR_id) : mp_const_none)}), _m);
+            return at(p, node(p, OBJ(12), 2, (const qstr[]){MP_QSTR_name, MP_QSTR_asname}, (mp_obj_t[]){mp_load_attr(v_a, MP_QSTR_id), ((v_b != mp_const_none) ? mp_load_attr(v_b, MP_QSTR_id) : mp_const_none)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -2265,7 +3123,7 @@ static mp_obj_t b_dotted_as_name(P *p) {
                 break;
             }
             mp_obj_t v_b = ((p->k[p->pos] == 56 /* as */) ? h20(p) : mp_const_none);
-            return at(p, node(p, OBJ(30), 2, (const qstr[]){MP_QSTR_name, MP_QSTR_asname}, (mp_obj_t[]){mp_load_attr(v_a, MP_QSTR_id), (v_b != mp_const_none ? mp_load_attr(v_b, MP_QSTR_id) : mp_const_none)}), _m);
+            return at(p, node(p, OBJ(12), 2, (const qstr[]){MP_QSTR_name, MP_QSTR_asname}, (mp_obj_t[]){mp_load_attr(v_a, MP_QSTR_id), ((v_b != mp_const_none) ? mp_load_attr(v_b, MP_QSTR_id) : mp_const_none)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -2313,7 +3171,7 @@ static mp_obj_t b_dotted_name(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            nxt = act(p, 26, _m, 2, (mp_obj_t[]){v_a, v_b});
+            nxt = dotted(p, v_a, v_b);
             _d = 1;
         } while (0);
         (void)_d;
@@ -2445,7 +3303,7 @@ static mp_obj_t b_class_def(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return act(p, 27, _m, 2, (mp_obj_t[]){v_a, v_b});
+            return decorate(v_a, v_b);
         } while (0);
         p->pos = _m;
     }
@@ -2501,7 +3359,7 @@ static mp_obj_t b_class_def_raw(P *p) {
             if (v_c == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(31), 6, (const qstr[]){MP_QSTR_name, MP_QSTR_bases, MP_QSTR_keywords, MP_QSTR_body, MP_QSTR_decorator_list, MP_QSTR_type_params}, (mp_obj_t[]){mp_load_attr(v_a, MP_QSTR_id), (v_b != mp_const_none ? mp_load_attr(v_b, MP_QSTR_args) : mp_obj_new_list(0, NULL)), (v_b != mp_const_none ? mp_load_attr(v_b, MP_QSTR_keywords) : mp_obj_new_list(0, NULL)), or_list(v_c), mp_obj_new_list(0, NULL), or_list(v_t)}), _m);
+            return at(p, node(p, OBJ(52), 6, (const qstr[]){MP_QSTR_name, MP_QSTR_bases, MP_QSTR_keywords, MP_QSTR_body, MP_QSTR_decorator_list, MP_QSTR_type_params}, (mp_obj_t[]){mp_load_attr(v_a, MP_QSTR_id), ((v_b != mp_const_none) ? mp_load_attr(v_b, MP_QSTR_args) : mp_obj_new_list(0, NULL)), ((v_b != mp_const_none) ? mp_load_attr(v_b, MP_QSTR_keywords) : mp_obj_new_list(0, NULL)), or_list(v_c), mp_obj_new_list(0, NULL), or_list(v_t)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -2534,7 +3392,7 @@ static mp_obj_t b_function_def(P *p) {
             if (v_f == mp_const_none) {
                 break;
             }
-            return act(p, 28, _m, 2, (mp_obj_t[]){v_d, v_f});
+            return decorate(v_d, v_f);
         } while (0);
         p->pos = _m;
     }
@@ -2600,7 +3458,7 @@ static mp_obj_t b_function_def_raw(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return act(p, 29, _m, 5, (mp_obj_t[]){v_n, v_t, v_params, v_a, v_b});
+            return at(p, node(p, OBJ(53), 7, (const qstr[]){MP_QSTR_name, MP_QSTR_args, MP_QSTR_body, MP_QSTR_decorator_list, MP_QSTR_returns, MP_QSTR_type_comment, MP_QSTR_type_params}, (mp_obj_t[]){mp_load_attr(v_n, MP_QSTR_id), ((v_params != mp_const_none) ? v_params : empty_arguments(p)), or_list(v_b), mp_obj_new_list(0, NULL), v_a, mp_const_none, or_list(v_t)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -2644,7 +3502,7 @@ static mp_obj_t b_function_def_raw(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return act(p, 30, _m, 5, (mp_obj_t[]){v_n, v_t, v_params, v_a, v_b});
+            return at(p, node(p, OBJ(54), 7, (const qstr[]){MP_QSTR_name, MP_QSTR_args, MP_QSTR_body, MP_QSTR_decorator_list, MP_QSTR_returns, MP_QSTR_type_comment, MP_QSTR_type_params}, (mp_obj_t[]){mp_load_attr(v_n, MP_QSTR_id), ((v_params != mp_const_none) ? v_params : empty_arguments(p)), or_list(v_b), mp_obj_new_list(0, NULL), v_a, mp_const_none, or_list(v_t)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -2705,7 +3563,7 @@ static mp_obj_t b_parameters(P *p) {
                 break;
             }
             mp_obj_t v_d = ((p->k[p->pos] == 10 /* * */ || p->k[p->pos] == 11 /* ** */) ? r_star_etc(p) : mp_const_none);
-            return act(p, 31, _m, 4, (mp_obj_t[]){v_a, v_b, v_c, v_d});
+            return make_arguments(p, v_a, mp_const_none, v_b, v_c, v_d);
         } while (0);
         p->pos = _m;
     }
@@ -2723,7 +3581,7 @@ static mp_obj_t b_parameters(P *p) {
                 break;
             }
             mp_obj_t v_c = ((p->k[p->pos] == 10 /* * */ || p->k[p->pos] == 11 /* ** */) ? r_star_etc(p) : mp_const_none);
-            return act(p, 32, _m, 3, (mp_obj_t[]){v_a, v_b, v_c});
+            return make_arguments(p, mp_const_none, v_a, mp_const_none, v_b, v_c);
         } while (0);
         p->pos = _m;
     }
@@ -2741,7 +3599,7 @@ static mp_obj_t b_parameters(P *p) {
                 break;
             }
             mp_obj_t v_c = ((p->k[p->pos] == 10 /* * */ || p->k[p->pos] == 11 /* ** */) ? r_star_etc(p) : mp_const_none);
-            return act(p, 33, _m, 3, (mp_obj_t[]){v_a, v_b, v_c});
+            return make_arguments(p, mp_const_none, mp_const_none, v_a, v_b, v_c);
         } while (0);
         p->pos = _m;
     }
@@ -2755,7 +3613,7 @@ static mp_obj_t b_parameters(P *p) {
                 break;
             }
             mp_obj_t v_b = ((p->k[p->pos] == 10 /* * */ || p->k[p->pos] == 11 /* ** */) ? r_star_etc(p) : mp_const_none);
-            return act(p, 34, _m, 2, (mp_obj_t[]){v_a, v_b});
+            return make_arguments(p, mp_const_none, mp_const_none, mp_const_none, v_a, v_b);
         } while (0);
         p->pos = _m;
     }
@@ -2768,7 +3626,7 @@ static mp_obj_t b_parameters(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return act(p, 35, _m, 1, (mp_obj_t[]){v_a});
+            return make_arguments(p, mp_const_none, mp_const_none, mp_const_none, mp_const_none, v_a);
         } while (0);
         p->pos = _m;
     }
@@ -2860,7 +3718,7 @@ static mp_obj_t b_slash_with_default(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 36, _m, 2, (mp_obj_t[]){v_a, v_b});
+            return pair(v_a, v_b);
         } while (0);
         p->pos = _m;
     }
@@ -2884,7 +3742,7 @@ static mp_obj_t b_slash_with_default(P *p) {
             if (p->k[p->pos] != 9 /* ) */) {
                 break;
             }
-            return act(p, 36, _m, 2, (mp_obj_t[]){v_a, v_b});
+            return pair(v_a, v_b);
         } while (0);
         p->pos = _m;
     }
@@ -2919,7 +3777,7 @@ static mp_obj_t b_star_etc(P *p) {
                 break;
             }
             mp_obj_t v_c = ((p->k[p->pos] == 11 /* ** */) ? r_kwds(p) : mp_const_none);
-            return act(p, 37, _m, 3, (mp_obj_t[]){v_a, v_b, v_c});
+            return triple(v_a, v_b, v_c);
         } while (0);
         p->pos = _m;
     }
@@ -2941,7 +3799,7 @@ static mp_obj_t b_star_etc(P *p) {
                 break;
             }
             mp_obj_t v_c = ((p->k[p->pos] == 11 /* ** */) ? r_kwds(p) : mp_const_none);
-            return act(p, 37, _m, 3, (mp_obj_t[]){v_a, v_b, v_c});
+            return triple(v_a, v_b, v_c);
         } while (0);
         p->pos = _m;
     }
@@ -2963,7 +3821,7 @@ static mp_obj_t b_star_etc(P *p) {
                 break;
             }
             mp_obj_t v_c = ((p->k[p->pos] == 11 /* ** */) ? r_kwds(p) : mp_const_none);
-            return act(p, 38, _m, 2, (mp_obj_t[]){v_b, v_c});
+            return triple(mp_const_none, v_b, v_c);
         } while (0);
         p->pos = _m;
     }
@@ -2976,7 +3834,7 @@ static mp_obj_t b_star_etc(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return act(p, 39, _m, 1, (mp_obj_t[]){v_a});
+            return triple(mp_const_none, mp_const_none, v_a);
         } while (0);
         p->pos = _m;
     }
@@ -3039,7 +3897,7 @@ static mp_obj_t b_param_no_default(P *p) {
             }
             p->pos++;
             mp_obj_t v_tc = mp_const_none;
-            return act(p, 40, _m, 2, (mp_obj_t[]){v_a, v_tc});
+            return ((void)v_tc, v_a);
         } while (0);
         p->pos = _e;
         do {
@@ -3048,7 +3906,7 @@ static mp_obj_t b_param_no_default(P *p) {
             if (p->k[p->pos] != 9 /* ) */) {
                 break;
             }
-            return act(p, 40, _m, 2, (mp_obj_t[]){v_a, v_tc});
+            return ((void)v_tc, v_a);
         } while (0);
         (void)_e;
     } while (0);
@@ -3082,7 +3940,7 @@ static mp_obj_t b_param_no_default_star_annotation(P *p) {
             }
             p->pos++;
             mp_obj_t v_tc = mp_const_none;
-            return act(p, 40, _m, 2, (mp_obj_t[]){v_a, v_tc});
+            return ((void)v_tc, v_a);
         } while (0);
         p->pos = _e;
         do {
@@ -3091,7 +3949,7 @@ static mp_obj_t b_param_no_default_star_annotation(P *p) {
             if (p->k[p->pos] != 9 /* ) */) {
                 break;
             }
-            return act(p, 40, _m, 2, (mp_obj_t[]){v_a, v_tc});
+            return ((void)v_tc, v_a);
         } while (0);
         (void)_e;
     } while (0);
@@ -3132,7 +3990,7 @@ static mp_obj_t b_param_with_default(P *p) {
             }
             p->pos++;
             mp_obj_t v_tc = mp_const_none;
-            return act(p, 41, _m, 3, (mp_obj_t[]){v_a, v_c, v_tc});
+            return ((void)v_tc, pair(v_a, v_c));
         } while (0);
         p->pos = _e;
         do {
@@ -3148,7 +4006,7 @@ static mp_obj_t b_param_with_default(P *p) {
             if (p->k[p->pos] != 9 /* ) */) {
                 break;
             }
-            return act(p, 41, _m, 3, (mp_obj_t[]){v_a, v_c, v_tc});
+            return ((void)v_tc, pair(v_a, v_c));
         } while (0);
         (void)_e;
     } while (0);
@@ -3183,7 +4041,7 @@ static mp_obj_t b_param_maybe_default(P *p) {
             }
             p->pos++;
             mp_obj_t v_tc = mp_const_none;
-            return act(p, 41, _m, 3, (mp_obj_t[]){v_a, v_c, v_tc});
+            return ((void)v_tc, pair(v_a, v_c));
         } while (0);
         p->pos = _e;
         do {
@@ -3193,7 +4051,7 @@ static mp_obj_t b_param_maybe_default(P *p) {
             if (p->k[p->pos] != 9 /* ) */) {
                 break;
             }
-            return act(p, 41, _m, 3, (mp_obj_t[]){v_a, v_c, v_tc});
+            return ((void)v_tc, pair(v_a, v_c));
         } while (0);
         (void)_e;
     } while (0);
@@ -3221,7 +4079,7 @@ static mp_obj_t b_param(P *p) {
                 break;
             }
             mp_obj_t v_b = ((p->k[p->pos] == 27 /* : */) ? r_annotation(p) : mp_const_none);
-            return at(p, node(p, OBJ(32), 3, (const qstr[]){MP_QSTR_arg, MP_QSTR_annotation, MP_QSTR_type_comment}, (mp_obj_t[]){mp_load_attr(v_a, MP_QSTR_id), v_b, mp_const_none}), _m);
+            return at(p, node(p, OBJ(55), 3, (const qstr[]){MP_QSTR_arg, MP_QSTR_annotation, MP_QSTR_type_comment}, (mp_obj_t[]){mp_load_attr(v_a, MP_QSTR_id), v_b, mp_const_none}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -3254,7 +4112,7 @@ static mp_obj_t b_param_star_annotation(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(32), 3, (const qstr[]){MP_QSTR_arg, MP_QSTR_annotation, MP_QSTR_type_comment}, (mp_obj_t[]){mp_load_attr(v_a, MP_QSTR_id), v_b, mp_const_none}), _m);
+            return at(p, node(p, OBJ(55), 3, (const qstr[]){MP_QSTR_arg, MP_QSTR_annotation, MP_QSTR_type_comment}, (mp_obj_t[]){mp_load_attr(v_a, MP_QSTR_id), v_b, mp_const_none}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -3392,7 +4250,7 @@ static mp_obj_t b_if_stmt(P *p) {
             if (v_c == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(33), 3, (const qstr[]){MP_QSTR_test, MP_QSTR_body, MP_QSTR_orelse}, (mp_obj_t[]){v_a, or_list(v_b), singleton_seq(v_c)}), _m);
+            return at(p, node(p, OBJ(56), 3, (const qstr[]){MP_QSTR_test, MP_QSTR_body, MP_QSTR_orelse}, (mp_obj_t[]){v_a, or_list(v_b), singleton_seq(v_c)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -3421,7 +4279,7 @@ static mp_obj_t b_if_stmt(P *p) {
                 break;
             }
             mp_obj_t v_c = ((p->k[p->pos] == 67 /* else */) ? r_else_block(p) : mp_const_none);
-            return at(p, node(p, OBJ(33), 3, (const qstr[]){MP_QSTR_test, MP_QSTR_body, MP_QSTR_orelse}, (mp_obj_t[]){v_a, or_list(v_b), or_list(v_c)}), _m);
+            return at(p, node(p, OBJ(56), 3, (const qstr[]){MP_QSTR_test, MP_QSTR_body, MP_QSTR_orelse}, (mp_obj_t[]){v_a, or_list(v_b), or_list(v_c)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -3469,7 +4327,7 @@ static mp_obj_t b_elif_stmt(P *p) {
             if (v_c == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(33), 3, (const qstr[]){MP_QSTR_test, MP_QSTR_body, MP_QSTR_orelse}, (mp_obj_t[]){v_a, or_list(v_b), singleton_seq(v_c)}), _m);
+            return at(p, node(p, OBJ(56), 3, (const qstr[]){MP_QSTR_test, MP_QSTR_body, MP_QSTR_orelse}, (mp_obj_t[]){v_a, or_list(v_b), singleton_seq(v_c)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -3498,7 +4356,7 @@ static mp_obj_t b_elif_stmt(P *p) {
                 break;
             }
             mp_obj_t v_c = ((p->k[p->pos] == 67 /* else */) ? r_else_block(p) : mp_const_none);
-            return at(p, node(p, OBJ(33), 3, (const qstr[]){MP_QSTR_test, MP_QSTR_body, MP_QSTR_orelse}, (mp_obj_t[]){v_a, or_list(v_b), or_list(v_c)}), _m);
+            return at(p, node(p, OBJ(56), 3, (const qstr[]){MP_QSTR_test, MP_QSTR_body, MP_QSTR_orelse}, (mp_obj_t[]){v_a, or_list(v_b), or_list(v_c)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -3573,7 +4431,7 @@ static mp_obj_t b_while_stmt(P *p) {
                 break;
             }
             mp_obj_t v_c = ((p->k[p->pos] == 67 /* else */) ? r_else_block(p) : mp_const_none);
-            return at(p, node(p, OBJ(34), 3, (const qstr[]){MP_QSTR_test, MP_QSTR_body, MP_QSTR_orelse}, (mp_obj_t[]){v_a, or_list(v_b), or_list(v_c)}), _m);
+            return at(p, node(p, OBJ(57), 3, (const qstr[]){MP_QSTR_test, MP_QSTR_body, MP_QSTR_orelse}, (mp_obj_t[]){v_a, or_list(v_b), or_list(v_c)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -3628,7 +4486,7 @@ static mp_obj_t b_for_stmt(P *p) {
                 break;
             }
             mp_obj_t v_el = ((p->k[p->pos] == 67 /* else */) ? r_else_block(p) : mp_const_none);
-            return at(p, node(p, OBJ(35), 5, (const qstr[]){MP_QSTR_target, MP_QSTR_iter, MP_QSTR_body, MP_QSTR_orelse, MP_QSTR_type_comment}, (mp_obj_t[]){v_t, v_ex, or_list(v_b), or_list(v_el), mp_const_none}), _m);
+            return at(p, node(p, OBJ(58), 5, (const qstr[]){MP_QSTR_target, MP_QSTR_iter, MP_QSTR_body, MP_QSTR_orelse, MP_QSTR_type_comment}, (mp_obj_t[]){v_t, v_ex, or_list(v_b), or_list(v_el), mp_const_none}), _m);
         } while (0);
         p->pos = _m;
         if (_cut) {
@@ -3677,7 +4535,7 @@ static mp_obj_t b_for_stmt(P *p) {
                 break;
             }
             mp_obj_t v_el = ((p->k[p->pos] == 67 /* else */) ? r_else_block(p) : mp_const_none);
-            return at(p, node(p, OBJ(36), 5, (const qstr[]){MP_QSTR_target, MP_QSTR_iter, MP_QSTR_body, MP_QSTR_orelse, MP_QSTR_type_comment}, (mp_obj_t[]){v_t, v_ex, or_list(v_b), or_list(v_el), mp_const_none}), _m);
+            return at(p, node(p, OBJ(59), 5, (const qstr[]){MP_QSTR_target, MP_QSTR_iter, MP_QSTR_body, MP_QSTR_orelse, MP_QSTR_type_comment}, (mp_obj_t[]){v_t, v_ex, or_list(v_b), or_list(v_el), mp_const_none}), _m);
         } while (0);
         p->pos = _m;
         if (_cut) {
@@ -3732,7 +4590,7 @@ static mp_obj_t b_with_stmt(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(37), 3, (const qstr[]){MP_QSTR_items, MP_QSTR_body, MP_QSTR_type_comment}, (mp_obj_t[]){or_list(v_a), or_list(v_b), mp_const_none}), _m);
+            return at(p, node(p, OBJ(60), 3, (const qstr[]){MP_QSTR_items, MP_QSTR_body, MP_QSTR_type_comment}, (mp_obj_t[]){or_list(v_a), or_list(v_b), mp_const_none}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -3760,7 +4618,7 @@ static mp_obj_t b_with_stmt(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(37), 3, (const qstr[]){MP_QSTR_items, MP_QSTR_body, MP_QSTR_type_comment}, (mp_obj_t[]){or_list(v_a), or_list(v_b), mp_const_none}), _m);
+            return at(p, node(p, OBJ(60), 3, (const qstr[]){MP_QSTR_items, MP_QSTR_body, MP_QSTR_type_comment}, (mp_obj_t[]){or_list(v_a), or_list(v_b), mp_const_none}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -3803,7 +4661,7 @@ static mp_obj_t b_with_stmt(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(38), 3, (const qstr[]){MP_QSTR_items, MP_QSTR_body, MP_QSTR_type_comment}, (mp_obj_t[]){or_list(v_a), or_list(v_b), mp_const_none}), _m);
+            return at(p, node(p, OBJ(61), 3, (const qstr[]){MP_QSTR_items, MP_QSTR_body, MP_QSTR_type_comment}, (mp_obj_t[]){or_list(v_a), or_list(v_b), mp_const_none}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -3835,7 +4693,7 @@ static mp_obj_t b_with_stmt(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(38), 3, (const qstr[]){MP_QSTR_items, MP_QSTR_body, MP_QSTR_type_comment}, (mp_obj_t[]){or_list(v_a), or_list(v_b), mp_const_none}), _m);
+            return at(p, node(p, OBJ(61), 3, (const qstr[]){MP_QSTR_items, MP_QSTR_body, MP_QSTR_type_comment}, (mp_obj_t[]){or_list(v_a), or_list(v_b), mp_const_none}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -3877,12 +4735,12 @@ static mp_obj_t b_with_item(P *p) {
             if (!((p->k[p->pos] == 9 /* ) */ || p->k[p->pos] == 16 /* , */ || p->k[p->pos] == 27 /* : */))) {
                 break;
             }
-            return node(p, OBJ(39), 2, (const qstr[]){MP_QSTR_context_expr, MP_QSTR_optional_vars}, (mp_obj_t[]){v_e, v_t});
+            return node(p, OBJ(62), 2, (const qstr[]){MP_QSTR_context_expr, MP_QSTR_optional_vars}, (mp_obj_t[]){v_e, v_t});
         } while (0);
         p->pos = _e;
         do {
             mp_obj_t v_e = _f;
-            return node(p, OBJ(39), 2, (const qstr[]){MP_QSTR_context_expr, MP_QSTR_optional_vars}, (mp_obj_t[]){v_e, mp_const_none});
+            return node(p, OBJ(62), 2, (const qstr[]){MP_QSTR_context_expr, MP_QSTR_optional_vars}, (mp_obj_t[]){v_e, mp_const_none});
         } while (0);
         (void)_e;
     } while (0);
@@ -3923,7 +4781,7 @@ static mp_obj_t b_try_stmt(P *p) {
             if (v_f == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(40), 4, (const qstr[]){MP_QSTR_body, MP_QSTR_handlers, MP_QSTR_orelse, MP_QSTR_finalbody}, (mp_obj_t[]){or_list(v_b), mp_obj_new_list(0, NULL), mp_obj_new_list(0, NULL), or_list(v_f)}), _m);
+            return at(p, node(p, OBJ(63), 4, (const qstr[]){MP_QSTR_body, MP_QSTR_handlers, MP_QSTR_orelse, MP_QSTR_finalbody}, (mp_obj_t[]){or_list(v_b), mp_obj_new_list(0, NULL), mp_obj_new_list(0, NULL), or_list(v_f)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -3952,7 +4810,7 @@ static mp_obj_t b_try_stmt(P *p) {
             }
             mp_obj_t v_el = ((p->k[p->pos] == 67 /* else */) ? r_else_block(p) : mp_const_none);
             mp_obj_t v_f = ((p->k[p->pos] == 69 /* finally */) ? r_finally_block(p) : mp_const_none);
-            return at(p, node(p, OBJ(40), 4, (const qstr[]){MP_QSTR_body, MP_QSTR_handlers, MP_QSTR_orelse, MP_QSTR_finalbody}, (mp_obj_t[]){or_list(v_b), or_list(v_ex), or_list(v_el), or_list(v_f)}), _m);
+            return at(p, node(p, OBJ(63), 4, (const qstr[]){MP_QSTR_body, MP_QSTR_handlers, MP_QSTR_orelse, MP_QSTR_finalbody}, (mp_obj_t[]){or_list(v_b), or_list(v_ex), or_list(v_el), or_list(v_f)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -3981,7 +4839,7 @@ static mp_obj_t b_try_stmt(P *p) {
             }
             mp_obj_t v_el = ((p->k[p->pos] == 67 /* else */) ? r_else_block(p) : mp_const_none);
             mp_obj_t v_f = ((p->k[p->pos] == 69 /* finally */) ? r_finally_block(p) : mp_const_none);
-            return at(p, node(p, OBJ(41), 4, (const qstr[]){MP_QSTR_body, MP_QSTR_handlers, MP_QSTR_orelse, MP_QSTR_finalbody}, (mp_obj_t[]){or_list(v_b), or_list(v_ex), or_list(v_el), or_list(v_f)}), _m);
+            return at(p, node(p, OBJ(64), 4, (const qstr[]){MP_QSTR_body, MP_QSTR_handlers, MP_QSTR_orelse, MP_QSTR_finalbody}, (mp_obj_t[]){or_list(v_b), or_list(v_ex), or_list(v_el), or_list(v_f)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -4023,7 +4881,7 @@ static mp_obj_t b_except_block(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(42), 3, (const qstr[]){MP_QSTR_type, MP_QSTR_name, MP_QSTR_body}, (mp_obj_t[]){v_e, (v_t != mp_const_none ? mp_load_attr(v_t, MP_QSTR_id) : mp_const_none), or_list(v_b)}), _m);
+            return at(p, node(p, OBJ(65), 3, (const qstr[]){MP_QSTR_type, MP_QSTR_name, MP_QSTR_body}, (mp_obj_t[]){v_e, ((v_t != mp_const_none) ? mp_load_attr(v_t, MP_QSTR_id) : mp_const_none), or_list(v_b)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -4044,7 +4902,7 @@ static mp_obj_t b_except_block(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(42), 3, (const qstr[]){MP_QSTR_type, MP_QSTR_name, MP_QSTR_body}, (mp_obj_t[]){mp_const_none, mp_const_none, or_list(v_b)}), _m);
+            return at(p, node(p, OBJ(65), 3, (const qstr[]){MP_QSTR_type, MP_QSTR_name, MP_QSTR_body}, (mp_obj_t[]){mp_const_none, mp_const_none, or_list(v_b)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -4090,7 +4948,7 @@ static mp_obj_t b_except_star_block(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(42), 3, (const qstr[]){MP_QSTR_type, MP_QSTR_name, MP_QSTR_body}, (mp_obj_t[]){v_e, (v_t != mp_const_none ? mp_load_attr(v_t, MP_QSTR_id) : mp_const_none), or_list(v_b)}), _m);
+            return at(p, node(p, OBJ(65), 3, (const qstr[]){MP_QSTR_type, MP_QSTR_name, MP_QSTR_body}, (mp_obj_t[]){v_e, ((v_t != mp_const_none) ? mp_load_attr(v_t, MP_QSTR_id) : mp_const_none), or_list(v_b)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -4176,7 +5034,7 @@ static mp_obj_t b_match_stmt(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(43), 2, (const qstr[]){MP_QSTR_subject, MP_QSTR_cases}, (mp_obj_t[]){v_subject, or_list(v_cases)}), _m);
+            return at(p, node(p, OBJ(66), 2, (const qstr[]){MP_QSTR_subject, MP_QSTR_cases}, (mp_obj_t[]){v_subject, or_list(v_cases)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -4207,7 +5065,7 @@ static mp_obj_t b_subject_expr(P *p) {
             }
             p->pos++;
             mp_obj_t v_values = (IN(S7, p->k[p->pos]) ? r_star_named_expressions(p) : mp_const_none);
-            return at(p, node(p, OBJ(44), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){seq_insert_in_front(v_value, v_values), OBJ(2)}), _m);
+            return at(p, node(p, OBJ(4), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){seq_insert_in_front(v_value, v_values), OBJ(2)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -4262,7 +5120,7 @@ static mp_obj_t b_case_block(P *p) {
             if (v_body == mp_const_none) {
                 break;
             }
-            return node(p, OBJ(45), 3, (const qstr[]){MP_QSTR_pattern, MP_QSTR_guard, MP_QSTR_body}, (mp_obj_t[]){v_pattern, v_guard, or_list(v_body)});
+            return node(p, OBJ(67), 3, (const qstr[]){MP_QSTR_pattern, MP_QSTR_guard, MP_QSTR_body}, (mp_obj_t[]){v_pattern, v_guard, or_list(v_body)});
         } while (0);
         p->pos = _m;
     }
@@ -4318,7 +5176,7 @@ static mp_obj_t b_patterns(P *p) {
             if (v_patterns == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(46), 1, (const qstr[]){MP_QSTR_patterns}, (mp_obj_t[]){or_list(v_patterns)}), _m);
+            return at(p, node(p, OBJ(68), 1, (const qstr[]){MP_QSTR_patterns}, (mp_obj_t[]){or_list(v_patterns)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -4407,7 +5265,7 @@ static mp_obj_t b_as_pattern(P *p) {
             if (v_target == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(47), 2, (const qstr[]){MP_QSTR_pattern, MP_QSTR_name}, (mp_obj_t[]){v_pattern, mp_load_attr(v_target, MP_QSTR_id)}), _m);
+            return at(p, node(p, OBJ(69), 2, (const qstr[]){MP_QSTR_pattern, MP_QSTR_name}, (mp_obj_t[]){v_pattern, mp_load_attr(v_target, MP_QSTR_id)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -4433,7 +5291,7 @@ static mp_obj_t b_or_pattern(P *p) {
             if (v_patterns == mp_const_none) {
                 break;
             }
-            return act(p, 42, _m, 1, (mp_obj_t[]){v_patterns});
+            return ((mp_obj_get_int(mp_obj_len(v_patterns)) == 1) ? mp_obj_subscr(v_patterns, MP_OBJ_NEW_SMALL_INT(0), MP_OBJ_SENTINEL) : at(p, node(p, OBJ(70), 1, (const qstr[]){MP_QSTR_patterns}, (mp_obj_t[]){or_list(v_patterns)}), _m));
         } while (0);
         p->pos = _m;
     }
@@ -4618,7 +5476,7 @@ static mp_obj_t b_literal_pattern(P *p) {
             if (((p->k[p->pos] == 14 /* + */ || p->k[p->pos] == 17 /* - */))) {
                 break;
             }
-            return at(p, node(p, OBJ(48), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){v_value}), _m);
+            return at(p, node(p, OBJ(71), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){v_value}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -4631,7 +5489,7 @@ static mp_obj_t b_literal_pattern(P *p) {
             if (v_value == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(48), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){v_value}), _m);
+            return at(p, node(p, OBJ(71), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){v_value}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -4640,11 +5498,11 @@ static mp_obj_t b_literal_pattern(P *p) {
             if (!(p->k[p->pos] == 44 /* F */ || p->k[p->pos] == 48 /* S */)) {
                 break;
             }
-            mp_obj_t v_value = py_rule(p, MP_QSTR_r_strings);
+            mp_obj_t v_value = strings_rule(p);
             if (v_value == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(48), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){v_value}), _m);
+            return at(p, node(p, OBJ(71), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){v_value}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -4654,7 +5512,7 @@ static mp_obj_t b_literal_pattern(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(49), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){mp_const_none}), _m);
+            return at(p, node(p, OBJ(72), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){mp_const_none}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -4664,7 +5522,7 @@ static mp_obj_t b_literal_pattern(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(49), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){mp_const_true}), _m);
+            return at(p, node(p, OBJ(72), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){mp_const_true}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -4674,7 +5532,7 @@ static mp_obj_t b_literal_pattern(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(49), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){mp_const_false}), _m);
+            return at(p, node(p, OBJ(72), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){mp_const_false}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -4725,7 +5583,7 @@ static mp_obj_t b_literal_expr(P *p) {
             if (!(p->k[p->pos] == 44 /* F */ || p->k[p->pos] == 48 /* S */)) {
                 break;
             }
-            mp_obj_t _0 = py_rule(p, MP_QSTR_r_strings);
+            mp_obj_t _0 = strings_rule(p);
             if (_0 == mp_const_none) {
                 break;
             }
@@ -4798,7 +5656,7 @@ static mp_obj_t b_complex_number(P *p) {
             if (v_imag == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(50), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_real, OBJ(12), v_imag}), _m);
+            return at(p, node(p, OBJ(73), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_real, OBJ(32), v_imag}), _m);
         } while (0);
         p->pos = _e;
         do {
@@ -4814,7 +5672,7 @@ static mp_obj_t b_complex_number(P *p) {
             if (v_imag == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(50), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_real, OBJ(13), v_imag}), _m);
+            return at(p, node(p, OBJ(73), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_real, OBJ(33), v_imag}), _m);
         } while (0);
         (void)_e;
     } while (0);
@@ -4858,7 +5716,7 @@ static mp_obj_t b_signed_number(P *p) {
             if (v_number == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(52), 2, (const qstr[]){MP_QSTR_op, MP_QSTR_operand}, (mp_obj_t[]){OBJ(51), v_number}), _m);
+            return at(p, node(p, OBJ(75), 2, (const qstr[]){MP_QSTR_op, MP_QSTR_operand}, (mp_obj_t[]){OBJ(74), v_number}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -4901,7 +5759,7 @@ static mp_obj_t b_signed_real_number(P *p) {
             if (v_real == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(52), 2, (const qstr[]){MP_QSTR_op, MP_QSTR_operand}, (mp_obj_t[]){OBJ(51), v_real}), _m);
+            return at(p, node(p, OBJ(75), 2, (const qstr[]){MP_QSTR_op, MP_QSTR_operand}, (mp_obj_t[]){OBJ(74), v_real}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -4927,7 +5785,7 @@ static mp_obj_t b_real_number(P *p) {
             if (v_real == mp_const_none) {
                 break;
             }
-            return act(p, 43, _m, 1, (mp_obj_t[]){v_real});
+            return ensure(p, v_real, false);
         } while (0);
         p->pos = _m;
     }
@@ -4953,7 +5811,7 @@ static mp_obj_t b_imaginary_number(P *p) {
             if (v_imag == mp_const_none) {
                 break;
             }
-            return act(p, 44, _m, 1, (mp_obj_t[]){v_imag});
+            return ensure(p, v_imag, true);
         } while (0);
         p->pos = _m;
     }
@@ -4979,7 +5837,7 @@ static mp_obj_t b_capture_pattern(P *p) {
             if (v_target == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(47), 2, (const qstr[]){MP_QSTR_pattern, MP_QSTR_name}, (mp_obj_t[]){mp_const_none, mp_load_attr(v_target, MP_QSTR_id)}), _m);
+            return at(p, node(p, OBJ(69), 2, (const qstr[]){MP_QSTR_pattern, MP_QSTR_name}, (mp_obj_t[]){mp_const_none, mp_load_attr(v_target, MP_QSTR_id)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -5011,7 +5869,7 @@ static mp_obj_t b_pattern_capture_target(P *p) {
             if (((p->k[p->pos] == 8 /* ( */ || p->k[p->pos] == 20 /* . */ || p->k[p->pos] == 36 /* = */))) {
                 break;
             }
-            return act(p, 45, _m, 1, (mp_obj_t[]){v_name});
+            return set_ctx(p, v_name, OBJ(28));
         } while (0);
         p->pos = _m;
     }
@@ -5034,7 +5892,7 @@ static mp_obj_t b_wildcard_pattern(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(47), 2, (const qstr[]){MP_QSTR_pattern, MP_QSTR_name}, (mp_obj_t[]){mp_const_none, mp_const_none}), _m);
+            return at(p, node(p, OBJ(69), 2, (const qstr[]){MP_QSTR_pattern, MP_QSTR_name}, (mp_obj_t[]){mp_const_none, mp_const_none}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -5063,7 +5921,7 @@ static mp_obj_t b_value_pattern(P *p) {
             if (((p->k[p->pos] == 8 /* ( */ || p->k[p->pos] == 20 /* . */ || p->k[p->pos] == 36 /* = */))) {
                 break;
             }
-            return at(p, node(p, OBJ(48), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){v_attr}), _m);
+            return at(p, node(p, OBJ(71), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){v_attr}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -5122,7 +5980,7 @@ static mp_obj_t l_attr(P *p) {
             if (v_attr == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(53), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_attr, MP_QSTR_ctx}, (mp_obj_t[]){v_value, mp_load_attr(v_attr, MP_QSTR_id), OBJ(2)}), _m);
+            return at(p, node(p, OBJ(7), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_attr, MP_QSTR_ctx}, (mp_obj_t[]){v_value, mp_load_attr(v_attr, MP_QSTR_id), OBJ(2)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -5223,7 +6081,7 @@ static mp_obj_t b_sequence_pattern(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(46), 1, (const qstr[]){MP_QSTR_patterns}, (mp_obj_t[]){or_list(v_patterns)}), _m);
+            return at(p, node(p, OBJ(68), 1, (const qstr[]){MP_QSTR_patterns}, (mp_obj_t[]){or_list(v_patterns)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -5238,7 +6096,7 @@ static mp_obj_t b_sequence_pattern(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(46), 1, (const qstr[]){MP_QSTR_patterns}, (mp_obj_t[]){or_list(v_patterns)}), _m);
+            return at(p, node(p, OBJ(68), 1, (const qstr[]){MP_QSTR_patterns}, (mp_obj_t[]){or_list(v_patterns)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -5374,7 +6232,7 @@ static mp_obj_t b_star_pattern(P *p) {
                 break;
             }
             {
-                mp_obj_t _v = at(p, node(p, OBJ(54), 1, (const qstr[]){MP_QSTR_name}, (mp_obj_t[]){mp_load_attr(v_target, MP_QSTR_id)}), _m);
+                mp_obj_t _v = at(p, node(p, OBJ(76), 1, (const qstr[]){MP_QSTR_name}, (mp_obj_t[]){mp_load_attr(v_target, MP_QSTR_id)}), _m);
                 memo_set(p, _m, 88, _v, p->pos);
                 return _v;
             }
@@ -5394,7 +6252,7 @@ static mp_obj_t b_star_pattern(P *p) {
                 break;
             }
             {
-                mp_obj_t _v = at(p, node(p, OBJ(54), 1, (const qstr[]){MP_QSTR_name}, (mp_obj_t[]){mp_const_none}), _m);
+                mp_obj_t _v = at(p, node(p, OBJ(76), 1, (const qstr[]){MP_QSTR_name}, (mp_obj_t[]){mp_const_none}), _m);
                 memo_set(p, _m, 88, _v, p->pos);
                 return _v;
             }
@@ -5425,7 +6283,7 @@ static mp_obj_t b_mapping_pattern(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(55), 3, (const qstr[]){MP_QSTR_keys, MP_QSTR_patterns, MP_QSTR_rest}, (mp_obj_t[]){mp_obj_new_list(0, NULL), mp_obj_new_list(0, NULL), mp_const_none}), _m);
+            return at(p, node(p, OBJ(77), 3, (const qstr[]){MP_QSTR_keys, MP_QSTR_patterns, MP_QSTR_rest}, (mp_obj_t[]){mp_obj_new_list(0, NULL), mp_obj_new_list(0, NULL), mp_const_none}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -5449,7 +6307,7 @@ static mp_obj_t b_mapping_pattern(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(55), 3, (const qstr[]){MP_QSTR_keys, MP_QSTR_patterns, MP_QSTR_rest}, (mp_obj_t[]){mp_obj_new_list(0, NULL), mp_obj_new_list(0, NULL), mp_load_attr(v_rest, MP_QSTR_id)}), _m);
+            return at(p, node(p, OBJ(77), 3, (const qstr[]){MP_QSTR_keys, MP_QSTR_patterns, MP_QSTR_rest}, (mp_obj_t[]){mp_obj_new_list(0, NULL), mp_obj_new_list(0, NULL), mp_load_attr(v_rest, MP_QSTR_id)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -5484,7 +6342,7 @@ static mp_obj_t b_mapping_pattern(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 46, _m, 2, (mp_obj_t[]){v_items, v_rest});
+            return at(p, node(p, OBJ(77), 3, (const qstr[]){MP_QSTR_keys, MP_QSTR_patterns, MP_QSTR_rest}, (mp_obj_t[]){column(v_items, 0), column(v_items, 1), mp_load_attr(v_rest, MP_QSTR_id)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -5508,7 +6366,7 @@ static mp_obj_t b_mapping_pattern(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 47, _m, 1, (mp_obj_t[]){v_items});
+            return at(p, node(p, OBJ(77), 3, (const qstr[]){MP_QSTR_keys, MP_QSTR_patterns, MP_QSTR_rest}, (mp_obj_t[]){column(v_items, 0), column(v_items, 1), mp_const_none}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -5571,7 +6429,7 @@ static mp_obj_t b_key_value_pattern(P *p) {
             if (v_pattern == mp_const_none) {
                 break;
             }
-            return act(p, 48, _m, 2, (mp_obj_t[]){v_key, v_pattern});
+            return pair(v_key, v_pattern);
         } while (0);
         p->pos = _m;
     }
@@ -5637,7 +6495,7 @@ static mp_obj_t b_class_pattern(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(56), 4, (const qstr[]){MP_QSTR_cls, MP_QSTR_patterns, MP_QSTR_kwd_attrs, MP_QSTR_kwd_patterns}, (mp_obj_t[]){v_cls, mp_obj_new_list(0, NULL), mp_obj_new_list(0, NULL), mp_obj_new_list(0, NULL)}), _m);
+            return at(p, node(p, OBJ(78), 4, (const qstr[]){MP_QSTR_cls, MP_QSTR_patterns, MP_QSTR_kwd_attrs, MP_QSTR_kwd_patterns}, (mp_obj_t[]){v_cls, mp_obj_new_list(0, NULL), mp_obj_new_list(0, NULL), mp_obj_new_list(0, NULL)}), _m);
         } while (0);
         p->pos = _e;
         do {
@@ -5660,7 +6518,7 @@ static mp_obj_t b_class_pattern(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(56), 4, (const qstr[]){MP_QSTR_cls, MP_QSTR_patterns, MP_QSTR_kwd_attrs, MP_QSTR_kwd_patterns}, (mp_obj_t[]){v_cls, or_list(v_patterns), mp_obj_new_list(0, NULL), mp_obj_new_list(0, NULL)}), _m);
+            return at(p, node(p, OBJ(78), 4, (const qstr[]){MP_QSTR_cls, MP_QSTR_patterns, MP_QSTR_kwd_attrs, MP_QSTR_kwd_patterns}, (mp_obj_t[]){v_cls, or_list(v_patterns), mp_obj_new_list(0, NULL), mp_obj_new_list(0, NULL)}), _m);
         } while (0);
         p->pos = _e;
         do {
@@ -5683,7 +6541,7 @@ static mp_obj_t b_class_pattern(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 49, _m, 2, (mp_obj_t[]){v_cls, v_keywords});
+            return at(p, node(p, OBJ(78), 4, (const qstr[]){MP_QSTR_cls, MP_QSTR_patterns, MP_QSTR_kwd_attrs, MP_QSTR_kwd_patterns}, (mp_obj_t[]){v_cls, mp_obj_new_list(0, NULL), ids(column(v_keywords, 0)), column(v_keywords, 1)}), _m);
         } while (0);
         p->pos = _e;
         do {
@@ -5717,7 +6575,7 @@ static mp_obj_t b_class_pattern(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 50, _m, 3, (mp_obj_t[]){v_cls, v_patterns, v_keywords});
+            return at(p, node(p, OBJ(78), 4, (const qstr[]){MP_QSTR_cls, MP_QSTR_patterns, MP_QSTR_kwd_attrs, MP_QSTR_kwd_patterns}, (mp_obj_t[]){v_cls, or_list(v_patterns), ids(column(v_keywords, 0)), column(v_keywords, 1)}), _m);
         } while (0);
         (void)_e;
     } while (0);
@@ -5807,7 +6665,7 @@ static mp_obj_t b_keyword_pattern(P *p) {
             if (v_value == mp_const_none) {
                 break;
             }
-            return act(p, 51, _m, 2, (mp_obj_t[]){v_arg, v_value});
+            return pair(v_arg, v_value);
         } while (0);
         p->pos = _m;
     }
@@ -5849,7 +6707,7 @@ static mp_obj_t b_type_alias(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return act(p, 52, _m, 3, (mp_obj_t[]){v_n, v_t, v_b});
+            return at(p, node(p, OBJ(79), 3, (const qstr[]){MP_QSTR_name, MP_QSTR_type_params, MP_QSTR_value}, (mp_obj_t[]){set_ctx(p, v_n, OBJ(28)), or_list(v_t), v_b}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -5946,7 +6804,7 @@ static mp_obj_t b_type_param(P *p) {
             }
             mp_obj_t v_b = ((p->k[p->pos] == 27 /* : */) ? r_type_param_bound(p) : mp_const_none);
             {
-                mp_obj_t _v = at(p, node(p, OBJ(57), 2, (const qstr[]){MP_QSTR_name, MP_QSTR_bound}, (mp_obj_t[]){mp_load_attr(v_a, MP_QSTR_id), v_b}), _m);
+                mp_obj_t _v = at(p, node(p, OBJ(80), 2, (const qstr[]){MP_QSTR_name, MP_QSTR_bound}, (mp_obj_t[]){mp_load_attr(v_a, MP_QSTR_id), v_b}), _m);
                 memo_set(p, _m, 100, _v, p->pos);
                 return _v;
             }
@@ -5977,7 +6835,7 @@ static mp_obj_t b_type_param(P *p) {
                 break;
             }
             {
-                mp_obj_t _v = act(p, 53, _m, 1, (mp_obj_t[]){v_e});
+                mp_obj_t _v = raise_error((mp_obj_is_type(v_e, MP_OBJ_TO_PTR(OBJ(4))) ? "cannot use constraints with TypeVarTuple" : "cannot use bound with TypeVarTuple"));
                 memo_set(p, _m, 100, _v, p->pos);
                 return _v;
             }
@@ -5998,7 +6856,7 @@ static mp_obj_t b_type_param(P *p) {
                 break;
             }
             {
-                mp_obj_t _v = at(p, node(p, OBJ(58), 1, (const qstr[]){MP_QSTR_name}, (mp_obj_t[]){mp_load_attr(v_a, MP_QSTR_id)}), _m);
+                mp_obj_t _v = at(p, node(p, OBJ(81), 1, (const qstr[]){MP_QSTR_name}, (mp_obj_t[]){mp_load_attr(v_a, MP_QSTR_id)}), _m);
                 memo_set(p, _m, 100, _v, p->pos);
                 return _v;
             }
@@ -6029,7 +6887,7 @@ static mp_obj_t b_type_param(P *p) {
                 break;
             }
             {
-                mp_obj_t _v = act(p, 54, _m, 1, (mp_obj_t[]){v_e});
+                mp_obj_t _v = raise_error((mp_obj_is_type(v_e, MP_OBJ_TO_PTR(OBJ(4))) ? "cannot use constraints with ParamSpec" : "cannot use bound with ParamSpec"));
                 memo_set(p, _m, 100, _v, p->pos);
                 return _v;
             }
@@ -6050,7 +6908,7 @@ static mp_obj_t b_type_param(P *p) {
                 break;
             }
             {
-                mp_obj_t _v = at(p, node(p, OBJ(59), 1, (const qstr[]){MP_QSTR_name}, (mp_obj_t[]){mp_load_attr(v_a, MP_QSTR_id)}), _m);
+                mp_obj_t _v = at(p, node(p, OBJ(82), 1, (const qstr[]){MP_QSTR_name}, (mp_obj_t[]){mp_load_attr(v_a, MP_QSTR_id)}), _m);
                 memo_set(p, _m, 100, _v, p->pos);
                 return _v;
             }
@@ -6122,7 +6980,7 @@ static mp_obj_t b_expressions(P *p) {
             if ((p->k[p->pos] == 16 /* , */)) {
                 tok(p, 16 /* , */);
             }
-            return at(p, node(p, OBJ(44), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){seq_insert_in_front(v_a, v_b), OBJ(2)}), _m);
+            return at(p, node(p, OBJ(4), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){seq_insert_in_front(v_a, v_b), OBJ(2)}), _m);
         } while (0);
         p->pos = _e;
         do {
@@ -6131,7 +6989,7 @@ static mp_obj_t b_expressions(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(44), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){singleton_seq(v_a), OBJ(2)}), _m);
+            return at(p, node(p, OBJ(4), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){singleton_seq(v_a), OBJ(2)}), _m);
         } while (0);
         p->pos = _e;
         do {
@@ -6213,7 +7071,7 @@ static mp_obj_t b_expression(P *p) {
                 break;
             }
             {
-                mp_obj_t _v = at(p, node(p, OBJ(60), 3, (const qstr[]){MP_QSTR_test, MP_QSTR_body, MP_QSTR_orelse}, (mp_obj_t[]){v_b, v_a, v_c}), _m);
+                mp_obj_t _v = at(p, node(p, OBJ(83), 3, (const qstr[]){MP_QSTR_test, MP_QSTR_body, MP_QSTR_orelse}, (mp_obj_t[]){v_b, v_a, v_c}), _m);
                 memo_set(p, _m, 103, _v, p->pos);
                 return _v;
             }
@@ -6278,7 +7136,7 @@ static mp_obj_t b_yield_expr(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(61), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){v_a}), _m);
+            return at(p, node(p, OBJ(84), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){v_a}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -6289,7 +7147,7 @@ static mp_obj_t b_yield_expr(P *p) {
             }
             p->pos++;
             mp_obj_t v_a = (IN(S7, p->k[p->pos]) ? r_star_expressions(p) : mp_const_none);
-            return at(p, node(p, OBJ(62), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){v_a}), _m);
+            return at(p, node(p, OBJ(85), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){v_a}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -6344,7 +7202,7 @@ static mp_obj_t b_star_expressions(P *p) {
             if ((p->k[p->pos] == 16 /* , */)) {
                 tok(p, 16 /* , */);
             }
-            return at(p, node(p, OBJ(44), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){seq_insert_in_front(v_a, v_b), OBJ(2)}), _m);
+            return at(p, node(p, OBJ(4), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){seq_insert_in_front(v_a, v_b), OBJ(2)}), _m);
         } while (0);
         p->pos = _e;
         do {
@@ -6353,7 +7211,7 @@ static mp_obj_t b_star_expressions(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(44), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){singleton_seq(v_a), OBJ(2)}), _m);
+            return at(p, node(p, OBJ(4), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){singleton_seq(v_a), OBJ(2)}), _m);
         } while (0);
         p->pos = _e;
         do {
@@ -6389,7 +7247,7 @@ static mp_obj_t b_star_expression(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(63), 2, (const qstr[]){MP_QSTR_value, MP_QSTR_ctx}, (mp_obj_t[]){v_a, OBJ(2)}), _m);
+            return at(p, node(p, OBJ(8), 2, (const qstr[]){MP_QSTR_value, MP_QSTR_ctx}, (mp_obj_t[]){v_a, OBJ(2)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -6461,7 +7319,7 @@ static mp_obj_t b_star_named_expression(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(63), 2, (const qstr[]){MP_QSTR_value, MP_QSTR_ctx}, (mp_obj_t[]){v_a, OBJ(2)}), _m);
+            return at(p, node(p, OBJ(8), 2, (const qstr[]){MP_QSTR_value, MP_QSTR_ctx}, (mp_obj_t[]){v_a, OBJ(2)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -6513,7 +7371,7 @@ static mp_obj_t b_assignment_expression(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return act(p, 55, _m, 2, (mp_obj_t[]){v_a, v_b});
+            return at(p, node(p, OBJ(86), 2, (const qstr[]){MP_QSTR_target, MP_QSTR_value}, (mp_obj_t[]){set_ctx(p, v_a, OBJ(28)), v_b}), _m);
         } while (0);
         p->pos = _m;
         if (_cut) {
@@ -6593,7 +7451,7 @@ static mp_obj_t b_disjunction(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(65), 2, (const qstr[]){MP_QSTR_op, MP_QSTR_values}, (mp_obj_t[]){OBJ(64), seq_insert_in_front(v_a, v_b)}), _m);
+            return at(p, node(p, OBJ(88), 2, (const qstr[]){MP_QSTR_op, MP_QSTR_values}, (mp_obj_t[]){OBJ(87), seq_insert_in_front(v_a, v_b)}), _m);
         } while (0);
         p->pos = _e;
         do {
@@ -6634,7 +7492,7 @@ static mp_obj_t b_conjunction(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(65), 2, (const qstr[]){MP_QSTR_op, MP_QSTR_values}, (mp_obj_t[]){OBJ(66), seq_insert_in_front(v_a, v_b)}), _m);
+            return at(p, node(p, OBJ(88), 2, (const qstr[]){MP_QSTR_op, MP_QSTR_values}, (mp_obj_t[]){OBJ(89), seq_insert_in_front(v_a, v_b)}), _m);
         } while (0);
         p->pos = _e;
         do {
@@ -6670,7 +7528,7 @@ static mp_obj_t b_inversion(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(52), 2, (const qstr[]){MP_QSTR_op, MP_QSTR_operand}, (mp_obj_t[]){OBJ(67), v_a}), _m);
+            return at(p, node(p, OBJ(75), 2, (const qstr[]){MP_QSTR_op, MP_QSTR_operand}, (mp_obj_t[]){OBJ(90), v_a}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -6718,7 +7576,7 @@ static mp_obj_t b_comparison(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return act(p, 56, _m, 2, (mp_obj_t[]){v_a, v_b});
+            return at(p, node(p, OBJ(91), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_ops, MP_QSTR_comparators}, (mp_obj_t[]){v_a, column(v_b, 0), column(v_b, 1)}), _m);
         } while (0);
         p->pos = _e;
         do {
@@ -6897,7 +7755,7 @@ static mp_obj_t b_eq_bitwise_or(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return cmpop_expr_pair(OBJ(68), v_a);
+            return pair(OBJ(92), v_a);
         } while (0);
         p->pos = _m;
     }
@@ -6929,7 +7787,7 @@ static mp_obj_t b_noteq_bitwise_or(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return cmpop_expr_pair(OBJ(69), v_a);
+            return pair(OBJ(93), v_a);
         } while (0);
         p->pos = _m;
     }
@@ -6959,7 +7817,7 @@ static mp_obj_t b_lte_bitwise_or(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return cmpop_expr_pair(OBJ(70), v_a);
+            return pair(OBJ(94), v_a);
         } while (0);
         p->pos = _m;
     }
@@ -6989,7 +7847,7 @@ static mp_obj_t b_lt_bitwise_or(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return cmpop_expr_pair(OBJ(71), v_a);
+            return pair(OBJ(95), v_a);
         } while (0);
         p->pos = _m;
     }
@@ -7019,7 +7877,7 @@ static mp_obj_t b_gte_bitwise_or(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return cmpop_expr_pair(OBJ(72), v_a);
+            return pair(OBJ(96), v_a);
         } while (0);
         p->pos = _m;
     }
@@ -7049,7 +7907,7 @@ static mp_obj_t b_gt_bitwise_or(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return cmpop_expr_pair(OBJ(73), v_a);
+            return pair(OBJ(97), v_a);
         } while (0);
         p->pos = _m;
     }
@@ -7083,7 +7941,7 @@ static mp_obj_t b_notin_bitwise_or(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return cmpop_expr_pair(OBJ(74), v_a);
+            return pair(OBJ(98), v_a);
         } while (0);
         p->pos = _m;
     }
@@ -7113,7 +7971,7 @@ static mp_obj_t b_in_bitwise_or(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return cmpop_expr_pair(OBJ(75), v_a);
+            return pair(OBJ(99), v_a);
         } while (0);
         p->pos = _m;
     }
@@ -7147,7 +8005,7 @@ static mp_obj_t b_isnot_bitwise_or(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return cmpop_expr_pair(OBJ(76), v_a);
+            return pair(OBJ(100), v_a);
         } while (0);
         p->pos = _m;
     }
@@ -7177,7 +8035,7 @@ static mp_obj_t b_is_bitwise_or(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return cmpop_expr_pair(OBJ(77), v_a);
+            return pair(OBJ(101), v_a);
         } while (0);
         p->pos = _m;
     }
@@ -7218,7 +8076,7 @@ static mp_obj_t b_bitwise_or(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            nxt = at(p, node(p, OBJ(50), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(19), v_b}), _m);
+            nxt = at(p, node(p, OBJ(73), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(39), v_b}), _m);
             _d = 1;
         } while (0);
         (void)_d;
@@ -7265,7 +8123,7 @@ static mp_obj_t b_bitwise_xor(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            nxt = at(p, node(p, OBJ(50), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(20), v_b}), _m);
+            nxt = at(p, node(p, OBJ(73), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(40), v_b}), _m);
             _d = 1;
         } while (0);
         (void)_d;
@@ -7312,7 +8170,7 @@ static mp_obj_t b_bitwise_and(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            nxt = at(p, node(p, OBJ(50), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(18), v_b}), _m);
+            nxt = at(p, node(p, OBJ(73), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(38), v_b}), _m);
             _d = 1;
         } while (0);
         (void)_d;
@@ -7359,7 +8217,7 @@ static mp_obj_t b_shift_expr(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            nxt = at(p, node(p, OBJ(50), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(21), v_b}), _m);
+            nxt = at(p, node(p, OBJ(73), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(41), v_b}), _m);
             _d = 1;
         } while (0);
         if (!_d) {
@@ -7377,7 +8235,7 @@ static mp_obj_t b_shift_expr(P *p) {
                 if (v_b == mp_const_none) {
                     break;
                 }
-                nxt = at(p, node(p, OBJ(50), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(22), v_b}), _m);
+                nxt = at(p, node(p, OBJ(73), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(42), v_b}), _m);
                 _d = 1;
             } while (0);
         }
@@ -7425,7 +8283,7 @@ static mp_obj_t b_sum(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            nxt = at(p, node(p, OBJ(50), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(12), v_b}), _m);
+            nxt = at(p, node(p, OBJ(73), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(32), v_b}), _m);
             _d = 1;
         } while (0);
         if (!_d) {
@@ -7443,7 +8301,7 @@ static mp_obj_t b_sum(P *p) {
                 if (v_b == mp_const_none) {
                     break;
                 }
-                nxt = at(p, node(p, OBJ(50), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(13), v_b}), _m);
+                nxt = at(p, node(p, OBJ(73), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(33), v_b}), _m);
                 _d = 1;
             } while (0);
         }
@@ -7491,7 +8349,7 @@ static mp_obj_t b_term(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            nxt = at(p, node(p, OBJ(50), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(14), v_b}), _m);
+            nxt = at(p, node(p, OBJ(73), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(34), v_b}), _m);
             _d = 1;
         } while (0);
         if (!_d) {
@@ -7509,7 +8367,7 @@ static mp_obj_t b_term(P *p) {
                 if (v_b == mp_const_none) {
                     break;
                 }
-                nxt = at(p, node(p, OBJ(50), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(16), v_b}), _m);
+                nxt = at(p, node(p, OBJ(73), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(36), v_b}), _m);
                 _d = 1;
             } while (0);
         }
@@ -7528,7 +8386,7 @@ static mp_obj_t b_term(P *p) {
                 if (v_b == mp_const_none) {
                     break;
                 }
-                nxt = at(p, node(p, OBJ(50), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(24), v_b}), _m);
+                nxt = at(p, node(p, OBJ(73), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(44), v_b}), _m);
                 _d = 1;
             } while (0);
         }
@@ -7547,7 +8405,7 @@ static mp_obj_t b_term(P *p) {
                 if (v_b == mp_const_none) {
                     break;
                 }
-                nxt = at(p, node(p, OBJ(50), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(17), v_b}), _m);
+                nxt = at(p, node(p, OBJ(73), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(37), v_b}), _m);
                 _d = 1;
             } while (0);
         }
@@ -7566,7 +8424,7 @@ static mp_obj_t b_term(P *p) {
                 if (v_b == mp_const_none) {
                     break;
                 }
-                nxt = at(p, node(p, OBJ(50), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(15), v_b}), _m);
+                nxt = at(p, node(p, OBJ(73), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(35), v_b}), _m);
                 _d = 1;
             } while (0);
         }
@@ -7603,7 +8461,7 @@ static mp_obj_t b_factor(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(52), 2, (const qstr[]){MP_QSTR_op, MP_QSTR_operand}, (mp_obj_t[]){OBJ(78), v_a}), _m);
+            return at(p, node(p, OBJ(75), 2, (const qstr[]){MP_QSTR_op, MP_QSTR_operand}, (mp_obj_t[]){OBJ(102), v_a}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -7620,7 +8478,7 @@ static mp_obj_t b_factor(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(52), 2, (const qstr[]){MP_QSTR_op, MP_QSTR_operand}, (mp_obj_t[]){OBJ(51), v_a}), _m);
+            return at(p, node(p, OBJ(75), 2, (const qstr[]){MP_QSTR_op, MP_QSTR_operand}, (mp_obj_t[]){OBJ(74), v_a}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -7637,7 +8495,7 @@ static mp_obj_t b_factor(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(52), 2, (const qstr[]){MP_QSTR_op, MP_QSTR_operand}, (mp_obj_t[]){OBJ(79), v_a}), _m);
+            return at(p, node(p, OBJ(75), 2, (const qstr[]){MP_QSTR_op, MP_QSTR_operand}, (mp_obj_t[]){OBJ(103), v_a}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -7689,7 +8547,7 @@ static mp_obj_t b_power(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(50), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(23), v_b}), _m);
+            return at(p, node(p, OBJ(73), 3, (const qstr[]){MP_QSTR_left, MP_QSTR_op, MP_QSTR_right}, (mp_obj_t[]){v_a, OBJ(43), v_b}), _m);
         } while (0);
         p->pos = _e;
         do {
@@ -7725,7 +8583,7 @@ static mp_obj_t b_await_primary(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(80), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){v_a}), _m);
+            return at(p, node(p, OBJ(104), 1, (const qstr[]){MP_QSTR_value}, (mp_obj_t[]){v_a}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -7783,7 +8641,7 @@ static mp_obj_t b_primary(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            nxt = at(p, node(p, OBJ(53), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_attr, MP_QSTR_ctx}, (mp_obj_t[]){v_a, mp_load_attr(v_b, MP_QSTR_id), OBJ(2)}), _m);
+            nxt = at(p, node(p, OBJ(7), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_attr, MP_QSTR_ctx}, (mp_obj_t[]){v_a, mp_load_attr(v_b, MP_QSTR_id), OBJ(2)}), _m);
             _d = 1;
         } while (0);
         if (!_d) {
@@ -7797,7 +8655,7 @@ static mp_obj_t b_primary(P *p) {
                 if (v_b == mp_const_none) {
                     break;
                 }
-                nxt = at(p, node(p, OBJ(81), 3, (const qstr[]){MP_QSTR_func, MP_QSTR_args, MP_QSTR_keywords}, (mp_obj_t[]){v_a, singleton_seq(v_b), mp_obj_new_list(0, NULL)}), _m);
+                nxt = at(p, node(p, OBJ(10), 3, (const qstr[]){MP_QSTR_func, MP_QSTR_args, MP_QSTR_keywords}, (mp_obj_t[]){v_a, singleton_seq(v_b), mp_obj_new_list(0, NULL)}), _m);
                 _d = 1;
             } while (0);
         }
@@ -7814,7 +8672,7 @@ static mp_obj_t b_primary(P *p) {
                     break;
                 }
                 p->pos++;
-                nxt = at(p, node(p, OBJ(81), 3, (const qstr[]){MP_QSTR_func, MP_QSTR_args, MP_QSTR_keywords}, (mp_obj_t[]){v_a, (v_b != mp_const_none ? mp_load_attr(v_b, MP_QSTR_args) : mp_obj_new_list(0, NULL)), (v_b != mp_const_none ? mp_load_attr(v_b, MP_QSTR_keywords) : mp_obj_new_list(0, NULL))}), _m);
+                nxt = at(p, node(p, OBJ(10), 3, (const qstr[]){MP_QSTR_func, MP_QSTR_args, MP_QSTR_keywords}, (mp_obj_t[]){v_a, ((v_b != mp_const_none) ? mp_load_attr(v_b, MP_QSTR_args) : mp_obj_new_list(0, NULL)), ((v_b != mp_const_none) ? mp_load_attr(v_b, MP_QSTR_keywords) : mp_obj_new_list(0, NULL))}), _m);
                 _d = 1;
             } while (0);
         }
@@ -7837,7 +8695,7 @@ static mp_obj_t b_primary(P *p) {
                     break;
                 }
                 p->pos++;
-                nxt = at(p, node(p, OBJ(82), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_slice, MP_QSTR_ctx}, (mp_obj_t[]){v_a, v_b, OBJ(2)}), _m);
+                nxt = at(p, node(p, OBJ(6), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_slice, MP_QSTR_ctx}, (mp_obj_t[]){v_a, v_b, OBJ(2)}), _m);
                 _d = 1;
             } while (0);
         }
@@ -7889,7 +8747,7 @@ static mp_obj_t b_slices(P *p) {
             if ((p->k[p->pos] == 16 /* , */)) {
                 tok(p, 16 /* , */);
             }
-            return at(p, node(p, OBJ(44), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){or_list(v_a), OBJ(2)}), _m);
+            return at(p, node(p, OBJ(4), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){or_list(v_a), OBJ(2)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -7915,7 +8773,7 @@ static mp_obj_t b_slice(P *p) {
             p->pos++;
             mp_obj_t v_b = (IN(S2, p->k[p->pos]) ? r_expression(p) : mp_const_none);
             mp_obj_t v_c = ((p->k[p->pos] == 27 /* : */) ? h64(p) : mp_const_none);
-            return at(p, node(p, OBJ(83), 3, (const qstr[]){MP_QSTR_lower, MP_QSTR_upper, MP_QSTR_step}, (mp_obj_t[]){v_a, v_b, v_c}), _m);
+            return at(p, node(p, OBJ(105), 3, (const qstr[]){MP_QSTR_lower, MP_QSTR_upper, MP_QSTR_step}, (mp_obj_t[]){v_a, v_b, v_c}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -7996,7 +8854,7 @@ static mp_obj_t b_atom(P *p) {
             if (!(p->k[p->pos] == 44 /* F */ || p->k[p->pos] == 48 /* S */)) {
                 break;
             }
-            mp_obj_t _1 = py_rule(p, MP_QSTR_r_strings);
+            mp_obj_t _1 = strings_rule(p);
             if (_1 == mp_const_none) {
                 break;
             }
@@ -8071,7 +8929,7 @@ static mp_obj_t b_atom(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 57, _m, 0, NULL);
+            return at(p, node(p, OBJ(1), 2, (const qstr[]){MP_QSTR_value, MP_QSTR_kind}, (mp_obj_t[]){MP_OBJ_FROM_PTR(&mp_const_ellipsis_obj), mp_const_none}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -8140,7 +8998,7 @@ static mp_obj_t b_lambdef(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return act(p, 58, _m, 2, (mp_obj_t[]){v_a, v_b});
+            return at(p, node(p, OBJ(106), 2, (const qstr[]){MP_QSTR_args, MP_QSTR_body}, (mp_obj_t[]){((v_a != mp_const_none) ? v_a : empty_arguments(p)), v_b}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -8201,7 +9059,7 @@ static mp_obj_t b_lambda_parameters(P *p) {
                 break;
             }
             mp_obj_t v_d = ((p->k[p->pos] == 10 /* * */ || p->k[p->pos] == 11 /* ** */) ? r_lambda_star_etc(p) : mp_const_none);
-            return act(p, 31, _m, 4, (mp_obj_t[]){v_a, v_b, v_c, v_d});
+            return make_arguments(p, v_a, mp_const_none, v_b, v_c, v_d);
         } while (0);
         p->pos = _m;
     }
@@ -8219,7 +9077,7 @@ static mp_obj_t b_lambda_parameters(P *p) {
                 break;
             }
             mp_obj_t v_c = ((p->k[p->pos] == 10 /* * */ || p->k[p->pos] == 11 /* ** */) ? r_lambda_star_etc(p) : mp_const_none);
-            return act(p, 32, _m, 3, (mp_obj_t[]){v_a, v_b, v_c});
+            return make_arguments(p, mp_const_none, v_a, mp_const_none, v_b, v_c);
         } while (0);
         p->pos = _m;
     }
@@ -8237,7 +9095,7 @@ static mp_obj_t b_lambda_parameters(P *p) {
                 break;
             }
             mp_obj_t v_c = ((p->k[p->pos] == 10 /* * */ || p->k[p->pos] == 11 /* ** */) ? r_lambda_star_etc(p) : mp_const_none);
-            return act(p, 33, _m, 3, (mp_obj_t[]){v_a, v_b, v_c});
+            return make_arguments(p, mp_const_none, mp_const_none, v_a, v_b, v_c);
         } while (0);
         p->pos = _m;
     }
@@ -8251,7 +9109,7 @@ static mp_obj_t b_lambda_parameters(P *p) {
                 break;
             }
             mp_obj_t v_b = ((p->k[p->pos] == 10 /* * */ || p->k[p->pos] == 11 /* ** */) ? r_lambda_star_etc(p) : mp_const_none);
-            return act(p, 34, _m, 2, (mp_obj_t[]){v_a, v_b});
+            return make_arguments(p, mp_const_none, mp_const_none, mp_const_none, v_a, v_b);
         } while (0);
         p->pos = _m;
     }
@@ -8264,7 +9122,7 @@ static mp_obj_t b_lambda_parameters(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return act(p, 35, _m, 1, (mp_obj_t[]){v_a});
+            return make_arguments(p, mp_const_none, mp_const_none, mp_const_none, mp_const_none, v_a);
         } while (0);
         p->pos = _m;
     }
@@ -8356,7 +9214,7 @@ static mp_obj_t b_lambda_slash_with_default(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 36, _m, 2, (mp_obj_t[]){v_a, v_b});
+            return pair(v_a, v_b);
         } while (0);
         p->pos = _m;
     }
@@ -8380,7 +9238,7 @@ static mp_obj_t b_lambda_slash_with_default(P *p) {
             if (p->k[p->pos] != 27 /* : */) {
                 break;
             }
-            return act(p, 36, _m, 2, (mp_obj_t[]){v_a, v_b});
+            return pair(v_a, v_b);
         } while (0);
         p->pos = _m;
     }
@@ -8415,7 +9273,7 @@ static mp_obj_t b_lambda_star_etc(P *p) {
                 break;
             }
             mp_obj_t v_c = ((p->k[p->pos] == 11 /* ** */) ? r_lambda_kwds(p) : mp_const_none);
-            return act(p, 37, _m, 3, (mp_obj_t[]){v_a, v_b, v_c});
+            return triple(v_a, v_b, v_c);
         } while (0);
         p->pos = _m;
     }
@@ -8437,7 +9295,7 @@ static mp_obj_t b_lambda_star_etc(P *p) {
                 break;
             }
             mp_obj_t v_c = ((p->k[p->pos] == 11 /* ** */) ? r_lambda_kwds(p) : mp_const_none);
-            return act(p, 38, _m, 2, (mp_obj_t[]){v_b, v_c});
+            return triple(mp_const_none, v_b, v_c);
         } while (0);
         p->pos = _m;
     }
@@ -8450,7 +9308,7 @@ static mp_obj_t b_lambda_star_etc(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return act(p, 39, _m, 1, (mp_obj_t[]){v_a});
+            return triple(mp_const_none, mp_const_none, v_a);
         } while (0);
         p->pos = _m;
     }
@@ -8560,7 +9418,7 @@ static mp_obj_t b_lambda_param_with_default(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 59, _m, 2, (mp_obj_t[]){v_a, v_c});
+            return ((void)mp_const_none, pair(v_a, v_c));
         } while (0);
         p->pos = _e;
         do {
@@ -8575,7 +9433,7 @@ static mp_obj_t b_lambda_param_with_default(P *p) {
             if (p->k[p->pos] != 27 /* : */) {
                 break;
             }
-            return act(p, 59, _m, 2, (mp_obj_t[]){v_a, v_c});
+            return ((void)mp_const_none, pair(v_a, v_c));
         } while (0);
         (void)_e;
     } while (0);
@@ -8609,7 +9467,7 @@ static mp_obj_t b_lambda_param_maybe_default(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 59, _m, 2, (mp_obj_t[]){v_a, v_c});
+            return ((void)mp_const_none, pair(v_a, v_c));
         } while (0);
         p->pos = _e;
         do {
@@ -8618,7 +9476,7 @@ static mp_obj_t b_lambda_param_maybe_default(P *p) {
             if (p->k[p->pos] != 27 /* : */) {
                 break;
             }
-            return act(p, 59, _m, 2, (mp_obj_t[]){v_a, v_c});
+            return ((void)mp_const_none, pair(v_a, v_c));
         } while (0);
         (void)_e;
     } while (0);
@@ -8645,7 +9503,7 @@ static mp_obj_t b_lambda_param(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(32), 3, (const qstr[]){MP_QSTR_arg, MP_QSTR_annotation, MP_QSTR_type_comment}, (mp_obj_t[]){mp_load_attr(v_a, MP_QSTR_id), mp_const_none, mp_const_none}), _m);
+            return at(p, node(p, OBJ(55), 3, (const qstr[]){MP_QSTR_arg, MP_QSTR_annotation, MP_QSTR_type_comment}, (mp_obj_t[]){mp_load_attr(v_a, MP_QSTR_id), mp_const_none, mp_const_none}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -8673,7 +9531,7 @@ static mp_obj_t b_list(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(84), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){or_list(v_a), OBJ(2)}), _m);
+            return at(p, node(p, OBJ(5), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){or_list(v_a), OBJ(2)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -8701,7 +9559,7 @@ static mp_obj_t b_tuple(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(44), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){or_list(v_a), OBJ(2)}), _m);
+            return at(p, node(p, OBJ(4), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){or_list(v_a), OBJ(2)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -8735,7 +9593,7 @@ static mp_obj_t b_set(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(85), 1, (const qstr[]){MP_QSTR_elts}, (mp_obj_t[]){or_list(v_a)}), _m);
+            return at(p, node(p, OBJ(107), 1, (const qstr[]){MP_QSTR_elts}, (mp_obj_t[]){or_list(v_a)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -8763,7 +9621,7 @@ static mp_obj_t b_dict(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 60, _m, 1, (mp_obj_t[]){v_a});
+            return at(p, node(p, OBJ(108), 2, (const qstr[]){MP_QSTR_keys, MP_QSTR_values}, (mp_obj_t[]){column(v_a, 0), column(v_a, 1)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -8822,7 +9680,7 @@ static mp_obj_t b_double_starred_kvpair(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return act(p, 61, _m, 1, (mp_obj_t[]){v_a});
+            return pair(mp_const_none, v_a);
         } while (0);
         p->pos = _m;
     }
@@ -8872,7 +9730,7 @@ static mp_obj_t b_kvpair(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return act(p, 62, _m, 2, (mp_obj_t[]){v_a, v_b});
+            return pair(v_a, v_b);
         } while (0);
         p->pos = _m;
     }
@@ -8949,7 +9807,7 @@ static mp_obj_t b_for_if_clause(P *p) {
             if (v_c == mp_const_none) {
                 break;
             }
-            return node(p, OBJ(86), 4, (const qstr[]){MP_QSTR_target, MP_QSTR_iter, MP_QSTR_ifs, MP_QSTR_is_async}, (mp_obj_t[]){v_a, v_b, or_list(v_c), MP_OBJ_NEW_SMALL_INT(1)});
+            return node(p, OBJ(109), 4, (const qstr[]){MP_QSTR_target, MP_QSTR_iter, MP_QSTR_ifs, MP_QSTR_is_async}, (mp_obj_t[]){v_a, v_b, or_list(v_c), MP_OBJ_NEW_SMALL_INT(1)});
         } while (0);
         p->pos = _m;
         if (_cut) {
@@ -8986,7 +9844,7 @@ static mp_obj_t b_for_if_clause(P *p) {
             if (v_c == mp_const_none) {
                 break;
             }
-            return node(p, OBJ(86), 4, (const qstr[]){MP_QSTR_target, MP_QSTR_iter, MP_QSTR_ifs, MP_QSTR_is_async}, (mp_obj_t[]){v_a, v_b, or_list(v_c), MP_OBJ_NEW_SMALL_INT(0)});
+            return node(p, OBJ(109), 4, (const qstr[]){MP_QSTR_target, MP_QSTR_iter, MP_QSTR_ifs, MP_QSTR_is_async}, (mp_obj_t[]){v_a, v_b, or_list(v_c), MP_OBJ_NEW_SMALL_INT(0)});
         } while (0);
         p->pos = _m;
         if (_cut) {
@@ -9030,7 +9888,7 @@ static mp_obj_t b_listcomp(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(87), 2, (const qstr[]){MP_QSTR_elt, MP_QSTR_generators}, (mp_obj_t[]){v_a, or_list(v_b)}), _m);
+            return at(p, node(p, OBJ(110), 2, (const qstr[]){MP_QSTR_elt, MP_QSTR_generators}, (mp_obj_t[]){v_a, or_list(v_b)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -9071,7 +9929,7 @@ static mp_obj_t b_setcomp(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(88), 2, (const qstr[]){MP_QSTR_elt, MP_QSTR_generators}, (mp_obj_t[]){v_a, or_list(v_b)}), _m);
+            return at(p, node(p, OBJ(111), 2, (const qstr[]){MP_QSTR_elt, MP_QSTR_generators}, (mp_obj_t[]){v_a, or_list(v_b)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -9112,7 +9970,7 @@ static mp_obj_t b_genexp(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(89), 2, (const qstr[]){MP_QSTR_elt, MP_QSTR_generators}, (mp_obj_t[]){v_a, or_list(v_b)}), _m);
+            return at(p, node(p, OBJ(112), 2, (const qstr[]){MP_QSTR_elt, MP_QSTR_generators}, (mp_obj_t[]){v_a, or_list(v_b)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -9153,7 +10011,7 @@ static mp_obj_t b_dictcomp(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 63, _m, 2, (mp_obj_t[]){v_a, v_b});
+            return at(p, node(p, OBJ(113), 3, (const qstr[]){MP_QSTR_key, MP_QSTR_value, MP_QSTR_generators}, (mp_obj_t[]){mp_obj_subscr(v_a, MP_OBJ_NEW_SMALL_INT(0), MP_OBJ_SENTINEL), mp_obj_subscr(v_a, MP_OBJ_NEW_SMALL_INT(1), MP_OBJ_SENTINEL), or_list(v_b)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -9223,7 +10081,7 @@ static mp_obj_t b_args(P *p) {
                 break;
             }
             mp_obj_t v_b = ((p->k[p->pos] == 16 /* , */) ? h90(p) : mp_const_none);
-            return act(p, 64, _m, 2, (mp_obj_t[]){v_a, v_b});
+            return collect_call_seqs(p, v_a, v_b, _m);
         } while (0);
         p->pos = _m;
     }
@@ -9236,7 +10094,7 @@ static mp_obj_t b_args(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return act(p, 65, _m, 1, (mp_obj_t[]){v_a});
+            return at(p, node(p, OBJ(10), 3, (const qstr[]){MP_QSTR_func, MP_QSTR_args, MP_QSTR_keywords}, (mp_obj_t[]){OBJ(O_DUMMY), flagged(v_a, false), flagged(v_a, true)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -9273,7 +10131,7 @@ static mp_obj_t b_kwargs(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return act(p, 66, _m, 2, (mp_obj_t[]){v_a, v_b});
+            return cat(v_a, v_b);
         } while (0);
         p->pos = _m;
     }
@@ -9329,7 +10187,7 @@ static mp_obj_t b_starred_expression(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return at(p, node(p, OBJ(63), 2, (const qstr[]){MP_QSTR_value, MP_QSTR_ctx}, (mp_obj_t[]){v_a, OBJ(2)}), _m);
+            return at(p, node(p, OBJ(8), 2, (const qstr[]){MP_QSTR_value, MP_QSTR_ctx}, (mp_obj_t[]){v_a, OBJ(2)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -9339,7 +10197,7 @@ static mp_obj_t b_starred_expression(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 67, _m, 0, NULL);
+            return raise_error("Invalid star expression");
         } while (0);
         p->pos = _m;
     }
@@ -9376,7 +10234,7 @@ static mp_obj_t b_kwarg_or_starred(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return act(p, 68, _m, 2, (mp_obj_t[]){v_a, v_b});
+            return pair(at(p, node(p, OBJ(114), 2, (const qstr[]){MP_QSTR_arg, MP_QSTR_value}, (mp_obj_t[]){mp_load_attr(v_a, MP_QSTR_id), v_b}), _m), MP_OBJ_NEW_SMALL_INT(1));
         } while (0);
         p->pos = _m;
     }
@@ -9389,7 +10247,7 @@ static mp_obj_t b_kwarg_or_starred(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return act(p, 69, _m, 1, (mp_obj_t[]){v_a});
+            return pair(v_a, MP_OBJ_NEW_SMALL_INT(0));
         } while (0);
         p->pos = _m;
     }
@@ -9426,7 +10284,7 @@ static mp_obj_t b_kwarg_or_double_starred(P *p) {
             if (v_b == mp_const_none) {
                 break;
             }
-            return act(p, 68, _m, 2, (mp_obj_t[]){v_a, v_b});
+            return pair(at(p, node(p, OBJ(114), 2, (const qstr[]){MP_QSTR_arg, MP_QSTR_value}, (mp_obj_t[]){mp_load_attr(v_a, MP_QSTR_id), v_b}), _m), MP_OBJ_NEW_SMALL_INT(1));
         } while (0);
         p->pos = _m;
     }
@@ -9443,7 +10301,7 @@ static mp_obj_t b_kwarg_or_double_starred(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return act(p, 70, _m, 1, (mp_obj_t[]){v_a});
+            return pair(at(p, node(p, OBJ(114), 2, (const qstr[]){MP_QSTR_arg, MP_QSTR_value}, (mp_obj_t[]){mp_const_none, v_a}), _m), MP_OBJ_NEW_SMALL_INT(1));
         } while (0);
         p->pos = _m;
     }
@@ -9486,7 +10344,7 @@ static mp_obj_t b_star_targets(P *p) {
             if ((p->k[p->pos] == 16 /* , */)) {
                 tok(p, 16 /* , */);
             }
-            return at(p, node(p, OBJ(44), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){seq_insert_in_front(v_a, v_b), OBJ(8)}), _m);
+            return at(p, node(p, OBJ(4), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){seq_insert_in_front(v_a, v_b), OBJ(28)}), _m);
         } while (0);
         (void)_e;
     } while (0);
@@ -9594,7 +10452,7 @@ static mp_obj_t b_star_target(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return act(p, 71, _m, 1, (mp_obj_t[]){v_a});
+            return at(p, node(p, OBJ(8), 2, (const qstr[]){MP_QSTR_value, MP_QSTR_ctx}, (mp_obj_t[]){set_ctx(p, v_a, OBJ(28)), OBJ(28)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -9654,7 +10512,7 @@ static mp_obj_t b_target_with_star_atom(P *p) {
                     break;
                 }
             }
-            return at(p, node(p, OBJ(53), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_attr, MP_QSTR_ctx}, (mp_obj_t[]){v_a, mp_load_attr(v_b, MP_QSTR_id), OBJ(8)}), _m);
+            return at(p, node(p, OBJ(7), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_attr, MP_QSTR_ctx}, (mp_obj_t[]){v_a, mp_load_attr(v_b, MP_QSTR_id), OBJ(28)}), _m);
         } while (0);
         p->pos = _e;
         do {
@@ -9682,7 +10540,7 @@ static mp_obj_t b_target_with_star_atom(P *p) {
                     break;
                 }
             }
-            return at(p, node(p, OBJ(82), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_slice, MP_QSTR_ctx}, (mp_obj_t[]){v_a, v_b, OBJ(8)}), _m);
+            return at(p, node(p, OBJ(6), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_slice, MP_QSTR_ctx}, (mp_obj_t[]){v_a, v_b, OBJ(28)}), _m);
         } while (0);
         (void)_e;
     } while (0);
@@ -9722,7 +10580,7 @@ static mp_obj_t b_star_atom(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return act(p, 72, _m, 1, (mp_obj_t[]){v_a});
+            return set_ctx(p, v_a, OBJ(28));
         } while (0);
         p->pos = _m;
     }
@@ -9743,7 +10601,7 @@ static mp_obj_t b_star_atom(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 72, _m, 1, (mp_obj_t[]){v_a});
+            return set_ctx(p, v_a, OBJ(28));
         } while (0);
         p->pos = _m;
     }
@@ -9758,7 +10616,7 @@ static mp_obj_t b_star_atom(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(44), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){or_list(v_a), OBJ(8)}), _m);
+            return at(p, node(p, OBJ(4), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){or_list(v_a), OBJ(28)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -9773,7 +10631,7 @@ static mp_obj_t b_star_atom(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(84), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){or_list(v_a), OBJ(8)}), _m);
+            return at(p, node(p, OBJ(5), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){or_list(v_a), OBJ(28)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -9812,7 +10670,7 @@ static mp_obj_t b_single_target(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return act(p, 72, _m, 1, (mp_obj_t[]){v_a});
+            return set_ctx(p, v_a, OBJ(28));
         } while (0);
         p->pos = _m;
     }
@@ -9880,7 +10738,7 @@ static mp_obj_t b_single_subscript_attribute_target(P *p) {
                     break;
                 }
             }
-            return at(p, node(p, OBJ(53), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_attr, MP_QSTR_ctx}, (mp_obj_t[]){v_a, mp_load_attr(v_b, MP_QSTR_id), OBJ(8)}), _m);
+            return at(p, node(p, OBJ(7), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_attr, MP_QSTR_ctx}, (mp_obj_t[]){v_a, mp_load_attr(v_b, MP_QSTR_id), OBJ(28)}), _m);
         } while (0);
         p->pos = _e;
         do {
@@ -9908,7 +10766,7 @@ static mp_obj_t b_single_subscript_attribute_target(P *p) {
                     break;
                 }
             }
-            return at(p, node(p, OBJ(82), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_slice, MP_QSTR_ctx}, (mp_obj_t[]){v_a, v_b, OBJ(8)}), _m);
+            return at(p, node(p, OBJ(6), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_slice, MP_QSTR_ctx}, (mp_obj_t[]){v_a, v_b, OBJ(28)}), _m);
         } while (0);
         (void)_e;
     } while (0);
@@ -9965,7 +10823,7 @@ static mp_obj_t b_t_primary(P *p) {
                     break;
                 }
             }
-            nxt = at(p, node(p, OBJ(53), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_attr, MP_QSTR_ctx}, (mp_obj_t[]){v_a, mp_load_attr(v_b, MP_QSTR_id), OBJ(2)}), _m);
+            nxt = at(p, node(p, OBJ(7), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_attr, MP_QSTR_ctx}, (mp_obj_t[]){v_a, mp_load_attr(v_b, MP_QSTR_id), OBJ(2)}), _m);
             _d = 1;
         } while (0);
         if (!_d) {
@@ -9995,7 +10853,7 @@ static mp_obj_t b_t_primary(P *p) {
                         break;
                     }
                 }
-                nxt = at(p, node(p, OBJ(82), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_slice, MP_QSTR_ctx}, (mp_obj_t[]){v_a, v_b, OBJ(2)}), _m);
+                nxt = at(p, node(p, OBJ(6), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_slice, MP_QSTR_ctx}, (mp_obj_t[]){v_a, v_b, OBJ(2)}), _m);
                 _d = 1;
             } while (0);
         }
@@ -10018,7 +10876,7 @@ static mp_obj_t b_t_primary(P *p) {
                         break;
                     }
                 }
-                nxt = at(p, node(p, OBJ(81), 3, (const qstr[]){MP_QSTR_func, MP_QSTR_args, MP_QSTR_keywords}, (mp_obj_t[]){v_a, singleton_seq(v_b), mp_obj_new_list(0, NULL)}), _m);
+                nxt = at(p, node(p, OBJ(10), 3, (const qstr[]){MP_QSTR_func, MP_QSTR_args, MP_QSTR_keywords}, (mp_obj_t[]){v_a, singleton_seq(v_b), mp_obj_new_list(0, NULL)}), _m);
                 _d = 1;
             } while (0);
         }
@@ -10043,7 +10901,7 @@ static mp_obj_t b_t_primary(P *p) {
                         break;
                     }
                 }
-                nxt = at(p, node(p, OBJ(81), 3, (const qstr[]){MP_QSTR_func, MP_QSTR_args, MP_QSTR_keywords}, (mp_obj_t[]){v_a, (v_b != mp_const_none ? mp_load_attr(v_b, MP_QSTR_args) : mp_obj_new_list(0, NULL)), (v_b != mp_const_none ? mp_load_attr(v_b, MP_QSTR_keywords) : mp_obj_new_list(0, NULL))}), _m);
+                nxt = at(p, node(p, OBJ(10), 3, (const qstr[]){MP_QSTR_func, MP_QSTR_args, MP_QSTR_keywords}, (mp_obj_t[]){v_a, ((v_b != mp_const_none) ? mp_load_attr(v_b, MP_QSTR_args) : mp_obj_new_list(0, NULL)), ((v_b != mp_const_none) ? mp_load_attr(v_b, MP_QSTR_keywords) : mp_obj_new_list(0, NULL))}), _m);
                 _d = 1;
             } while (0);
         }
@@ -10180,7 +11038,7 @@ static mp_obj_t b_del_target(P *p) {
                 }
             }
             {
-                mp_obj_t _v = at(p, node(p, OBJ(53), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_attr, MP_QSTR_ctx}, (mp_obj_t[]){v_a, mp_load_attr(v_b, MP_QSTR_id), OBJ(91)}), _m);
+                mp_obj_t _v = at(p, node(p, OBJ(7), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_attr, MP_QSTR_ctx}, (mp_obj_t[]){v_a, mp_load_attr(v_b, MP_QSTR_id), OBJ(115)}), _m);
                 memo_set(p, _m, 181, _v, p->pos);
                 return _v;
             }
@@ -10212,7 +11070,7 @@ static mp_obj_t b_del_target(P *p) {
                 }
             }
             {
-                mp_obj_t _v = at(p, node(p, OBJ(82), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_slice, MP_QSTR_ctx}, (mp_obj_t[]){v_a, v_b, OBJ(91)}), _m);
+                mp_obj_t _v = at(p, node(p, OBJ(6), 3, (const qstr[]){MP_QSTR_value, MP_QSTR_slice, MP_QSTR_ctx}, (mp_obj_t[]){v_a, v_b, OBJ(115)}), _m);
                 memo_set(p, _m, 181, _v, p->pos);
                 return _v;
             }
@@ -10260,7 +11118,7 @@ static mp_obj_t b_del_t_atom(P *p) {
             if (v_a == mp_const_none) {
                 break;
             }
-            return act(p, 73, _m, 1, (mp_obj_t[]){v_a});
+            return set_ctx(p, v_a, OBJ(115));
         } while (0);
         p->pos = _m;
     }
@@ -10281,7 +11139,7 @@ static mp_obj_t b_del_t_atom(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 73, _m, 1, (mp_obj_t[]){v_a});
+            return set_ctx(p, v_a, OBJ(115));
         } while (0);
         p->pos = _m;
     }
@@ -10296,7 +11154,7 @@ static mp_obj_t b_del_t_atom(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(44), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){or_list(v_a), OBJ(91)}), _m);
+            return at(p, node(p, OBJ(4), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){or_list(v_a), OBJ(115)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -10311,7 +11169,7 @@ static mp_obj_t b_del_t_atom(P *p) {
                 break;
             }
             p->pos++;
-            return at(p, node(p, OBJ(84), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){or_list(v_a), OBJ(91)}), _m);
+            return at(p, node(p, OBJ(5), 2, (const qstr[]){MP_QSTR_elts, MP_QSTR_ctx}, (mp_obj_t[]){or_list(v_a), OBJ(115)}), _m);
         } while (0);
         p->pos = _m;
     }
@@ -11592,7 +12450,7 @@ static mp_obj_t h62(P *p) {
                 break;
             }
             p->pos++;
-            return act(p, 74, _m, 1, (mp_obj_t[]){v_tok});
+            return (false ? mp_const_none : v_tok);
         } while (0);
         p->pos = _m;
     }

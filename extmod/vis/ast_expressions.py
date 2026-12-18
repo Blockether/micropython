@@ -466,6 +466,19 @@ def _parser():
     return _PARSER[0]
 
 
+def _field_expr(source, row, col):
+    # One f-string field in parentheses, which allow line breaks and indentation.
+    parser = _parser().from_source(source, row, col)
+    parser.pos = 1
+    value = None
+    if parser.text[0] == "(":
+        value = parser.r_yield_expr() if parser.cls[1] == "yield" else None
+        value = value or parser.r_star_expressions()
+    if value is None or parser.tok(")") is None:
+        parser.fail()
+    return value
+
+
 def _plain_name(data, start, end):
     # An ASCII identifier that is not a keyword, as the whole field text.
     if start >= end or _NAMES[data[start]] != 2:
@@ -637,14 +650,7 @@ class _FString:
             value.col_offset = col + 1
             value.end_col_offset = col + 1 + end - start
         else:
-            # The parentheses allow line breaks and indentation inside a field.
-            parser = _parser().from_source(b"(" + data[start:end] + b")", row, col)
-            parser.pos = 1
-            if parser.text[0] == "(":
-                value = parser.r_yield_expr() if parser.cls[1] == "yield" else None
-                value = value or parser.r_star_expressions()
-            if value is None or parser.tok(")") is None:
-                parser.fail()
+            value = _field_expr(b"(" + data[start:end] + b")", row, col)
         debug = data[end] == 61
         if debug:
             end = self.skip_space(end + 1)

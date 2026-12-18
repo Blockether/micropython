@@ -10,19 +10,14 @@ rules call it with the values it names. So both parsers give the same trees.
 import ast as pyast
 import re
 
+import cactions as C
 import generate as G
 
 ANY = G.ANY
-_RULE_CALLS = {"strings": "MP_QSTR_r_strings"}
-# Actions_ methods with a C twin in CRUNTIME, by argument count.
-_NATIVE_HELPERS = {
-    "singleton_seq": 1,
-    "seq_insert_in_front": 2,
-    "seq_append_to_end": 2,
-    "cmpop_expr_pair": 2,
-}
-# Objects that the C leaves use, first in _OBJECTS.
-_FIXED = ("_A.Name", "_A.Constant", "_Load", "_number")
+# Rules that the C runtime implements by hand.
+_RULE_CALLS = {"strings": "strings_rule(p)"}
+# Objects that the C runtime uses, first in _OBJECTS.
+_FIXED = C.FIXED
 
 
 class _Python(Exception):
@@ -45,6 +40,8 @@ class CEmitter(G.Emitter):
         assert len(self.kinds) < 128
         self.sets = {}
         self.objects = {name: i for i, name in enumerate(_FIXED)}
+        for cls, fields in C.FIELDS.items():
+            assert G.FIELDS[cls] == fields, cls
         self.acts = {}
         self.count = 0
         self.helpers = []
@@ -109,7 +106,7 @@ class CEmitter(G.Emitter):
             if name in ("STRING", "FSTRING_START"):
                 return "tok(p, %s)" % self.kid(G._CLASSES[name])
             if name in _RULE_CALLS:
-                return "py_rule(p, %s)" % _RULE_CALLS[name]
+                return _RULE_CALLS[name]
             assert name in self.rules, name
             return "r_%s(p)" % name
         if (
@@ -179,6 +176,8 @@ class CEmitter(G.Emitter):
                 return "mp_const_none"
             if e.value is True or e.value is False:
                 return "mp_const_%s" % str(e.value).lower()
+            if e.value is Ellipsis:
+                return "MP_OBJ_FROM_PTR(&mp_const_ellipsis_obj)"
             if type(e.value) is int and 0 <= e.value < 1 << 20:
                 return "MP_OBJ_NEW_SMALL_INT(%d)" % e.value
             raise _Python
@@ -191,31 +190,36 @@ class CEmitter(G.Emitter):
             raise _Python
         if isinstance(e, A.Attribute) and isinstance(e.value, A.Name) and e.value.id in args:
             return "mp_load_attr(%s, MP_QSTR_%s)" % (e.value.id, e.attr)
-        if isinstance(e, A.IfExp) and isinstance(e.test, A.Compare):
-            t = e.test
-            if (
-                isinstance(t.left, A.Name)
-                and t.left.id in args
-                and len(t.ops) == 1
-                and isinstance(t.ops[0], (A.Is, A.IsNot))
-                and isinstance(t.comparators[0], A.Constant)
-                and t.comparators[0].value is None
-            ):
-                op = "!=" if isinstance(t.ops[0], A.IsNot) else "=="
-                return "(%s %s mp_const_none ? %s : %s)" % (
-                    t.left.id,
-                    op,
-                    self.cnode(e.body, args),
-                    self.cnode(e.orelse, args),
-                )
-            raise _Python
+        if (
+            isinstance(e, A.Subscript)
+            and isinstance(e.slice, A.Constant)
+            and type(e.slice.value) is int
+            and 0 <= e.slice.value < 16
+        ):
+            return "mp_obj_subscr(%s, MP_OBJ_NEW_SMALL_INT(%d), MP_OBJ_SENTINEL)" % (
+                self.cnode(e.value, args),
+                e.slice.value,
+            )
+        if isinstance(e, A.IfExp):
+            return "(%s ? %s : %s)" % (
+                self.cbool(e.test, args),
+                self.cnode(e.body, args),
+                self.cnode(e.orelse, args),
+            )
         if isinstance(e, A.Call) and not e.keywords:
             f = e.func
+            if isinstance(f, A.Attribute) and isinstance(f.value, A.Name) and f.value.id == "self":
+                return self.cself(f.attr, e.args, args)
             sub = [self.cnode(x, args) for x in e.args]
+            cls = None
             if isinstance(f, A.Name) and f.id.startswith("_new_"):
                 cls = f.id[5:]
-                fields = G.FIELDS[cls]
-                assert len(fields) == len(sub)
+            elif isinstance(f, A.Attribute) and isinstance(f.value, A.Name) and f.value.id == "_A":
+                cls = f.attr
+            if cls is not None:
+                fields = G.FIELDS.get(cls, [])
+                if len(fields) != len(sub):
+                    raise _Python
                 if not sub:
                     return "node(p, %s, 0, NULL, NULL)" % self.obj("_A." + cls)
                 return "node(p, %s, %d, (const qstr[]){%s}, (mp_obj_t[]){%s})" % (
@@ -224,11 +228,96 @@ class CEmitter(G.Emitter):
                     ", ".join("MP_QSTR_" + x for x in fields),
                     ", ".join(sub),
                 )
-            if isinstance(f, A.Attribute) and isinstance(f.value, A.Name) and f.value.id == "self":
-                if f.attr == "at" and len(sub) == 2 and sub[1] == "MP_OBJ_NEW_SMALL_INT(_m)":
-                    return "at(p, %s, _m)" % sub[0]
-                if f.attr in _NATIVE_HELPERS and len(sub) == _NATIVE_HELPERS[f.attr]:
-                    return "%s(%s)" % (f.attr, ", ".join(sub))
+        raise _Python
+
+    def cself(self, name, pargs, args):
+        """C for a call of an Actions method in an action, or _Python."""
+        A = pyast
+        if name == "raise_error" and len(pargs) == 1:
+            return "raise_error(%s)" % self.cmessage(pargs[0], args)
+        if name == "check_barry_as_flufl":
+            return "mp_const_false"
+        if name == "at" and len(pargs) == 2:
+            start = pargs[1]
+            if isinstance(start, A.Name) and start.id == "_m":
+                return "at(p, %s, _m)" % self.cnode(pargs[0], args)
+            raise _Python
+        if name not in C.NATIVE:
+            raise _Python
+        count, template = C.NATIVE[name]
+        if len(pargs) != count:
+            raise _Python
+        if "{start}" in template:
+            *pargs, start = pargs
+            if not (isinstance(start, A.Name) and start.id == "_m"):
+                raise _Python
+        sub = [self.cnode(x, args) for x in pargs]
+        # Python evaluates every argument; C evaluates the ones the template drops too.
+        dropped = ["(void)%s" % x for i, x in enumerate(sub) if "{%d}" % i not in template]
+        code = template.format(*sub, start="_m")
+        return "(%s)" % ", ".join(dropped + [code]) if dropped else code
+
+    def cmessage(self, e, args):
+        """A C string for a constant message, or a choice between two."""
+        A = pyast
+        if isinstance(e, A.Constant) and isinstance(e.value, str):
+            return cname(e.value)
+        if isinstance(e, A.IfExp):
+            return "(%s ? %s : %s)" % (
+                self.cbool(e.test, args),
+                self.cmessage(e.body, args),
+                self.cmessage(e.orelse, args),
+            )
+        raise _Python
+
+    def cbool(self, e, args):
+        """A C condition for the test of a conditional expression."""
+        A = pyast
+        if isinstance(e, A.Compare) and len(e.ops) == 1:
+            left, right = e.left, e.comparators[0]
+            op = e.ops[0]
+            if (
+                isinstance(op, (A.Is, A.IsNot))
+                and isinstance(right, A.Constant)
+                and right.value is None
+            ):
+                eq = "!=" if isinstance(op, A.IsNot) else "=="
+                return "(%s %s mp_const_none)" % (self.cnode(left, args), eq)
+            if (
+                isinstance(op, A.Eq)
+                and isinstance(left, A.Call)
+                and isinstance(left.func, A.Name)
+                and left.func.id == "len"
+                and len(left.args) == 1
+                and isinstance(right, A.Constant)
+                and type(right.value) is int
+            ):
+                return "(mp_obj_get_int(mp_obj_len(%s)) == %d)" % (
+                    self.cnode(left.args[0], args),
+                    right.value,
+                )
+        if (
+            isinstance(e, A.Call)
+            and isinstance(e.func, A.Name)
+            and e.func.id == "isinstance"
+            and len(e.args) == 2
+        ):
+            cls = e.args[1]
+            if (
+                isinstance(cls, A.Attribute)
+                and isinstance(cls.value, A.Name)
+                and cls.value.id == "_A"
+            ):
+                return "mp_obj_is_type(%s, MP_OBJ_TO_PTR(%s))" % (
+                    self.cnode(e.args[0], args),
+                    self.obj("_A." + cls.attr),
+                )
+        if (
+            isinstance(e, A.Call)
+            and isinstance(e.func, A.Attribute)
+            and e.func.attr == "check_barry_as_flufl"
+        ):
+            return "false"
         raise _Python
 
     def python_objects(self):
@@ -242,7 +331,8 @@ class CEmitter(G.Emitter):
         for (value, args), i in sorted(self.acts.items(), key=lambda x: x[1]):
             out.append("\n\ndef _a%d(%s):" % (i, ", ".join(("self", "_m") + args)))
             out.append("    return " + value)
-        out.append("\n\n_ACTIONS = (%s,)" % ", ".join("_a%d" % i for i in range(len(self.acts))))
+        names = ["_a%d" % i for i in range(len(self.acts))]
+        out.append("\n\n_ACTIONS = (%s)" % "".join(n + ", " for n in names).rstrip())
         return "\n".join(out)
 
     # Items. Each alternative runs in `do { ... } while (0)`; break fails it.
@@ -674,6 +764,9 @@ class CEmitter(G.Emitter):
         out.append("#define K_END %d" % self.kinds[""])
         out.append("#define K_INDENT %d" % self.kinds["<indent>"])
         out.append("#define K_DEDENT %d" % self.kinds["<dedent>"])
+        out.append("#define K_STRING %d" % self.kinds["S"])
+        out.append("#define K_FSTRING %d" % self.kinds["F"])
+        out.append("#define STRINGS_MEMO %d" % (max(self.ids.values()) + 1))
         out.append("#define IS_SOFT(k) (%s)" % " || ".join("(k) == %d" % s for s in soft))
         out.append('static const char *const kind_text[] = {\n    "\\x7f<other>",')
         out += kinds
@@ -682,6 +775,9 @@ class CEmitter(G.Emitter):
         out += sets
         out.append("")
         out.append(CRUNTIME)
+        out.append(C.CACTIONS)
+        if self.acts:
+            out.append(CACT)
         out += protos
         out.append("")
         out += body
@@ -799,29 +895,10 @@ static MP_NORETURN void syntax_error(const char *msg) {
 }
 
 static void sync_pos(P *p) {
-    mp_store_attr(p->self, MP_QSTR_pos, MP_OBJ_NEW_SMALL_INT(p->pos));
-}
-
-// A rule or token method of the Python parser, at the current position.
-static mp_obj_t py_rule(P *p, qstr name) {
-    sync_pos(p);
-    mp_obj_t dest[2];
-    mp_load_method(p->self, name, dest);
-    mp_obj_t value = mp_call_method_n_kw(0, 0, dest);
-    p->pos = mp_obj_get_int(mp_load_attr(p->self, MP_QSTR_pos));
-    return value;
-}
-
-static mp_obj_t act(P *p, int i, int start, size_t n, const mp_obj_t *values) {
-    mp_obj_t args[2 + 8];
-    assert(n <= 8);
-    args[0] = p->self;
-    args[1] = MP_OBJ_NEW_SMALL_INT(start);
-    for (size_t j = 0; j < n; j++) {
-        args[2 + j] = values[j];
+    // An f-string field has no Python parser.
+    if (p->self != MP_OBJ_NULL) {
+        mp_store_attr(p->self, MP_QSTR_pos, MP_OBJ_NEW_SMALL_INT(p->pos));
     }
-    sync_pos(p);
-    return mp_call_function_n_kw(p->acts[i], 2 + n, 0, args);
 }
 
 static mp_obj_t tok(P *p, int kind) {
@@ -890,11 +967,6 @@ static mp_obj_t seq_insert_in_front(mp_obj_t x, mp_obj_t seq) {
 static mp_obj_t seq_append_to_end(mp_obj_t seq, mp_obj_t x) {
     mp_obj_t one = mp_obj_new_list(1, &x);
     return mp_obj_is_true(seq) ? mp_binary_op(MP_BINARY_OP_ADD, seq, one) : one;
-}
-
-static mp_obj_t cmpop_expr_pair(mp_obj_t op, mp_obj_t expr) {
-    mp_obj_t items[2] = {op, expr};
-    return mp_obj_new_tuple(2, items);
 }
 
 // Leaves, made once per token like Actions.NAME and Actions.NUMBER.
@@ -969,6 +1041,20 @@ static uint8_t kind_of(mp_obj_t text) {
         }
     }
     return 0;
+}
+"""
+
+CACT = r"""// A Python action, for an action without a C twin.
+static mp_obj_t act(P *p, int i, int start, size_t n, const mp_obj_t *values) {
+    mp_obj_t args[2 + 8];
+    assert(n <= 8);
+    args[0] = p->self;
+    args[1] = MP_OBJ_NEW_SMALL_INT(start);
+    for (size_t j = 0; j < n; j++) {
+        args[2 + j] = values[j];
+    }
+    sync_pos(p);
+    return mp_call_function_n_kw(p->acts[i], 2 + n, 0, args);
 }
 """
 

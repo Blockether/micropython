@@ -52,7 +52,10 @@ static size_t external_call_depth = 0;
 #endif
 
 // Emscripten defaults to a 64k C-stack, so our limit should be less than that.
+// A variant that links a larger STACK_SIZE can raise it.
+#ifndef CSTACK_SIZE
 #define CSTACK_SIZE (32 * 1024)
+#endif
 
 #if MICROPY_GC_SPLIT_HEAP_AUTO
 static void gc_collect_top_level(mp_obj_t root_obj);

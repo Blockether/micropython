@@ -1,0 +1,3 @@
+True
+True
+Expression(body=Call(func=Name(id='f', ctx=Load()), args=[Name(id='x', ctx=Load()), Starred(value=Name(id='y', ctx=Load()), ctx=Load())], keywords=[]))

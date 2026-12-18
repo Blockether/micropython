@@ -320,6 +320,27 @@ def tokenize(
     return tokens
 
 
+def _identifier(name):
+    _check_name(name)
+    return sys._vis_identifier(name)
+
+
+# The C twin of tokenize, where the port builds it (examples/vis/peer/pegen).
+try:
+    from _vis_tokens import tokenize as _native
+except ImportError:
+    _native = None
+
+if _native is not None:
+
+    def tokenize(
+        source, unicode_names=None, classes=None, keywords=(), line=1, column=0, assigns=None
+    ):
+        return _native(
+            source, unicode_names, classes, keywords, line, column, assigns, _identifier
+        )
+
+
 # Python 3.12 XID transitions. Regenerate with CPython 3.12:
 # state = -1
 # for n in range(128, 0x110000):

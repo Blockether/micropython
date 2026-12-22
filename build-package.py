@@ -69,6 +69,7 @@ def build(target, output):
     shutil.copyfile(root / "lib/micropython-lib/LICENSE", licenses / "micropython-lib.txt")
     shutil.copyfile(exe, output / "micropython.exe")
     shutil.copyfile(files / "peer/main.py", output / "main.py")
+    shutil.copyfile(files / "vis-tests.json", output / "vis-tests.json")
     (output / "vis-runtime.json").write_text(json.dumps(descriptor, indent=2), encoding="utf-8")
 
 

@@ -12,7 +12,7 @@ mkdir "$out/licenses"
 cp examples/vis/notices/common.txt examples/vis/notices/unix.txt "$out/licenses/"
 cp lib/micropython-lib/LICENSE "$out/licenses/micropython-lib.txt"
 cp lib/mbedtls/LICENSE "$out/licenses/mbedtls.txt"
-cp ports/unix/build-vis-package/micropython examples/vis/vis-runtime.json \
+cp ports/unix/build-vis-package/micropython examples/vis/vis-runtime.json examples/vis/vis-tests.json \
     examples/vis/peer/main.py "$out/"
 mkdir "$out/portable"
 for module in examples/vis/portable/*.py; do

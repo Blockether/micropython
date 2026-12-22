@@ -7,11 +7,11 @@ MicroPython session. Run later blocks in the same globals. The host supplies
 trusted public Python names, for example:
 
 ```python
-tools = {"demo.echo": ("example.echo", ("value",))}
+tools = {"demo.echo": dict(id="example.echo", params=[dict(name="value", kind="positional_or_keyword", required=True)])}
 ```
 
 `await demo.echo(3)` calls `await invoke(revision, "example.echo", {"value": 3})`.
-The tuple lists positional parameter names. Keywords pass through. `ctx` is the
+The descriptor lists the parameters. Keywords pass through. `ctx` is the
 object supplied by the host. `await gather(a(), b())` runs distinct coroutines
 concurrently and returns values or exceptions in input order. Direct awaits
 raise. Child cancellation propagates after siblings finish. There is no wire

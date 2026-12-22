@@ -359,3 +359,10 @@ def getmembers(obj, predicate=None):
         if predicate is None or predicate(value):
             result.append((name, value))
     return sorted(result)
+
+
+def getsource(obj):
+    source = getattr(obj, "__source__", None)
+    if not isinstance(source, str):
+        raise OSError("source code unavailable")
+    return source

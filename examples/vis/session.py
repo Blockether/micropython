@@ -16,18 +16,38 @@ class _Namespace:
     pass
 
 
-def _stub(invoke, revision, tool_id, positional):
-    async def call(*args, **payload):
+class _Tool:
+    def __init__(self, invoke, revision, name, tool):
+        self.invoke = invoke
+        self.revision = revision
+        self.tool = tool
+        self.__name__ = name.split(".")[-1]
+        self.__doc__ = tool.get("doc") or "Call " + name + "."
+
+    @property
+    def __signature__(self):
+        from inspect import Parameter, Signature
+        params = []
+        for arg in self.tool["params"]:
+            kind = getattr(Parameter, arg["kind"].upper())
+            optional = not arg["required"] and kind not in (Parameter.VAR_POSITIONAL, Parameter.VAR_KEYWORD)
+            params.append(Parameter(arg["name"], kind, default=None if optional else Parameter.empty))
+        return Signature(params)
+
+    @property
+    def __source__(self):
+        return "async def %s%s:\n    %r\n    ...\n" % (self.__name__, self.__signature__, self.__doc__)
+
+    async def __call__(self, *args, **payload):
+        positional = [p["name"] for p in self.tool["params"]
+                      if p["kind"] in ("positional_only", "positional_or_keyword")]
         if len(args) > len(positional):
             raise TypeError("too many positional arguments")
-        if args:
-            for key, value in zip(positional, args):
-                if key in payload:
-                    raise TypeError("duplicate argument: " + key)
-                payload[key] = value
-        return await invoke(revision, tool_id, payload)
-
-    return call
+        for key, value in zip(positional, args):
+            if key in payload:
+                raise TypeError("duplicate argument: " + key)
+            payload[key] = value
+        return await self.invoke(self.revision, self.tool["id"], payload)
 
 
 def bind(namespace, ctx, tools, revision, invoke):
@@ -38,7 +58,7 @@ def bind(namespace, ctx, tools, revision, invoke):
     bindings = _Namespace()
     bindings.ctx = ctx
     bindings.gather = gather
-    for name, (tool_id, positional) in tools.items():
+    for name, tool in tools.items():
         parts = name.split(".")
         if parts[0] in namespace or parts[0] in ("ctx", "gather"):
             raise ValueError("binding collision: " + name)
@@ -58,5 +78,5 @@ def bind(namespace, ctx, tools, revision, invoke):
             raise ValueError("invalid binding: " + name)
         if hasattr(scope, leaf):
             raise ValueError("binding collision: " + name)
-        setattr(scope, leaf, _stub(invoke, revision, tool_id, positional))
+        setattr(scope, leaf, _Tool(invoke, revision, name, tool))
     namespace.update(bindings.__dict__)

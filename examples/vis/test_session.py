@@ -20,13 +20,21 @@ async def invoke(revision, tool_id, payload):
     return value
 
 
-tools = {"echo": ("example.echo", ("value",)), "example.fail": ("example.fail", ("value",))}
+params = [dict(name="value", kind="positional_or_keyword", required=True)]
+tools = {
+    "echo": dict(id="example.echo", params=params, doc="Echo a value."),
+    "example.fail": dict(id="example.fail", params=params),
+}
 bind(globals(), {"label": "żółw"}, tools, 7, invoke)
 # bind() adds these names to the module.
 ctx, echo, example, gather = (globals()[name] for name in ("ctx", "echo", "example", "gather"))
 
 
 async def check():
+    import inspect
+    assert inspect.getdoc(echo) == "Echo a value."
+    assert str(inspect.signature(echo)) == "(value)"
+    assert "async def echo(value):" in inspect.getsource(echo)
     assert await gather() == []
     results = await gather(echo(ctx["label"], wait=True), example.fail(2), echo(value=3))
     assert completed == [3, "żółw"]

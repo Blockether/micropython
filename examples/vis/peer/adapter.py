@@ -403,12 +403,7 @@ class Peer:
             name = ".".join(tool["path"])
             if name in tools:
                 raise ValueError("Duplicate binding")
-            params = [
-                p["name"]
-                for p in tool["params"]
-                if p["kind"] in ("positional_only", "positional_or_keyword")
-            ]
-            tools[name] = (tool["id"], params)
+            tools[name] = tool
         bindings = dict(__name__="__vis_session__", print=self.output, asyncio=asyncio, json=json)
         session.bind(bindings, frame["context"], tools, revision, self.invoke)
         for key in bindings:

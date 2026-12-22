@@ -32,14 +32,22 @@ static mp_obj_t abort_if_busy(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(abort_if_busy_obj, abort_if_busy);
 
-static mp_obj_t block_compile(mp_obj_t source, mp_obj_t scope) {
+static mp_obj_t block_compile(size_t n_args, const mp_obj_t *args) {
+    mp_obj_t source = args[0], scope = args[1];
+    mp_map_t *sites = NULL;
+    if (n_args == 3 && args[2] != mp_const_none) {
+        if (!mp_obj_is_type(args[2], &mp_type_dict)) {
+            mp_raise_TypeError(NULL);
+        }
+        sites = mp_obj_dict_get_map(args[2]);
+    }
     if (!mp_obj_is_type(scope, &mp_type_dict)) {
         mp_raise_TypeError(NULL);
     }
     size_t len;
     const char *text = mp_obj_str_get_data(source, &len);
     mp_lexer_t *lex = mp_lexer_new_from_str_len(MP_QSTR__lt_string_gt_, text, len, 0);
-    mp_parse_tree_t tree = mp_parse(lex, MP_PARSE_FILE_INPUT);
+    mp_parse_tree_t tree = mp_parse_with_sites(lex, MP_PARSE_FILE_INPUT, sites);
     mp_obj_dict_t *prev = mp_globals_get();
     bool allowed = mp_compile_allow_top_level_await;
     nlr_buf_t nlr;
@@ -56,7 +64,7 @@ static mp_obj_t block_compile(mp_obj_t source, mp_obj_t scope) {
     mp_globals_set(prev);
     nlr_raise(nlr.ret_val);
 }
-static MP_DEFINE_CONST_FUN_OBJ_2(block_compile_obj, block_compile);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(block_compile_obj, 2, 3, block_compile);
 
 // A suspended module restores globals, but STORE_NAME uses thread locals.
 static mp_obj_t block_swap_locals(mp_obj_t scope) {

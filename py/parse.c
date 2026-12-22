@@ -243,6 +243,10 @@ typedef struct _parser_t {
     mp_parse_node_t *result_stack;
 
     mp_lexer_t *lexer;
+    #if MICROPY_VIS_METHOD_SITES
+    mp_map_t *sites;
+    mp_obj_t method_site;
+    #endif
 
     mp_parse_tree_t tree;
     mp_parse_chunk_t *cur_chunk;
@@ -614,6 +618,15 @@ static void push_result_token(parser_t *parser, uint8_t rule_id) {
     mp_lexer_t *lex = parser->lexer;
     if (lex->tok_kind == MP_TOKEN_NAME) {
         qstr id = qstr_from_strn(lex->vstr.buf, lex->vstr.len);
+        #if MICROPY_VIS_METHOD_SITES
+        // Keep the observer on the exact attribute token, including when a
+        // line contains multiple calls with the same argument values.
+        if (parser->sites != NULL && rule_id == RULE_trailer_period) {
+            mp_obj_t pos[] = { MP_OBJ_NEW_SMALL_INT(lex->tok_line), MP_OBJ_NEW_SMALL_INT(lex->tok_column) };
+            mp_map_elem_t *site = mp_map_lookup(parser->sites, mp_obj_new_tuple(2, pos), MP_MAP_LOOKUP);
+            parser->method_site = site == NULL ? MP_OBJ_NULL : site->value;
+        }
+        #endif
         #if MICROPY_COMP_CONST
         // if name is a standalone identifier, look it up in the table of dynamic constants
         mp_map_elem_t *elem;
@@ -1045,6 +1058,13 @@ static void push_result_rule(parser_t *parser, size_t src_line, uint8_t rule_id,
     }
     #endif
 
+    #if MICROPY_VIS_METHOD_SITES
+    if (rule_id == RULE_trailer_period && parser->method_site != MP_OBJ_NULL) {
+        push_result_node(parser, make_node_const_object(parser, src_line, parser->method_site));
+        parser->method_site = MP_OBJ_NULL;
+        ++num_args;
+    }
+    #endif
     mp_parse_node_struct_t *pn = parser_alloc(parser, sizeof(mp_parse_node_struct_t) + sizeof(mp_parse_node_t) * num_args);
     pn->source_line = src_line;
     pn->kind_num_nodes = (rule_id & 0xff) | (num_args << 8);
@@ -1169,6 +1189,12 @@ static bool with_group(mp_lexer_t *lex, pattern_token_t **queue) {
 #endif
 
 mp_parse_tree_t mp_parse(mp_lexer_t *lex, mp_parse_input_kind_t input_kind) {
+    #if MICROPY_VIS_METHOD_SITES
+    return mp_parse_with_sites(lex, input_kind, NULL);
+}
+
+mp_parse_tree_t mp_parse_with_sites(mp_lexer_t *lex, mp_parse_input_kind_t input_kind, mp_map_t *sites) {
+    #endif
     // Set exception handler to free the lexer if an exception is raised.
     MP_DEFINE_NLR_JUMP_CALLBACK_FUNCTION_1(ctx, mp_lexer_free, lex);
     nlr_push_jump_callback(&ctx.callback, mp_call_function_1_from_nlr_jump_callback);
@@ -1176,6 +1202,10 @@ mp_parse_tree_t mp_parse(mp_lexer_t *lex, mp_parse_input_kind_t input_kind) {
     // initialise parser and allocate memory for its stacks
 
     parser_t parser;
+    #if MICROPY_VIS_METHOD_SITES
+    parser.sites = sites;
+    parser.method_site = MP_OBJ_NULL;
+    #endif
     #if MICROPY_VIS_PROFILE
     pattern_token_t *queue = NULL;
     #endif

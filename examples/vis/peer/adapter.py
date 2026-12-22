@@ -384,6 +384,8 @@ class Peer:
         self.tracked = {}
         self.shadowed = {}
         self.injected = {}
+        self.fold_tool = None
+        self.fold_sites = {}
         self.limits = None
         self.revision = self.sent = self.active = 0
         self.fresh = True
@@ -417,6 +419,9 @@ class Peer:
                 self.scope.setdefault(key, self.shadowed.pop(key))
         self.scope.update(bindings)
         self.injected = bindings
+        self.fold_tool = None
+        if tools.get("session.fold_session", {}).get("id") == "session.fold_session":
+            self.fold_tool = bindings["session"].fold_session
         self.revision = revision
         ids = {tool["id"] for tool in frame["tools"]}
         self.process_enabled = all(name in ids for name in PROCESS_TOOLS)
@@ -468,7 +473,7 @@ class Peer:
         self.wire.send(dict(id=self.sent, op=op, eval=self.active, **fields))
         return self.sent
 
-    def start_call(self, revision, tool, args, cleanup=False):
+    def start_call(self, revision, tool, args, cleanup=False, site=None):
         if (
             revision != self.revision
             or not self.active
@@ -484,17 +489,21 @@ class Peer:
             raise ValueError("Arguments too large")
         self.calls_left -= 1
         slot = [asyncio.Event()]
+        fields = dict(revision=revision, tool=tool)
+        if tool == "session.fold_session" and site in self.fold_sites:
+            key, gist, start, end = self.fold_sites.pop(site)
+            if (type(args.get("key")) is str and args["key"] == key
+                    and type(args.get("gist")) is str and args["gist"] == gist):
+                fields["fold_span"] = dict(start=start, end=end)
         if len(data) > CHUNK or len(data) + 512 > self.limits.get("frame_bytes", 2 << 20):
-            ident = self.request(
-                "invoke", slot, revision=revision, tool=tool, args_blob=seal(data)
-            )
+            ident = self.request("invoke", slot, args_blob=seal(data), **fields)
             self.wire.send_bulk(ident, data)
         else:
-            self.request("invoke", slot, revision=revision, tool=tool, args=args)
+            self.request("invoke", slot, args=args, **fields)
         return slot
 
-    async def invoke(self, revision, tool, args):
-        slot = self.start_call(revision, tool, args)
+    async def invoke(self, revision, tool, args, site=None):
+        slot = self.start_call(revision, tool, args, site=site)
         await slot[0].wait()
         return self.call_result(slot)
 
@@ -553,7 +562,8 @@ class Peer:
             await asyncio.sleep_ms(0)
 
     async def execute(self, source):
-        block = _vis_block.compile(source, self.scope)
+        sites = session.fold_sites(source, self.fold_tool, self.fold_sites)
+        block = _vis_block.compile(source, self.scope, sites)
         prev = _vis_block.swap_locals(self.scope)
         try:
             result = block()
@@ -616,6 +626,7 @@ class Peer:
             while self.pending and not reader.done():
                 await asyncio.sleep_ms(1)
             reader.cancel()
+            self.fold_sites.clear()
             self.active = 0
             try:
                 await reader

@@ -103,6 +103,7 @@ def check(exe, expected, *args):
 
 def check_peer(exe):
     check(exe, "peer ok\n", "examples/vis/peer/test_peer.py")
+    check(exe, "fold spans ok\n", "examples/vis/peer/test_fold_span.py")
     check(sys.executable, "", "examples/vis/peer/test_interrupt.py", exe)
 
 

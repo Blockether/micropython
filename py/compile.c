@@ -2833,6 +2833,19 @@ static void compile_atom_expr_normal(compiler_t *comp, mp_parse_node_struct_t *p
             // optimisation for method calls a.f(...), following PyPy
             mp_parse_node_struct_t *pns_period = pns_trail[i];
             mp_parse_node_struct_t *pns_paren = pns_trail[i + 1];
+            #if MICROPY_VIS_METHOD_SITES
+            // Resolve the original callee once. The observer returns it
+            // unchanged unless it is the tool bound by this session.
+            if (comp->scope_cur->kind == SCOPE_MODULE && MP_PARSE_NODE_STRUCT_NUM_NODES(pns_period) == 2) {
+                EMIT_ARG(attr, MP_PARSE_NODE_LEAF_ARG(pns_period->nodes[0]), MP_EMIT_ATTR_LOAD);
+                compile_node(comp, pns_period->nodes[1]);
+                EMIT(rot_two);
+                EMIT_ARG(call_function, 1, 0, 0);
+                compile_trailer_paren_helper(comp, pns_paren->nodes[0], false, 0);
+                ++i;
+                continue;
+            }
+            #endif
             EMIT_ARG(load_method, MP_PARSE_NODE_LEAF_ARG(pns_period->nodes[0]), false);
             compile_trailer_paren_helper(comp, pns_paren->nodes[0], true, 0);
             i += 1;

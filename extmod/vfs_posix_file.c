@@ -36,6 +36,10 @@
 #include <unistd.h>
 
 #ifdef _WIN32
+#if MICROPY_VIS_PROFILE
+#include <windows.h>
+#include <io.h>
+#endif
 #define fsync _commit
 #else
 #include <poll.h>
@@ -103,7 +107,21 @@ mp_obj_t mp_vfs_posix_file_open(const mp_obj_type_t *type, mp_obj_t file_in, mp_
 
     const char *fname = mp_obj_str_get_str(fid);
     int fd;
+    #if defined(_WIN32) && MICROPY_VIS_PROFILE
+    // Vis passes UTF-8 paths, independent of the Windows ANSI code page.
+    int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, fname, -1, NULL, 0);
+    if (!size) {
+        mp_raise_ValueError(MP_ERROR_TEXT("invalid UTF-8 path"));
+    }
+    wchar_t *wide = m_new(wchar_t, size);
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, fname, -1, wide, size)) {
+        mp_raise_OSError(GetLastError());
+    }
+    MP_HAL_RETRY_SYSCALL(fd, _wopen(wide, mode_x | mode_rw, 0644), mp_raise_OSError(err));
+    m_del(wchar_t, wide, size);
+    #else
     MP_HAL_RETRY_SYSCALL(fd, open(fname, mode_x | mode_rw, 0644), mp_raise_OSError(err));
+    #endif
     o->fd = fd;
     return MP_OBJ_FROM_PTR(o);
 }

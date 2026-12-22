@@ -1,6 +1,8 @@
 """Run from the fork root with CPython 3.12 and a native MicroPython path."""
 
+import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import subprocess
 import sys
 
@@ -104,7 +106,22 @@ def check_peer(exe):
     check(sys.executable, "", "examples/vis/peer/test_interrupt.py", exe)
 
 
+def check_home(exe):
+    with TemporaryDirectory() as root:
+        home = Path(root) / "Dom Ż"
+        home.mkdir()
+        (home / "probe.txt").write_text("session-home", encoding="utf-8")
+        code = "from pathlib import Path; print(Path('~/probe.txt').expanduser().read_text())"
+        actual = subprocess.check_output(
+            [exe, "-c", code], env=dict(os.environ, HOME=str(home), USERPROFILE=str(home)),
+            encoding="utf-8", timeout=20,
+        )
+        if actual != "session-home\n":
+            raise SystemExit(f"Unexpected home probe: {actual!r}")
+
+
 def main(exe):
+    check_home(exe)
     check(exe, sys.platform + "\n", "-c", "import sys; print(sys.platform)")
     check(exe, "42\n", "-c", "import asyncio; await asyncio.sleep(0); print(42)")
     check(exe, "session ok\n", "examples/vis/test_session.py")

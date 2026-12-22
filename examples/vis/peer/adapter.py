@@ -489,12 +489,12 @@ class Peer:
             raise ValueError("Arguments too large")
         self.calls_left -= 1
         slot = [asyncio.Event()]
-        fields = dict(revision=revision, tool=tool)
+        fields = {"revision": revision, "tool": tool}
         if tool == "session.fold_session" and site in self.fold_sites:
             key, gist, start, end = self.fold_sites.pop(site)
             if (type(args.get("key")) is str and args["key"] == key
                     and type(args.get("gist")) is str and args["gist"] == gist):
-                fields["fold_span"] = dict(start=start, end=end)
+                fields["fold_span"] = {"start": start, "end": end}
         if len(data) > CHUNK or len(data) + 512 > self.limits.get("frame_bytes", 2 << 20):
             ident = self.request("invoke", slot, args_blob=seal(data), **fields)
             self.wire.send_bulk(ident, data)

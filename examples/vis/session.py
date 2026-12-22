@@ -118,7 +118,10 @@ def fold_sites(source, tool, proofs):
             proofs[token] = site
             sites[line, column] = _observe(tool, token)
         return sites or None
-    except Exception:
+    except (
+        AttributeError, ImportError, LookupError, MemoryError, OverflowError,
+        RuntimeError, SyntaxError, TypeError, ValueError,
+    ):
         # A parser difference must not change which blocks the VM can run.
         proofs.clear()
         return None

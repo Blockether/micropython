@@ -100,9 +100,17 @@ async def test():
         "class Other:\n    async def fold_session(self, key, note):\n        return len(note)",
         0,
     )
+    await host.block("await save()")
+    assert "fold_span" not in host.calls[0]
+    source = "await save(); " + stmt + "; await save()"
+    await host.block(source, 3)
+    start = source.index("fact")
+    assert "fold_span" not in host.calls[0]
+    assert host.calls[1]["fold_span"] == {"start": start, "end": start + 4}
+    assert "fold_span" not in host.calls[2]
     assert (
         await host.block(
-            "session = Other()\nprint(await save())\n"
+            "session = Other(); print(await save()); "
             "print(await session.fold_session('t1', 'fact'))"
         )
         == "done\n4\n"

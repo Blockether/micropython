@@ -26,7 +26,7 @@ class NativePeer(Peer):
                 raise RuntimeError("Stale process call")
             if type(tool) is not str or tool not in PROCESS_TOOLS or type(args) is not dict:
                 raise ValueError("Invalid process call")
-            cleanup = tool == "session.shell_operation" and args.get("operation") == "cancel"
+            cleanup = tool == PROCESS_TOOLS[2] and args.get("operation") == "cancel"
             return self.start_call(self.revision, tool, args, cleanup)
 
         def process(tool, args):

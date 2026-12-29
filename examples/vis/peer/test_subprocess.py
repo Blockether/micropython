@@ -22,9 +22,9 @@ class Host:
 
     def call(self, tool, args):
         self.calls.append((tool, args))
-        if tool == "session.shell":
+        if tool == sp._SHELL:
             return dict(self.handle, snapshot={"status": "running", "pid": 42})
-        if tool == "session.shell_wait":
+        if tool == sp._SHELL + "_wait":
             assert args["handles"] == [self.handle]
             if self.pending:
                 return {"finished": []}
@@ -37,7 +37,7 @@ class Host:
                 out=self.merged,
             )
             return {"finished": [{"snapshot": row}]}
-        assert tool == "session.shell_operation" and args["handle"] == self.handle
+        assert tool == sp._SHELL + "_operation" and args["handle"] == self.handle
         if args["operation"] == "snapshot":
             snapshot = dict(
                 pid=43,

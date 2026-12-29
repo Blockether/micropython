@@ -20,6 +20,7 @@ _RLIMITS = ("as", "core", "cpu", "data", "fsize", "memlock", "nofile", "nproc", 
 _MAX_FDS = 64
 _MAX_OPS = 16
 _WINDOWS = sys.platform == "win32"
+_SHELL = "powershell" if _WINDOWS else "bash"
 _UNSUPPORTED = "Unsupported subprocess launch options"
 _NEW_PROCESS_GROUP = 0x200
 # Windows priority classes; a shell task can only lower priority, so only these map to nice.
@@ -369,7 +370,7 @@ class _Process:
 
     async def _op_async(self, operation, **options):
         return await _async(
-            "session.shell_operation", handle=self._handle, operation=operation, options=options
+            _SHELL + "_operation", handle=self._handle, operation=operation, options=options
         )
 
     async def _read_page_async(self, name):
@@ -400,7 +401,7 @@ class _Process:
             start = time.ticks_ms()
             step = 600 if remaining is None else min(600, max(0, remaining))
             reply = await _async(
-                "session.shell_wait", handles=[self._handle], timeout=step, **options
+                _SHELL + "_wait", handles=[self._handle], timeout=step, **options
             )
             if reply.get("finished"):
                 self._snapshot = reply["finished"][0]["snapshot"]
@@ -662,12 +663,12 @@ class Popen(_Process):
         options.update(extra)
         if fds:
             _send_fds(fds)
-        self._started(_host("session.shell", options=options))
+        self._started(_host(_SHELL, options=options))
         self._settle(self._snapshot)
 
     def _operation(self, operation, **options):
         return _host(
-            "session.shell_operation", handle=self._handle, operation=operation, options=options
+            _SHELL + "_operation", handle=self._handle, operation=operation, options=options
         )
 
     def _read_page(self, name):
@@ -696,7 +697,7 @@ class Popen(_Process):
 
     def _wait_once(self, timeout, **options):
         try:
-            reply = _host("session.shell_wait", handles=[self._handle], timeout=timeout, **options)
+            reply = _host(_SHELL + "_wait", handles=[self._handle], timeout=timeout, **options)
         except BaseException:
             try:
                 self.kill()
@@ -1115,7 +1116,7 @@ async def _create_async(
     if fds:
         _send_fds(fds)
     process = Process(args, stdin, stdout, stderr)
-    process._start(await _async("session.shell", options=options))
+    process._start(await _async(_SHELL, options=options))
     return process
 
 

@@ -15,7 +15,8 @@ import declarations
 
 CODEC = {"id": "vis-python-data", "version": 1}
 CHUNK = 65536
-PROCESS_TOOLS = ("session.shell", "session.shell_wait", "session.shell_operation")
+SHELL = "powershell" if sys.platform == "win32" else "bash"
+PROCESS_TOOLS = (SHELL, SHELL + "_wait", SHELL + "_operation")
 
 
 def encode(obj):
@@ -420,8 +421,8 @@ class Peer:
         self.scope.update(bindings)
         self.injected = bindings
         self.fold_tool = None
-        if tools.get("session.fold_session", {}).get("id") == "session.fold_session":
-            self.fold_tool = bindings["session"].fold_session
+        if tools.get("fold_session", {}).get("id") == "fold_session":
+            self.fold_tool = bindings["fold_session"]
         self.revision = revision
         ids = {tool["id"] for tool in frame["tools"]}
         self.process_enabled = all(name in ids for name in PROCESS_TOOLS)
@@ -490,7 +491,7 @@ class Peer:
         self.calls_left -= 1
         slot = [asyncio.Event()]
         fields = {"revision": revision, "tool": tool}
-        if tool == "session.fold_session" and site in self.fold_sites:
+        if tool == "fold_session" and site in self.fold_sites:
             key, gist, start, end = self.fold_sites.pop(site)
             if (type(args.get("key")) is str and args["key"] == key
                     and type(args.get("gist")) is str and args["gist"] == gist):

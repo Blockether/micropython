@@ -90,8 +90,7 @@ def fold_sites(source, tool, proofs):
                 continue
             call = expr.value
             func = call.func
-            if not (isinstance(func, ast.Attribute) and func.attr == "fold_session"
-                    and isinstance(func.value, ast.Name) and func.value.id == "session"
+            if not (isinstance(func, ast.Name) and func.id == "fold_session"
                     and len(call.args) == 2 and not call.keywords):
                 continue
             key, gist = call.args
@@ -109,10 +108,9 @@ def fold_sites(source, tool, proofs):
             else:
                 continue
             # The AST counts UTF-8 bytes. The native lexer also expands tabs.
-            line = func.end_lineno
-            position = func.end_col_offset - len(func.attr)
+            line = func.lineno
             column = 1
-            for byte in data[offsets[line - 1]:offsets[line - 1] + position]:
+            for byte in data[offsets[line - 1]:offsets[line - 1] + func.col_offset]:
                 column += 8 - (column - 1) % 8 if byte == 9 else 1
             token = object()
             proofs[token] = site

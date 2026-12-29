@@ -12,6 +12,7 @@ class Processes:
 
 processes = Processes()
 sys.modules["subprocess"] = processes
+from adapter import PROCESS_TOOLS
 from main import NativePeer
 
 
@@ -35,7 +36,7 @@ class Host:
                     dict(id=self.wait, error=dict(message="stopped")),
                 ]
             )
-        elif frame["tool"] == "session.shell_wait":
+        elif frame["tool"] == PROCESS_TOOLS[1]:
             self.wait = ident
             self.queue.append(dict(op="interrupt", id=100, eval=frame["eval"]))
         elif frame["args"].get("delay"):
@@ -59,6 +60,7 @@ class Host:
         return self.reply["value"]
 
     async def block(self, ident, text, status="ok"):
+        text = text.replace("{shell}", PROCESS_TOOLS[0])
         result = await self.ask(ident, "eval", revision=self.peer.revision, source=dict(text=text))
         assert result["status"] == status and result["reusable"], result
         assert processes.call is None and not self.queue
@@ -67,8 +69,8 @@ class Host:
 async def test():
     host = Host()
     tools = [
-        dict(id="session." + name, path=["session", name], params=[])
-        for name in ("shell", "shell_wait", "shell_operation")
+        dict(id=name, path=[name], is_built_in=True, params=[])
+        for name in PROCESS_TOOLS
     ]
     await host.ask(1, "hello", role="session", protocol_version=2, limits=dict(invokes_per_eval=2))
     await host.ask(2, "configure", revision=1, context={}, tools=tools)
@@ -77,22 +79,22 @@ async def test():
         """
 import subprocess
 saved = subprocess.call
-assert saved('session.shell', {'options': {}}) == {'options': {}}
+assert saved('{shell}', {'options': {}}) == {'options': {}}
 """,
     )
     assert host.calls == [
-        dict(id=1, op="invoke", eval=3, revision=1, tool="session.shell", args=dict(options={}))
+        dict(id=1, op="invoke", eval=3, revision=1, tool=PROCESS_TOOLS[0], args=dict(options={}))
     ]
-    await host.block(4, "saved('session.shell', {})", "error")
+    await host.block(4, "saved('{shell}', {})", "error")
     await host.block(5, "subprocess.call('other', {})", "error")
     assert len(host.calls) == 1
     await host.block(
         6,
         """
 try:
-    subprocess.call('session.shell_wait', {})
+    subprocess.call('{shell}_wait', {})
 finally:
-    subprocess.call('session.shell_operation', {'operation':'cancel'})
+    subprocess.call('{shell}_operation', {'operation':'cancel'})
 """,
         "interrupted",
     )
@@ -101,12 +103,12 @@ finally:
     await host.block(
         7,
         """
-first = asyncio.create_task(subprocess.call_async('session.shell', {'delay': True}))
+first = asyncio.create_task(subprocess.call_async('{shell}', {'delay': True}))
 await asyncio.sleep_ms(1)
-assert subprocess.call('session.shell', {'flush': True}) == {'flush': True}
+assert subprocess.call('{shell}', {'flush': True}) == {'flush': True}
 assert await first == 'released'
 try:
-    subprocess.call('session.shell', {})
+    subprocess.call('{shell}', {})
 except ValueError:
     pass
 else:
@@ -117,7 +119,7 @@ else:
         8,
         """
 try:
-    await asyncio.to_thread(subprocess.call, 'session.shell', {})
+    await asyncio.to_thread(subprocess.call, '{shell}', {})
 except OSError:
     pass
 else:

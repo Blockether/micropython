@@ -7,8 +7,9 @@ sys.path.append("examples/vis")
 from adapter import Peer
 
 FOLD = {
-    "id": "session.fold_session",
-    "path": ["session", "fold_session"],
+    "id": "fold_session",
+    "path": ["fold_session"],
+    "is_built_in": True,
     "params": [
         {"name": name, "required": True, "kind": "positional_or_keyword"}
         for name in ("key", "gist")
@@ -63,7 +64,7 @@ async def test():
     await host.ask("configure", revision=1, context={}, tools=[FOLD])
     for quotes, note in (("'", "Łódź"), ("'''", "Gdańsk\n# test"), ('"""', "abc;def")):
         code = (
-            "print('Ż');\tprint(await session.fold_session('t1', "
+            "print('Ż');\tprint(await fold_session('t1', "
             + quotes
             + note
             + quotes
@@ -75,7 +76,7 @@ async def test():
         start = code.encode().index(note.encode())
         assert call.get("fold_span") == {"start": start, "end": start + len(note.encode())}, call
 
-    stmt = "await session.fold_session('t1', 'fact')"
+    stmt = "await fold_session('t1', 'fact')"
     source = "print('fact')\r\n" + stmt + "; " + stmt
     await host.block(source, 2)
     start = source.index("fact", source.index("await"))
@@ -84,7 +85,7 @@ async def test():
         start += 2 + len(stmt)
 
     note = "x" * 66000
-    source = "await session.fold_session('t1', '" + note + "')"
+    source = "await fold_session('t1', '" + note + "')"
     await host.block(source)
     call = host.calls[0]
     assert "args_blob" in call and "args" not in call
@@ -92,12 +93,12 @@ async def test():
     assert b"fold_span" not in host.data
 
     for value in ("note", "note + ''", "f'{note}'", "r'fact'", "'fa' 'ct'", "'fa\\x63t'"):
-        await host.block("note = 'fact'\nawait session.fold_session('t1', " + value + ")")
+        await host.block("note = 'fact'\nawait fold_session('t1', " + value + ")")
         assert "fold_span" not in host.calls[0]
 
     await host.block(
-        "real = session\nasync def save():\n    return await real.fold_session('t1', 'fact')\n"
-        "class Other:\n    async def fold_session(self, key, note):\n        return len(note)",
+        "real = fold_session\nasync def save():\n    return await real('t1', 'fact')\n"
+        "async def other(key, note):\n    return len(note)",
         0,
     )
     await host.block("await save()")
@@ -110,18 +111,18 @@ async def test():
     assert "fold_span" not in host.calls[2]
     assert (
         await host.block(
-            "session = Other(); print(await save()); "
-            "print(await session.fold_session('t1', 'fact'))"
+            "fold_session = other; print(await save()); "
+            "print(await fold_session('t1', 'fact'))"
         )
         == "done\n4\n"
     )
     assert "fold_span" not in host.calls[0]
-    await host.block("session = real", 0)
+    await host.block("fold_session = real", 0)
     await host.block(
-        "async def nested():\n    return await session.fold_session('t1', 'fact')\nawait nested()"
+        "async def nested():\n    return await fold_session('t1', 'fact')\nawait nested()"
     )
     assert "fold_span" not in host.calls[0]
-    await host.block("await session.fold_session('t1', 'fact', fold_span=123)")
+    await host.block("await fold_session('t1', 'fact', fold_span=123)")
     assert "fold_span" not in host.calls[0]
     assert host.calls[0]["args"]["fold_span"] == 123
     print("fold spans ok")

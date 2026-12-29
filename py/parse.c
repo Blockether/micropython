@@ -243,9 +243,9 @@ typedef struct _parser_t {
     mp_parse_node_t *result_stack;
 
     mp_lexer_t *lexer;
-    #if MICROPY_VIS_METHOD_SITES
+    #if MICROPY_VIS_CALL_SITES
     mp_map_t *sites;
-    mp_obj_t method_site;
+    mp_obj_t call_site;
     #endif
 
     mp_parse_tree_t tree;
@@ -618,13 +618,17 @@ static void push_result_token(parser_t *parser, uint8_t rule_id) {
     mp_lexer_t *lex = parser->lexer;
     if (lex->tok_kind == MP_TOKEN_NAME) {
         qstr id = qstr_from_strn(lex->vstr.buf, lex->vstr.len);
-        #if MICROPY_VIS_METHOD_SITES
-        // Keep the observer on the exact attribute token, including when a
-        // line contains multiple calls with the same argument values.
-        if (parser->sites != NULL && rule_id == RULE_trailer_period) {
+        #if MICROPY_VIS_CALL_SITES
+        // Keep the observer on the exact name of the callee, including when a
+        // line contains multiple calls with the same argument values. Both
+        // arguments of an observed call are literals, so the next trailer_paren
+        // is its own.
+        if (parser->sites != NULL && rule_id == RULE_atom) {
             mp_obj_t pos[] = { MP_OBJ_NEW_SMALL_INT(lex->tok_line), MP_OBJ_NEW_SMALL_INT(lex->tok_column) };
             mp_map_elem_t *site = mp_map_lookup(parser->sites, mp_obj_new_tuple(2, pos), MP_MAP_LOOKUP);
-            parser->method_site = site == NULL ? MP_OBJ_NULL : site->value;
+            if (site != NULL) {
+                parser->call_site = site->value;
+            }
         }
         #endif
         #if MICROPY_COMP_CONST
@@ -1058,10 +1062,10 @@ static void push_result_rule(parser_t *parser, size_t src_line, uint8_t rule_id,
     }
     #endif
 
-    #if MICROPY_VIS_METHOD_SITES
-    if (rule_id == RULE_trailer_period && parser->method_site != MP_OBJ_NULL) {
-        push_result_node(parser, make_node_const_object(parser, src_line, parser->method_site));
-        parser->method_site = MP_OBJ_NULL;
+    #if MICROPY_VIS_CALL_SITES
+    if (rule_id == RULE_trailer_paren && parser->call_site != MP_OBJ_NULL) {
+        push_result_node(parser, make_node_const_object(parser, src_line, parser->call_site));
+        parser->call_site = MP_OBJ_NULL;
         ++num_args;
     }
     #endif
@@ -1189,7 +1193,7 @@ static bool with_group(mp_lexer_t *lex, pattern_token_t **queue) {
 #endif
 
 mp_parse_tree_t mp_parse(mp_lexer_t *lex, mp_parse_input_kind_t input_kind) {
-    #if MICROPY_VIS_METHOD_SITES
+    #if MICROPY_VIS_CALL_SITES
     return mp_parse_with_sites(lex, input_kind, NULL);
 }
 
@@ -1202,9 +1206,9 @@ mp_parse_tree_t mp_parse_with_sites(mp_lexer_t *lex, mp_parse_input_kind_t input
     // initialise parser and allocate memory for its stacks
 
     parser_t parser;
-    #if MICROPY_VIS_METHOD_SITES
+    #if MICROPY_VIS_CALL_SITES
     parser.sites = sites;
-    parser.method_site = MP_OBJ_NULL;
+    parser.call_site = MP_OBJ_NULL;
     #endif
     #if MICROPY_VIS_PROFILE
     pattern_token_t *queue = NULL;
